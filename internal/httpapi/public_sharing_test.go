@@ -42,7 +42,7 @@ func TestPublicSharingRoutesRequireTheirOwnCredentialAndPreservePrivateData(t *t
 	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('alpha','https://private.invalid/?apikey=private-native-secret','{"title":"Example Alpha","size":10,"info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","download_url":"https://private.invalid/admin-download","magnet":"magnet:?tr=https://admin.invalid/passkey/announce"}'),('beta','two','{"title":"Example Beta","size":20}')`); err != nil {
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('alpha','https://private.example/?apikey=private-native-secret','{"title":"Example Alpha","size":10,"info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","download_url":"https://private.example/admin-download","magnet":"magnet:?tr=https://admin.example/passkey/announce"}'),('beta','two','{"title":"Example Beta","size":20}')`); err != nil {
 		t.Fatal(err)
 	}
 	for _, origin := range []string{"", "https://untrusted.example"} {
@@ -50,7 +50,7 @@ func TestPublicSharingRoutesRequireTheirOwnCredentialAndPreservePrivateData(t *t
 			t.Fatal("setup origin bypassed", response.Code)
 		}
 	}
-	for _, body := range []string{`{"announces":{"alpha":"https://secret.invalid/announce"}}`, `{"fields":["download_url"]}`, `{"services":{"torbox":"never-store"}}`} {
+	for _, body := range []string{`{"announces":{"alpha":"https://secret.example/announce"}}`, `{"fields":["download_url"]}`, `{"services":{"torbox":"never-store"}}`} {
 		if response := install("https://addon.example", body); response.Code < 400 {
 			t.Fatal("unsafe catalog setup accepted")
 		}
@@ -273,10 +273,10 @@ func TestTrustedCatalogPolicyAndPublicCacheOnlyV4Feed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.db.SaveTrustedUser(f.ctx, model.TrustedUser{Email: "trusted@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{CatalogEnabled: true}}, hash); err != nil {
+	if _, err = f.db.SaveTrustedUser(f.ctx, model.TrustedUser{Email: "trusted@mail.example", Enabled: true, TrustedPermissions: model.TrustedPermissions{CatalogEnabled: true}}, hash); err != nil {
 		t.Fatal(err)
 	}
-	login := httptest.NewRequest("POST", "/api/trusted/login", strings.NewReader(`{"email":"trusted@example.invalid","password":"`+password+`"}`)).WithContext(f.ctx)
+	login := httptest.NewRequest("POST", "/api/trusted/login", strings.NewReader(`{"email":"trusted@mail.example","password":"`+password+`"}`)).WithContext(f.ctx)
 	login.Header.Set("Content-Type", "application/json")
 	login.Header.Set("Origin", "https://addon.example")
 	lw := httptest.NewRecorder()

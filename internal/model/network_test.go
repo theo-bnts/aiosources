@@ -69,7 +69,7 @@ func TestNetworkDownloadRoutingUsesOnlyExplicitOverrides(t *testing.T) {
 }
 
 func TestMediaFlowRequiresPasswordAndScopedDebridRoutes(t *testing.T) {
-	s := NetworkSettings{Revision: 1, Default: NetworkSystem, Proxies: []NetworkProxy{{ID: "flow", Name: "MediaFlow", URL: "https://relay.example.test", Type: NetworkMediaFlow, APIPasswordRef: "flow-password"}}, Overrides: map[string]string{"debrid:torbox": "flow"}}
+	s := NetworkSettings{Revision: 1, Default: NetworkSystem, Proxies: []NetworkProxy{{ID: "flow", Name: "MediaFlow", URL: "https://relay.example", Type: NetworkMediaFlow, APIPasswordRef: "flow-password"}}, Overrides: map[string]string{"debrid:torbox": "flow"}}
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}

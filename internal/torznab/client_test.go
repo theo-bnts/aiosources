@@ -357,18 +357,18 @@ func TestConfigRejectsUnsafeURLs(t *testing.T) {
 	for _, config := range []Config{
 		{URL: "/api"},
 		{URL: "file:///api"},
-		{URL: "https://reader:secret@example.invalid/api"},
-		{URL: "https://example.invalid/api#secret"},
-		{URL: "https://example.invalid:70000/api"},
-		{URL: "https://example.invalid:invalid/api"},
-		{URL: "https://example.invalid:/api"},
-		{URL: "https://example.invalid/api", PageSize: -1},
+		{URL: "https://reader:secret@site.example/api"},
+		{URL: "https://site.example/api#secret"},
+		{URL: "https://site.example:70000/api"},
+		{URL: "https://site.example:invalid/api"},
+		{URL: "https://site.example:/api"},
+		{URL: "https://site.example/api", PageSize: -1},
 	} {
 		_, err := Open(context.Background(), config)
 		if err == nil || errors.Is(err, ErrNotFound) {
 			t.Fatal("invalid configuration reached endpoint discovery")
 		}
-		transportAssertRedacted(t, err, "example.invalid", "secret")
+		transportAssertRedacted(t, err, "site.example", "secret")
 	}
 }
 
@@ -481,7 +481,7 @@ func TestFetchClosesOversizedAndFailingResponseBodies(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: body, Request: request}, nil
 			})}
-			client, err := Open(context.Background(), Config{URL: "https://example.invalid/api", HTTPClient: callerClient})
+			client, err := Open(context.Background(), Config{URL: "https://site.example/api", HTTPClient: callerClient})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -495,7 +495,7 @@ func TestFetchClosesOversizedAndFailingResponseBodies(t *testing.T) {
 					t.Fatal("body read failure discarded the HTTP status")
 				}
 			}
-			transportAssertRedacted(t, err, "example.invalid", "secret-reader-error")
+			transportAssertRedacted(t, err, "site.example", "secret-reader-error")
 		})
 	}
 }

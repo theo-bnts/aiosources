@@ -78,7 +78,7 @@ func detailedCatalogGrant(t *testing.T, ctx context.Context, db *Store) model.Sh
 
 func TestCatalogDetailsRetainMatchingAndPresentationWithoutPrivateValues(t *testing.T) {
 	ctx, sender := sharingDatabase(t)
-	publishSharingRow(t, ctx, sender, "source", "one", `{"title":"Example.Series.S01E02.1080p","info_hash":"`+catalogTestHash+`","size":9007199254740993,"tmdb_id":"101","imdb_id":"null","external_ids":{"imdb_id":"tt0000101"},"season":"1","episode":"2","languages":["fr","en"],"resolution":"1080p","hdr":"HDR10","duration":2400,"bitrate":12345678,"file_name":"Example.mkv","attributes":{"tvdbid":["201","202"],"audiocodec":"AAC","audiochannels":"5.1","secret":"not-to-share"},"subtitles":[{"language":"fr","url":"https://private.invalid/file"}],"announce":"https://private.invalid/announce"}`, nil)
+	publishSharingRow(t, ctx, sender, "source", "one", `{"title":"Example.Series.S01E02.1080p","info_hash":"`+catalogTestHash+`","size":9007199254740993,"tmdb_id":"101","imdb_id":"null","external_ids":{"imdb_id":"tt0000101"},"season":"1","episode":"2","languages":["fr","en"],"resolution":"1080p","hdr":"HDR10","duration":2400,"bitrate":12345678,"file_name":"Example.mkv","attributes":{"tvdbid":["201","202"],"audiocodec":"AAC","audiochannels":"5.1","secret":"not-to-share"},"subtitles":[{"language":"fr","url":"https://private.example/file"}],"announce":"https://private.example/announce"}`, nil)
 	grant := detailedCatalogGrant(t, ctx, sender)
 	legacy, err := sender.CatalogPage(ctx, grant.Share.ID, grant.Password, CatalogPageRequest{})
 	if err != nil || legacy.Version != 1 || len(legacy.Items[0].Details) != 0 {
@@ -91,7 +91,7 @@ func TestCatalogDetailsRetainMatchingAndPresentationWithoutPrivateValues(t *test
 	run := mirrorClaim(t, ctx, receiver, provider, model.ModeFull)
 	for _, p := range pages {
 		data, _ := json.Marshal(p)
-		if strings.Contains(string(data), "private.invalid") || strings.Contains(string(data), "not-to-share") || p.Version != 3 {
+		if strings.Contains(string(data), "private.example") || strings.Contains(string(data), "not-to-share") || p.Version != 3 {
 			t.Fatal("source credentials or incorrect protocol in export")
 		}
 		run = applyCatalogEntityPage(t, ctx, receiver, run, p)

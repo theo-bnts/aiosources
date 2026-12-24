@@ -78,10 +78,10 @@ func TestPublicSharingCredentialsAreStatelessScopedAndIndependentlyRevocable(t *
 
 func TestPublicSharingOptionsRejectCredentialFieldsAndAmbiguousEncodings(t *testing.T) {
 	for _, raw := range []string{
-		`{"announces":{"alpha":"https://private.invalid/announce"}}`,
+		`{"announces":{"alpha":"https://private.example/announce"}}`,
 		`{"services":{"torbox":"private-key"}}`,
 		`{"fields":["download_url"]}`,
-		`{"sources":["https://private.invalid/?apikey=never-export"]}`,
+		`{"sources":["https://private.example/?apikey=never-export"]}`,
 		`{"sources":["one","one"]}`,
 		`{"fields":["title","title"]}`,
 		`{"sources":["beta","alpha"]}`,

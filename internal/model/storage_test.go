@@ -97,7 +97,7 @@ func TestCompactBooksRetainUsefulBibliographicEvidence(t *testing.T) {
 }
 
 func TestCoverURLsUseOnlyCanonicalProviderIdentifiers(t *testing.T) {
-	for _, unsafe := range []string{"https://private.invalid/a.jpg", "//private.invalid/a.jpg", "/../secret.jpg", "/a.jpg?key=secret", "/a.jpg#fragment"} {
+	for _, unsafe := range []string{"https://private.example/a.jpg", "//private.example/a.jpg", "/../secret.jpg", "/a.jpg?key=secret", "/a.jpg#fragment"} {
 		if CoverURL("movie", unsafe, 0) != "" {
 			t.Fatal("untrusted image URL accepted")
 		}

@@ -30,7 +30,7 @@ func TestPublicSearchCredentialReusePrivacyAndDownloadReadiness(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/user/me":
-			fmt.Fprint(w, `{"success":true,"data":{"id":1,"email":"synthetic-private-email@example.invalid"}}`)
+			fmt.Fprint(w, `{"success":true,"data":{"id":1,"email":"synthetic-private-email@mail.example"}}`)
 		case "/torrents/checkcached":
 			fmt.Fprintf(w, `{"success":true,"data":{%q:{"hash":%q,"files":[{"name":"Example.Movie.2021.mkv","size":100}]}}}`, hash, hash)
 		case "/torrents/createtorrent":

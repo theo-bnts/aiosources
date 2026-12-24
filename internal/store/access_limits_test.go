@@ -19,11 +19,11 @@ func TestTrustedSessionCapacityIsAtomicPerAccountAndSupportsReplacement(t *testi
 		t.Fatal(err)
 	}
 	defer peer.Close()
-	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true}, "opaque-hash")
+	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@mail.example", Enabled: true}, "opaque-hash")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "other@example.invalid", Enabled: true}, "opaque-hash")
+	other, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "other@mail.example", Enabled: true}, "opaque-hash")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,11 +139,11 @@ func TestSignInAdmissionPoliciesAreIndependentBetweenRoles(t *testing.T) {
 
 func TestTrustedSessionExpiryCleanupIsGlobalBoundedAndSkipsLockedRows(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
-	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "active@example.invalid", Enabled: true}, "opaque-hash")
+	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "active@mail.example", Enabled: true}, "opaque-hash")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "inactive@example.invalid", Enabled: true}, "opaque-hash")
+	other, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "inactive@mail.example", Enabled: true}, "opaque-hash")
 	if err != nil {
 		t.Fatal(err)
 	}

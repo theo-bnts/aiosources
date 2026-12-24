@@ -16,7 +16,7 @@ import (
 func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	for _, id := range []string{"open-library", "private-library", "other-private"} {
-		definition := `{"version":1,"id":"` + id + `","name":"Display ` + id + `","adapter":"http_json","url":"https://source.example.invalid/api","enabled":false}`
+		definition := `{"version":1,"id":"` + id + `","name":"Display ` + id + `","adapter":"http_json","url":"https://source.example/api","enabled":false}`
 		payload, _ := json.Marshal(map[string]string{"json": definition})
 		if r := f.request("PUT", "/api/providers/"+id, string(payload), true, ""); r.Code != 200 {
 			t.Fatal("fixture source", r.Code)
@@ -24,7 +24,7 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 	}
 	c, _ := f.db.AIOConfig(f.ctx)
 	c.Trackers = map[string]model.AIOTracker{"open-library": {Private: false}, "private-library": {Private: true, AnnounceSecret: "admin-announce"}, "other-private": {Private: true}}
-	if err := addon.Vault.Put(f.ctx, "admin-announce", "https://admin.example.invalid/never-export-this-announcement"); err != nil {
+	if err := addon.Vault.Put(f.ctx, "admin-announce", "https://admin.example/never-export-this-announcement"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.SetAIOConfig(f.ctx, c); err != nil {
@@ -63,7 +63,7 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `total="2"`) {
 		t.Fatal("public visibility is incorrect", response.Code, response.Body.String())
 	}
-	for _, secret := range []string{"Example Uncached Film", "Example Other Film", "admin.example.invalid", "tr="} {
+	for _, secret := range []string{"Example Uncached Film", "Example Other Film", "admin.example", "tr="} {
 		if strings.Contains(response.Body.String(), secret) {
 			t.Fatal("hidden source or uncached private data escaped", secret)
 		}
@@ -79,17 +79,13 @@ func TestPublicTorznabPrivacyURLScopesAndRevocation(t *testing.T) {
 	if feed(key, "&sources=private-library").Code != 200 {
 		t.Fatal("valid public source filter rejected")
 	}
-	access, _ = f.db.PublicAccess(f.ctx)
-	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
-		t.Fatal(err)
-	}
-	own := "https://visitor.example.invalid/own-private-passkey/announce"
+	own := "https://visitor.example/own-private-passkey/announce"
 	ownKey, err := addon.Access.CreatePublicTorznab(f.ctx, "https://addon.example", model.PublicTorznabOptions{Sources: []string{"private-library"}}, map[string]string{"private-library": own})
 	if err != nil {
 		t.Fatal(err)
 	}
 	response = feed(ownKey, "")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `total="2"`) || !strings.Contains(response.Body.String(), "tr="+url.QueryEscape(own)) || !strings.Contains(response.Body.String(), "Display private-library") || strings.Contains(response.Body.String(), "admin.example.invalid") {
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `total="2"`) || !strings.Contains(response.Body.String(), "tr="+url.QueryEscape(own)) || !strings.Contains(response.Body.String(), "Display private-library") || strings.Contains(response.Body.String(), "admin.example") {
 		t.Fatal("personal announce or source selection lost", response.Code)
 	}
 	for _, query := range []string{"&cached_only=true", "&cached_only=true&services=torbox"} {
@@ -207,7 +203,7 @@ func TestPublicTorznabSetupOriginAndCredentialBoundaries(t *testing.T) {
 	if r := setup("https://unrelated.example", `{"options":{}}`); r.Code != http.StatusForbidden {
 		t.Fatal("cross-origin configuration accepted", r.Code)
 	}
-	for _, body := range []string{`{"services":{"torbox":"must-not-accept-provider-credentials"}}`, `{"options":{"services":["unsupported"]}}`, `{"announces":{"hidden-source":"https://announce.example.invalid/own"}}`} {
+	for _, body := range []string{`{"services":{"torbox":"must-not-accept-provider-credentials"}}`, `{"options":{"services":["unsupported"]}}`, `{"announces":{"hidden-source":"https://announce.example/own"}}`} {
 		if r := setup("https://addon.example", body); r.Code != 400 {
 			t.Fatal("invalid or hidden configuration accepted", r.Code)
 		}
@@ -225,7 +221,7 @@ func TestPublicTorznabSetupOriginAndCredentialBoundaries(t *testing.T) {
 		t.Fatal("URL lost its filters", err)
 	}
 	base := strings.Split(output.Key, "~")[0]
-	for _, options := range []string{`{"announces":{"hidden-source":"https://announce.example.invalid/injected"}}`, `{"services":["direct"]}`, `{"media":["unknown"]}`, `{"cached_only":"true"}`, `{} {}`} {
+	for _, options := range []string{`{"announces":{"hidden-source":"https://announce.example/injected"}}`, `{"services":["direct"]}`, `{"media":["unknown"]}`, `{"cached_only":"true"}`, `{} {}`} {
 		key := base + "~v1~" + base64.RawURLEncoding.EncodeToString([]byte(options))
 		if _, err = addon.Access.OpenPublicTorznab(f.ctx, "https://addon.example", key); err == nil {
 			t.Fatal("malformed URL preferences accepted")

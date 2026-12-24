@@ -60,7 +60,7 @@ test('source counts separate current decisions and incomplete imports with worki
     await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,years)
 VALUES('movie','1','tt1234567',ARRAY[2021]);
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
-('alpha','matched','{"title":"Alpha identified release","download_url":"https://source.invalid/private-path"}'),
+('alpha','matched','{"title":"Alpha identified release","download_url":"https://source.example/private-path"}'),
 ('alpha','unmatched','{"title":"Alpha unmatched release"}'),
 ('alpha','ambiguous','{"title":"Alpha review release"}'),
 ('alpha','pending','{"title":"Alpha pending release"}'),

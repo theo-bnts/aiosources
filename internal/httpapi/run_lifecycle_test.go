@@ -25,7 +25,7 @@ func TestPauseRouteRequiresAuthenticationAndPreservesCancellation(t *testing.T) 
 	}
 	t.Cleanup(func() { _ = registry.Close() })
 	fixture.handler, err = New(Options{Store: fixture.db, Providers: registry, Jobs: jobs.New(fixture.db, registry, nil, 1), Vault: fixture.vault,
-		AdminPassword: "synthetic-test-password", PublicURL: "https://admin.example.test", Frontend: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("panel")}}})
+		AdminPassword: "synthetic-test-password", PublicURL: "https://admin.example", Frontend: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("panel")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,9 +38,9 @@ func TestPauseRouteRequiresAuthenticationAndPreservesCancellation(t *testing.T) 
 		t.Fatalf("unauthenticated pause: %d", response.Code)
 	}
 	cookie := fixture.login(t, "")
-	withoutCSRF := httptest.NewRequest(http.MethodPost, "https://admin.example.test"+path, nil).WithContext(fixture.ctx)
+	withoutCSRF := httptest.NewRequest(http.MethodPost, "https://admin.example"+path, nil).WithContext(fixture.ctx)
 	withoutCSRF.AddCookie(cookie)
-	withoutCSRF.Header.Set("Origin", "https://admin.example.test")
+	withoutCSRF.Header.Set("Origin", "https://admin.example")
 	response := httptest.NewRecorder()
 	fixture.handler.ServeHTTP(response, withoutCSRF)
 	if response.Code != http.StatusForbidden {
@@ -69,8 +69,8 @@ func TestPauseRouteRequiresAuthenticationAndPreservesCancellation(t *testing.T) 
 }
 
 func TestRunResponsesKeepContinuationPrivateAndResumable(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
-	definition := `{"version":1,"id":"cursor-api","name":"Cursor fixture","adapter":"http_json","url":"https://source.invalid/api","enabled":true}`
+	fixture := sharingAPI(t, "https://owner.example")
+	definition := `{"version":1,"id":"cursor-api","name":"Cursor fixture","adapter":"http_json","url":"https://source.example/api","enabled":true}`
 	body, err := json.Marshal(map[string]string{"json": definition})
 	if err != nil {
 		t.Fatal(err)
@@ -89,11 +89,11 @@ func TestRunResponsesKeepContinuationPrivateAndResumable(t *testing.T) {
 		t.Fatalf("claim cursor fixture: %v", err)
 	}
 	const private = "synthetic-private-continuation"
-	cursor := json.RawMessage(`{"version":1,"url":"https://source.invalid/next?signature=synthetic-private-continuation","cursor":"synthetic-private-continuation","checkpoint":"synthetic-private-continuation"}`)
+	cursor := json.RawMessage(`{"version":1,"url":"https://source.example/next?signature=synthetic-private-continuation","cursor":"synthetic-private-continuation","checkpoint":"synthetic-private-continuation"}`)
 	saved, err := fixture.db.SavePage(fixture.ctx, *claimed, model.Page{
 		Body: []byte(`{"items":[]}`), ContentType: "application/json", Next: cursor,
-		Position: "https://source.invalid/next?signature=" + private,
-		Metadata: map[string]any{"next_url": "https://source.invalid/next?signature=" + private},
+		Position: "https://source.example/next?signature=" + private,
+		Metadata: map[string]any{"next_url": "https://source.example/next?signature=" + private},
 	}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestRunResponsesKeepContinuationPrivateAndResumable(t *testing.T) {
 }
 
 func TestProviderDeletionRejectsActiveRunsAndPurgesPausedSnapshots(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	response := fixture.request(http.MethodGet, "/api/providers/fixture", "", true, "")
 	var document model.ProviderDocument
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &document) != nil {
@@ -193,13 +193,13 @@ func TestProviderDeletionRejectsActiveRunsAndPurgesPausedSnapshots(t *testing.T)
 }
 
 func TestStartMetadataRunWithFiltersAPI(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	definition := `{
 		"version": 1,
 		"id": "meta-filter-api",
 		"name": "Metadata Filter API",
 		"adapter": "json",
-		"url": "https://source.invalid/list",
+		"url": "https://source.example/list",
 		"enabled": true,
 		"pagination": {"type": "page", "in": "query", "page_param": "page", "size_param": "limit", "start": 1},
 		"http": {"method": "GET", "items_path": "/items"},
@@ -255,12 +255,12 @@ func TestStartMetadataRunWithFiltersAPI(t *testing.T) {
 }
 
 func TestStartRunExplainsWhatToCorrect(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	for _, tc := range []struct{ id, fields, message string }{
 		{"missing-secret", `"enabled": true, "auth": {"type": "bearer", "secret_ref": "not_created"}`, "A secret used by this source is missing. Add it in Administration → Security → Secrets."},
 		{"switched-off", `"enabled": false`, "This source is disabled. Enable it before importing."},
 	} {
-		definition := `{"version": 1, "id": "` + tc.id + `", "name": "Example", "adapter": "json", "url": "https://source.invalid/list", "http": {"items_path": "/items"}, "mapping": {"id": "/id", "fields": {"title": "/title"}}, ` + tc.fields + `}`
+		definition := `{"version": 1, "id": "` + tc.id + `", "name": "Example", "adapter": "json", "url": "https://source.example/list", "http": {"items_path": "/items"}, "mapping": {"id": "/id", "fields": {"title": "/title"}}, ` + tc.fields + `}`
 		body, err := json.Marshal(map[string]string{"json": definition})
 		if err != nil {
 			t.Fatal(err)
@@ -277,7 +277,7 @@ func TestStartRunExplainsWhatToCorrect(t *testing.T) {
 }
 
 func TestDiscardRunPreparationEndpointRequiresAuthAndReleasesStaging(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	provider := model.Provider{ID: "discard-api", Name: "Discard API", Adapter: "http_json"}
 	run, err := fixture.db.Runs.EnqueueRun(fixture.ctx, model.Run{ProviderID: provider.ID, ProviderName: provider.Name, Mode: model.ModeFull, Config: provider})
 	if err != nil {

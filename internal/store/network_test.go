@@ -60,7 +60,7 @@ func TestNetworkSettingsRevisionsSecretsDeletionAndAtomicLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved.Proxies = []model.NetworkProxy{{ID: "mediaflow", Name: "Relay", Type: model.NetworkMediaFlow, URL: "https://relay.example.test", APIPasswordRef: "proxy-password"}}
+	saved.Proxies = []model.NetworkProxy{{ID: "mediaflow", Name: "Relay", Type: model.NetworkMediaFlow, URL: "https://relay.example", APIPasswordRef: "proxy-password"}}
 	if err := db.Connections.UpdateNetworkSettings(ctx, saved); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("A password-only proxy accepted a missing secret")
 	}

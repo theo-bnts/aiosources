@@ -151,7 +151,7 @@ func TestCacheFailuresAndInterruptedCheckKeepPositiveObservationsAcrossRestart(t
 				case "/v4.1/magnet/status":
 					fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":10,"hash":"%s","statusCode":4}]}}`, pending)
 				case "/v4/magnet/files":
-					fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"id":10,"files":[{"n":"Recovered.mkv","s":123,"l":"https://example.com/file"}]}]}}`)
+					fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"id":10,"files":[{"n":"Recovered.mkv","s":123,"l":"https://site.example/file"}]}]}}`)
 				default:
 					t.Errorf("cache recovery attempted an unexpected remote mutation: %s", r.URL.Path)
 					w.WriteHeader(http.StatusBadRequest)

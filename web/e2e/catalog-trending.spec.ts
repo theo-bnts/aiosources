@@ -488,7 +488,7 @@ test('public and trusted trending use the dedicated Trending permission under Br
   await page.goto('/administration/users/trusted')
   await page.getByRole('button', { name: 'Add user', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add trusted user', exact: true })
-  await dialog.getByLabel('Email', { exact: true }).fill('trending.reader@example.invalid')
+  await dialog.getByLabel('Email', { exact: true }).fill('trending.reader@mail.example')
   await dialog.getByLabel('Password', { exact: true }).fill('reader-' + server.password)
   await dialog.getByRole('switch', { name: 'Enable account', exact: true }).check()
   await dialog.locator('summary').getByText('Permissions', { exact: true }).click()
@@ -508,7 +508,7 @@ test('public and trusted trending use the dedicated Trending permission under Br
   const trustedPage = await trustedContext.newPage()
   try {
     await trustedPage.goto('/login')
-    await trustedPage.getByLabel('Email', { exact: true }).fill('trending.reader@example.invalid')
+    await trustedPage.getByLabel('Email', { exact: true }).fill('trending.reader@mail.example')
     await trustedPage.getByLabel('Password', { exact: true }).fill('reader-' + server.password)
     await trustedPage.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(trustedPage).toHaveURL(/\/trusted\/browse\/trending$/)

@@ -62,7 +62,7 @@ func TestGlobalSignInLimitIsSharedBetweenAuthenticationInstances(t *testing.T) {
 	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "security", policy); err != nil {
 		t.Fatal(err)
 	}
-	other, err := newAuthentication("synthetic-test-password", "https://admin.example.test", f.db)
+	other, err := newAuthentication("synthetic-test-password", "https://admin.example", f.db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestGlobalSignInLimitIsSharedBetweenAuthenticationInstances(t *testing.T) {
 		t.Fatal(response.Code)
 	}
 	attempt := func(address string) int {
-		r := httptest.NewRequest(http.MethodPost, "https://admin.example.test/api/login", strings.NewReader(`{"password":"incorrect-synthetic-password"}`)).WithContext(f.ctx)
+		r := httptest.NewRequest(http.MethodPost, "https://admin.example/api/login", strings.NewReader(`{"password":"incorrect-synthetic-password"}`)).WithContext(f.ctx)
 		r.RemoteAddr = address
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -87,7 +87,7 @@ func TestGlobalSignInLimitIsSharedBetweenAuthenticationInstances(t *testing.T) {
 
 func TestStrangersCannotLockAnyoneOutOfSigningIn(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	if created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, ""); created.Code != http.StatusCreated {
+	if created := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, ""); created.Code != http.StatusCreated {
 		t.Fatal(created.Code, created.Body)
 	}
 	login := func(address, path, proof string) int {
@@ -113,7 +113,7 @@ func TestStrangersCannotLockAnyoneOutOfSigningIn(t *testing.T) {
 	}
 	for path, proofs := range map[string][2]string{
 		"/api/login":         {`{"password":"wrong"}`, `{"password":"synthetic-admin-password"}`},
-		"/api/trusted/login": {`{"email":"reader@example.invalid","password":"wrong"}`, `{"email":"reader@example.invalid","password":"synthetic trusted password"}`},
+		"/api/trusted/login": {`{"email":"reader@mail.example","password":"wrong"}`, `{"email":"reader@mail.example","password":"synthetic trusted password"}`},
 	} {
 		for host := range 4 {
 			login(fmt.Sprintf("198.51.100.%d:4000", host+1), path, proofs[0])
@@ -183,7 +183,7 @@ func TestDownloadPolicyKeepsIssuedLinksAndControlsActualTransferDeadline(t *test
 
 func TestSourceDefinitionLimitDoesNotInvalidateSavedDefinitions(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	definition := `{"version":1,"id":"size-test","name":"Size test","adapter":"json","url":"https://source.example.invalid/api","enabled":false,"http":{"items_path":"/items"},"mapping":{"id":"/id","fields":{"title":"/title"}},"options":{"note":"` + strings.Repeat("x", 17*1024) + `"}}`
+	definition := `{"version":1,"id":"size-test","name":"Size test","adapter":"json","url":"https://source.example/api","enabled":false,"http":{"items_path":"/items"},"mapping":{"id":"/id","fields":{"title":"/title"}},"options":{"note":"` + strings.Repeat("x", 17*1024) + `"}}`
 	body, _ := json.Marshal(map[string]string{"json": definition})
 	if response := f.request(http.MethodPut, "/api/providers/size-test", string(body), true, ""); response.Code != 200 {
 		t.Fatal("could not save initial source", response.Code)

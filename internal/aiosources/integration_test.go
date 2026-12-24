@@ -544,7 +544,7 @@ func TestAllDebridOnlyDeletesConfirmedTemporaryMagnets(t *testing.T) {
 			}
 			fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":11,"hash":"%s","ready":true}]}}`, hash)
 		case "/v4/magnet/files":
-			fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":%s,"files":[{"n":"movie.mkv","s":100,"l":"https://example.com/file"}]}]}}`, r.Form.Get("id[]"))
+			fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":%s,"files":[{"n":"movie.mkv","s":100,"l":"https://site.example/file"}]}]}}`, r.Form.Get("id[]"))
 		case "/v4/magnet/delete":
 			deleted = append(deleted, r.Form.Get("id"))
 			fmt.Fprint(w, `{"status":"success","data":{"message":"Deleted"}}`)

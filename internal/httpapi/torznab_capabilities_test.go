@@ -11,7 +11,7 @@ import (
 )
 
 func TestInspectTorznabCapabilitiesEndpoint(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	const apiKey = "vault-torznab-api-key"
 	if response := fixture.request(http.MethodPut, "/api/secrets/demo_torznab_key", `{"value":"`+apiKey+`","revision":0}`, true, ""); response.Code != http.StatusNoContent {
 		t.Fatalf("create secret: status %d", response.Code)

@@ -155,7 +155,7 @@ func TestStremioDeliveryRechecksConcurrentRevocationAndClosesItsLease(t *testing
 func TestStremioConnectionsSaveIndependentSettingsAndPreserveLegacyLinks(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	for _, source := range []string{"alpha", "beta"} {
-		definition := fmt.Sprintf(`{"version":1,"id":%q,"name":%q,"adapter":"http_json","url":"https://source.invalid/api","enabled":false}`, source, "Example "+source)
+		definition := fmt.Sprintf(`{"version":1,"id":%q,"name":%q,"adapter":"http_json","url":"https://source.example/api","enabled":false}`, source, "Example "+source)
 		body, _ := json.Marshal(map[string]any{"revision": "", "json": definition})
 		if w := f.request("PUT", "/api/providers/"+source, string(body), true, ""); w.Code != 200 {
 			t.Fatal("source fixture", w.Code)

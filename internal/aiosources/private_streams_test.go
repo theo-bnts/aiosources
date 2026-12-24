@@ -127,7 +127,7 @@ func TestPrivateCachedOnlyPlaybackNeverFallsBackToAdministratorAnnounce(t *testi
 			ctx, s, conn := testService(t)
 			hash := strings.Repeat("a", 40)
 			seedMovie(t, ctx, s, conn, "source", "one", hash)
-			if err := s.Vault.Put(ctx, "announce", "https://announce.example.invalid/admin-private-passkey/announce"); err != nil {
+			if err := s.Vault.Put(ctx, "announce", "https://announce.example/admin-private-passkey/announce"); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.Vault.Put(ctx, "debrid", "synthetic-debrid-key"); err != nil {

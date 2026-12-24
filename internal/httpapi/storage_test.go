@@ -39,10 +39,10 @@ func TestStorageSettingsAndResetRequireAdminCSRFValidInputAndCurrentRevision(t *
 		if response := fixture.request("GET", path+suffix, nil, cookie); response.Code != http.StatusOK {
 			t.Fatalf("granular storage read: %d", response.Code)
 		}
-		request := httptest.NewRequest("PUT", "https://admin.example.test"+path+suffix, strings.NewReader(`{}`)).WithContext(fixture.ctx)
+		request := httptest.NewRequest("PUT", "https://admin.example"+path+suffix, strings.NewReader(`{}`)).WithContext(fixture.ctx)
 		request.AddCookie(cookie)
 		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Origin", "https://admin.example.test")
+		request.Header.Set("Origin", "https://admin.example")
 		response := httptest.NewRecorder()
 		fixture.handler.ServeHTTP(response, request)
 		if response.Code != http.StatusForbidden {
@@ -63,10 +63,10 @@ func TestStorageSettingsAndResetRequireAdminCSRFValidInputAndCurrentRevision(t *
 			t.Fatalf("invalid storage settings accepted: %d", response.Code)
 		}
 	}
-	request := httptest.NewRequest("PUT", "https://admin.example.test"+path, strings.NewReader(`{"mode":"full","revision":1}`)).WithContext(fixture.ctx)
+	request := httptest.NewRequest("PUT", "https://admin.example"+path, strings.NewReader(`{"mode":"full","revision":1}`)).WithContext(fixture.ctx)
 	request.AddCookie(cookie)
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Origin", "https://admin.example.test")
+	request.Header.Set("Origin", "https://admin.example")
 	response := httptest.NewRecorder()
 	fixture.handler.ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden {
@@ -87,10 +87,10 @@ func TestStorageSettingsAndResetRequireAdminCSRFValidInputAndCurrentRevision(t *
 	if response := fixture.request("POST", path+"/reset-sources", map[string]any{"revision": initial.Settings.Revision, "confirm": true}, cookie); response.Code != http.StatusConflict {
 		t.Fatalf("stale reset: %d", response.Code)
 	}
-	request = httptest.NewRequest("POST", "https://admin.example.test"+path+"/reset-sources", strings.NewReader(`{"confirm":true,"revision":2}`)).WithContext(fixture.ctx)
+	request = httptest.NewRequest("POST", "https://admin.example"+path+"/reset-sources", strings.NewReader(`{"confirm":true,"revision":2}`)).WithContext(fixture.ctx)
 	request.AddCookie(cookie)
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Origin", "https://admin.example.test")
+	request.Header.Set("Origin", "https://admin.example")
 	response = httptest.NewRecorder()
 	fixture.handler.ServeHTTP(response, request)
 	if response.Code != http.StatusForbidden {

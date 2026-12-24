@@ -322,7 +322,7 @@ func TestVirusTotalFailureAndStallNeverBlockBrowserDownload(t *testing.T) {
 			}
 		}),
 	)
-	m.BaseURL = "https://virustotal.invalid/api/v3"
+	m.BaseURL = "https://virustotal.example/api/v3"
 	m.WriteTimeout = 60 * time.Millisecond
 	defer func() { _ = m.Shutdown(context.Background()) }()
 
@@ -524,7 +524,7 @@ func TestRefusalsOnlyPauseForTheExhaustedPeriod(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			st := newFakeStore()
 			st.daily, st.monthly = tc.daily, tc.monthly
-			m := newTestManager(st, "http://unused.invalid")
+			m := newTestManager(st, "http://unused.example")
 			defer func() { _ = m.Shutdown(context.Background()) }()
 			m.Now = func() time.Time { return start }
 			code, _ := m.classifyHTTPError(context.Background(), http.StatusTooManyRequests, "", []byte(tc.body))
@@ -537,7 +537,7 @@ func TestRefusalsOnlyPauseForTheExhaustedPeriod(t *testing.T) {
 	st := newFakeStore()
 	now := start
 	status := http.StatusTooManyRequests
-	m := newTestManager(st, "http://unused.invalid")
+	m := newTestManager(st, "http://unused.example")
 	defer func() { _ = m.Shutdown(context.Background()) }()
 	m.Now = func() time.Time { return now }
 	m.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -602,7 +602,7 @@ func TestEvaluateScopesAdminGuidanceFromNonAdmin(t *testing.T) {
 	st := newFakeStore()
 	st.settings.AllowPublic = true
 	st.settings.AllowTrusted = true
-	m := newTestManager(st, "http://unused.invalid")
+	m := newTestManager(st, "http://unused.example")
 	defer func() { _ = m.Shutdown(context.Background()) }()
 	admin := model.NetworkActor{Role: model.NetworkAudienceAdmin}
 	public := model.NetworkActor{Role: model.NetworkAudiencePublic}
@@ -656,7 +656,7 @@ func TestErrorClassificationAndCancellation(t *testing.T) {
 	t.Run("wait_minute_slot_cancel_marks_scan_canceled", func(t *testing.T) {
 		st := newFakeStore()
 		st.settings.RequestsPerMinute = 1
-		m := newTestManager(st, "http://unused.invalid")
+		m := newTestManager(st, "http://unused.example")
 		defer func() { _ = m.Shutdown(context.Background()) }()
 		m.InitialPollDelay = time.Millisecond
 		m.minuteStamps = []time.Time{m.now()}

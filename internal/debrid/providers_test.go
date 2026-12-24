@@ -171,7 +171,7 @@ func TestPlaybackDefersDownloadToPlayer(t *testing.T) {
 	if err != nil || link != "https://video.example/movie.mkv" || len(requests) != 3 {
 		t.Fatalf("%s %v %+v", link, err, requests)
 	}
-	for _, raw := range []string{"http://example.com", "https://u:p@example.com/a", "javascript:alert(1)", "https:///a"} {
+	for _, raw := range []string{"http://site.example", "https://u:p@site.example/a", "javascript:alert(1)", "https:///a"} {
 		if _, err := HTTPSLink(raw); err == nil {
 			t.Error("accepted unsafe URL")
 		}
@@ -208,7 +208,7 @@ func TestProviderCancellationAndBatchLimits(t *testing.T) {
 	if _, err := p.TBCheck(context.Background(), "key", hashes); err == nil {
 		t.Error("accepted oversize batch")
 	}
-	if _, err := url.Parse("https://example.com"); err != nil {
+	if _, err := url.Parse("https://site.example"); err != nil {
 		t.Fatal(err)
 	}
 }

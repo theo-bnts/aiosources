@@ -64,7 +64,7 @@ func TestHTMLResumesNextLinksWithoutRetainingCredentialsOrLoadingResources(t *te
 			htmlResponse(w, htmlListing(`<p class="empty">No results</p>`))
 			return
 		}
-		htmlResponse(w, htmlListing(`<article data-id="17"><span class="title">Café &amp; science</span><a class="magnet" href="magnet:?xt=urn:btih:`+strings.Repeat("a", 40)+`&amp;tr=https%3A%2F%2Fannounce.invalid%2Ffixture-secret-value">Magnet</a><span class="size">1,5 GiB</span></article><a rel="next" href="?page=2&amp;apikey=fixture-secret-value">Next</a><img src="/must-not-load"><script>fetch('/must-not-run')</script>`))
+		htmlResponse(w, htmlListing(`<article data-id="17"><span class="title">Café &amp; science</span><a class="magnet" href="magnet:?xt=urn:btih:`+strings.Repeat("a", 40)+`&amp;tr=https%3A%2F%2Fannounce.example%2Ffixture-secret-value">Magnet</a><span class="size">1,5 GiB</span></article><a rel="next" href="?page=2&amp;apikey=fixture-secret-value">Next</a><img src="/must-not-load"><script>fetch('/must-not-run')</script>`))
 	}))
 	t.Cleanup(server.Close)
 	p := htmlProvider(server.URL + "/catalog/list")
@@ -99,14 +99,14 @@ func TestHTMLRejectsUnconfirmedOrUnsafeResponsesWithoutAdvancing(t *testing.T) {
 		{"missing identity", htmlListing(`<article data-id=""><span class="title">Example</span></article>`), "html_identity_invalid"},
 		{"duplicate identity", htmlListing(valid + valid), "html_identity_invalid"},
 		{"invalid size", htmlListing(valid + `<article data-id="2"><span class="title">Other</span><span class="size">unknown</span></article>`), "html_field_invalid"},
-		{"external next", htmlListing(valid + `<a rel="next" href="https://outside.invalid/page/2">Next</a>`), "invalid_continuation"},
+		{"external next", htmlListing(valid + `<a rel="next" href="https://outside.example/page/2">Next</a>`), "invalid_continuation"},
 		{"unsafe next scheme", htmlListing(valid + `<a rel="next" href="javascript:alert(1)">Next</a>`), "invalid_continuation"},
 		{"credential next", htmlListing(valid + `<a rel="next" href="?page=2&amp;passkey=private-value">Next</a>`), "invalid_continuation"},
 		{"session next", htmlListing(valid + `<a rel="next" href="?page=2&amp;session_id=private-value">Next</a>`), "invalid_continuation"},
 		{"repeated next", htmlListing(valid + `<a rel="next" href="#">Next</a>`), "continuation_repeated"},
 		{"ambiguous next", htmlListing(valid + `<a rel="next" href="?page=2">Next</a><a rel="next" href="?page=3">Next</a>`), "invalid_continuation"},
 		{"empty continuation", htmlListing(`<p class="empty">Empty</p><a rel="next" href="?page=2">Next</a>`), "unexpected_continuation"},
-		{"external base", `<base href="https://outside.invalid/">` + htmlListing(valid), "html_listing_missing"},
+		{"external base", `<base href="https://outside.example/">` + htmlListing(valid), "html_listing_missing"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -248,7 +248,7 @@ func TestHTMLFormPaginationAndChecks(t *testing.T) {
 
 func TestHTMLTorrentMetadataRetainsOnlyTheExactInfoHash(t *testing.T) {
 	const info = "d6:lengthi100e4:name11:example.txt12:piece lengthi16384e6:pieces20:abcdefghijklmnopqrste"
-	const torrent = "d8:announce36:https://announce.invalid/private-key4:info" + info + "e"
+	const torrent = "d8:announce36:https://announce.example/private-key4:info" + info + "e"
 	expected := sha1.Sum([]byte(info))
 	for _, invalid := range []bool{false, true} {
 		t.Run(fmt.Sprintf("invalid_%v", invalid), func(t *testing.T) {
@@ -368,7 +368,7 @@ func TestHTMLRejectsBadContinuationBeforeNetwork(t *testing.T) {
 		htmlResponse(w, htmlListing(htmlRow("1", "Example")))
 	}))
 	t.Cleanup(server.Close)
-	for _, checkpoint := range []string{`{"version":9}`, `{"version":1,"page":-1}`, `{"version":1,"url":"https://outside.invalid/catalog"}`, `{"version":1,"url":"/catalog?passkey=private"}`} {
+	for _, checkpoint := range []string{`{"version":9}`, `{"version":1,"page":-1}`, `{"version":1,"url":"https://outside.example/catalog"}`, `{"version":1,"url":"/catalog?passkey=private"}`} {
 		page, err := protocolOpen(t, htmlProvider(server.URL), model.ModeFull, Environment{}).Fetch(t.Context(), json.RawMessage(checkpoint))
 		if err == nil || requests.Load() != 0 || string(page.Next) != checkpoint {
 			t.Fatal("invalid HTML checkpoint was followed or rewritten")
@@ -470,7 +470,7 @@ func TestPaginationCountsValidateNonnegativeInt64Range(t *testing.T) {
 		}
 	}
 
-	client, err := NewClient(t.Context(), htmlProvider("https://archive.invalid/list"), Environment{})
+	client, err := NewClient(t.Context(), htmlProvider("https://archive.example/list"), Environment{})
 	if err != nil {
 		t.Fatal(err)
 	}

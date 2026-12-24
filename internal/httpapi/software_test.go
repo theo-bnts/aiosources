@@ -64,7 +64,7 @@ func TestSoftwareTorznabCapsCSPAndStremioExclusion(t *testing.T) {
 func TestSoftwareSearchTorznabIsolationAndNoSecretLeak(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	swKey := "winget:videolan.vlc"
-	raw := `{"version":1,"id":"software-fixture","name":"Example software","adapter":"json","url":"https://source.example.invalid/api","enabled":false}`
+	raw := `{"version":1,"id":"software-fixture","name":"Example software","adapter":"json","url":"https://source.example/api","enabled":false}`
 	payload, _ := json.Marshal(map[string]string{"json": raw})
 	if r := f.request("PUT", "/api/providers/software-fixture", string(payload), true, ""); r.Code != 200 {
 		t.Fatal(r.Code)
@@ -75,7 +75,7 @@ func TestSoftwareSearchTorznabIsolationAndNoSecretLeak(t *testing.T) {
 	c, _ := f.db.AIOConfig(f.ctx)
 	c.SoftwareNVDSecret = "nvd_api_secret"
 	c.Trackers = map[string]model.AIOTracker{"software-fixture": {Private: true, AnnounceSecret: "sw_admin_announce"}}
-	if err := addon.Vault.Put(f.ctx, "sw_admin_announce", "https://private.example.invalid/administrator-passkey/announce"); err != nil {
+	if err := addon.Vault.Put(f.ctx, "sw_admin_announce", "https://private.example/administrator-passkey/announce"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.SetAIOConfig(f.ctx, c); err != nil {

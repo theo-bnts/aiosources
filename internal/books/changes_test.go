@@ -63,7 +63,7 @@ func TestBookGroupedReadsNeverTreatMissingOrStaleDocumentsAsDeleted(t *testing.T
 	body := `{"status":"ok","result":{
  "/works/OL100W":{"key":"/works/OL100W","type":{"key":"/type/work"},"revision":2,"title":"The Amber Orchard"},
  "/works/OL200W":{"key":"/works/OL200W","type":{"key":"/type/work"},"revision":1,"title":"The Azure Almanac"},
- "/people/example":{"key":"/people/example","email":"unused@example.invalid"}}}`
+ "/people/example":{"key":"/people/example","email":"unused@mail.example"}}}`
 	records, err := DecodeDocuments([]byte(body), map[string]int64{"OL100W": 2, "OL200W": 2, "OL300W": 1})
 	if err != nil || len(records) != 1 || records["OL100W"].Work == nil {
 		t.Fatalf("unexpected grouped evidence: %+v %v", records, err)

@@ -106,7 +106,7 @@ func TestDirectCatalogSeederSQLSortingAndScopeIsolation(t *testing.T) {
 	}
 	// Reject raw URL scopes at the store boundary.
 	if err := db.Availability.SaveTrackerSeedersBatch(ctx, []model.TrackerSeeder{
-		{Generation: gen, Scope: "https://tracker.invalid/passkey/announce", Hash: hashPrivTop, Seeders: &ninety, CheckedAt: time.Now()},
+		{Generation: gen, Scope: "https://tracker.example/passkey/announce", Hash: hashPrivTop, Seeders: &ninety, CheckedAt: time.Now()},
 	}); err == nil {
 		t.Fatal("store accepted raw URL as tracker seeder scope")
 	}

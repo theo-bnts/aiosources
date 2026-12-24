@@ -21,7 +21,7 @@ func TestStremioHistoryRecordsActualSelectionWithoutCredentialOrPlaybackURLs(t *
 		t.Fatal(err)
 	}
 	token, _ := testPrivateInstallation(t, ctx, s)
-	out, err := s.Player.Streams(ctx, "https://public.invalid", token, "movie", "tt1234567")
+	out, err := s.Player.Streams(ctx, "https://public.example", token, "movie", "tt1234567")
 	if err != nil || len(out) != 1 {
 		t.Fatalf("stream selection changed: %d %v", len(out), err)
 	}
@@ -34,12 +34,12 @@ func TestStremioHistoryRecordsActualSelectionWithoutCredentialOrPlaybackURLs(t *
 		t.Fatalf("history does not explain the actual response: %+v %v", request, err)
 	}
 	encoded, _ := json.Marshal(request)
-	for _, private := range []string{token, "https://public.invalid", "magnet:", "behaviorHints", "sources", "infoHash"} {
+	for _, private := range []string{token, "https://public.example", "magnet:", "behaviorHints", "sources", "infoHash"} {
 		if strings.Contains(string(encoded), private) {
 			t.Fatal("history retained private playback data")
 		}
 	}
-	if _, err = s.Player.Streams(ctx, "https://public.invalid", token, "movie", "https://private.invalid/secret"); err != nil {
+	if _, err = s.Player.Streams(ctx, "https://public.example", token, "movie", "https://private.example/secret"); err != nil {
 		t.Fatal(err)
 	}
 	list, err = s.DB.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{Status: "invalid"}, "", "")

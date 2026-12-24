@@ -43,7 +43,7 @@ func TestStremioHistoryFiltersDetailsAndRetention(t *testing.T) {
 	if _, err = db.Statistics.ListStremioRequestsFiltered(ctx, model.ListOptions{Status: "unknown"}, "", ""); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("invalid history filter accepted")
 	}
-	if err = db.RecordStremioRequest(ctx, model.StremioRequest{MediaType: "movie", Resource: "https://synthetic.invalid/private-value", Outcome: "empty"}); !errors.Is(err, model.ErrInvalid) {
+	if err = db.RecordStremioRequest(ctx, model.StremioRequest{MediaType: "movie", Resource: "https://synthetic.example/private-value", Outcome: "empty"}); !errors.Is(err, model.ErrInvalid) {
 		t.Fatal("credential-bearing resource accepted")
 	}
 	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.stremio_requests SET created_at=now()-interval '31 days';

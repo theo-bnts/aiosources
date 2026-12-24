@@ -15,7 +15,7 @@ func TestISBNValidation(t *testing.T) {
 			t.Fatalf("ISBN normalization: %q => %q", raw, got)
 		}
 	}
-	for _, raw := range []string{"9780000000423", "1234567890123", "0000000427", "000000042X", "https://example.invalid/9780000000422", "0000000000000"} {
+	for _, raw := range []string{"9780000000423", "1234567890123", "0000000427", "000000042X", "https://site.example/9780000000422", "0000000000000"} {
 		if ISBN(raw) != "" {
 			t.Errorf("invalid ISBN accepted: %q", raw)
 		}

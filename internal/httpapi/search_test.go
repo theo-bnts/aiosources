@@ -34,7 +34,7 @@ func TestTorrentOutputAttributeSelection(t *testing.T) {
 			t.Cleanup(func() { _ = registry.Close() })
 			raw, err := json.Marshal(map[string]any{
 				"version": 1, "id": "fixture", "name": "Fixture", "adapter": "torznab",
-				"url": "https://source.invalid/api", "enabled": false,
+				"url": "https://source.example/api", "enabled": false,
 				"output": model.Output{Fields: strings.Split(test.fields, ", ")},
 			})
 			if err != nil {
@@ -74,7 +74,7 @@ func TestTorrentOutputAttributeSelection(t *testing.T) {
 }
 
 func TestSearchRejectsMalformedQueryInsteadOfDroppingFilters(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	for _, query := range []string{"q=private%zz", "provider=private;provider=public"} {
 		response := fixture.request(http.MethodGet, "/api/torrents?"+query, "", true, "")
 		if response.Code != http.StatusBadRequest {

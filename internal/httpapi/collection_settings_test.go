@@ -25,7 +25,7 @@ func TestCollectionSettingsRejectUntrustedInvalidAndStaleWrites(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = registry.Close() })
 	fixture.handler, err = New(Options{Store: fixture.db, Providers: registry, Jobs: jobs.New(fixture.db, registry, nil, 1), Vault: fixture.vault,
-		AdminPassword: "synthetic-test-password", PublicURL: "https://admin.example.test", Frontend: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("panel")}}})
+		AdminPassword: "synthetic-test-password", PublicURL: "https://admin.example", Frontend: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("panel")}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,10 +55,10 @@ func TestCollectionSettingsRejectUntrustedInvalidAndStaleWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	validBody := string(encoded)
-	withoutCSRF := httptest.NewRequest(http.MethodPut, "https://admin.example.test"+path, strings.NewReader(validBody)).WithContext(fixture.ctx)
+	withoutCSRF := httptest.NewRequest(http.MethodPut, "https://admin.example"+path, strings.NewReader(validBody)).WithContext(fixture.ctx)
 	withoutCSRF.AddCookie(cookie)
 	withoutCSRF.Header.Set("Content-Type", "application/json")
-	withoutCSRF.Header.Set("Origin", "https://admin.example.test")
+	withoutCSRF.Header.Set("Origin", "https://admin.example")
 	response := httptest.NewRecorder()
 	fixture.handler.ServeHTTP(response, withoutCSRF)
 	if response.Code != http.StatusForbidden || readOverview(t) != initial {

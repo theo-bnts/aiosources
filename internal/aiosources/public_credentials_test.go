@@ -21,8 +21,8 @@ func TestBrowserCredentialsShareOnlyPersonalAnnouncesAndServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	const origin = "https://public.example"
-	const own = "https://announce.example.invalid/visitor-browser-passkey/announce"
-	const replacement = "https://announce.example.invalid/visitor-new-passkey/announce"
+	const own = "https://announce.example/visitor-browser-passkey/announce"
+	const replacement = "https://announce.example/visitor-new-passkey/announce"
 	const key = "visitor-browser-service-key"
 	// A new source defaults to private without a separate playback-settings save.
 	data, err := s.Access.ResolvePublicCredential(ctx, origin, PublicCredentialChanges{Announces: map[string]string{"unspecified": own}})
@@ -95,15 +95,12 @@ func TestBrowserCredentialsShareOnlyPersonalAnnouncesAndServices(t *testing.T) {
 		t.Fatal("Remembered personal configuration crossed origins", err)
 	}
 	access, _ = s.DB.PublicAccess(ctx)
+	access.UseInstanceAnnounces = true
 	if err = s.DB.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	retired, err := s.Access.ResolvePublicCredential(ctx, origin, PublicCredentialChanges{Credential: browser.Credential})
-	if err != nil || retired.Announces["unspecified"] != own || retired.Services["torbox"] != key {
-		t.Fatal("Remembered personal credentials changed unexpectedly", err)
-	}
-	if _, err := s.Access.CreatePublicInstallation(ctx, origin, retired.Services, retired.Announces); err != nil {
-		t.Fatal("Remembered configuration prevented setup", err)
+	if _, err := s.Access.ResolvePublicCredential(ctx, origin, PublicCredentialChanges{Credential: browser.Credential}); !errors.Is(err, outbound.ErrAuth) {
+		t.Fatal("Remembered personal configuration outlived a credential policy change", err)
 	}
 	assertNoVisitorData(t, ctx, conn, own, replacement, key, browser.Credential, installation, torznab)
 }

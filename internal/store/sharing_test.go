@@ -296,7 +296,7 @@ func TestCatalogLongImportedIdentityHasBoundedResumableCursor(t *testing.T) {
 
 func TestCatalogNativeSourceIdentifiersDoNotDiscloseCredentials(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	source := "https://tracker.invalid/download?passkey=private-passkey&torrent=one"
+	source := "https://tracker.example/download?passkey=private-passkey&torrent=one"
 	publishSharingRow(t, ctx, db, "allowed", source, `{"title":"first"}`, nil)
 	publishSharingRow(t, ctx, db, "allowed", source+"&second=true", `{"title":"second"}`, nil)
 	grant := sharingGrant(t, ctx, db, "allowed")
@@ -305,7 +305,7 @@ func TestCatalogNativeSourceIdentifiersDoNotDiscloseCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(encoded), "passkey") || strings.Contains(string(encoded), "tracker.invalid") {
+	if strings.Contains(string(encoded), "passkey") || strings.Contains(string(encoded), "tracker.example") {
 		t.Fatal("native source identity disclosed a credential-bearing URL")
 	}
 	if len(snapshot.Items) != 2 || snapshot.Items[0].ID == snapshot.Items[1].ID || snapshot.Items[0].Origin.SourceID == "" {

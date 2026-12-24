@@ -39,8 +39,8 @@ func TestStorageSavingPreservesMatchingAndPlaybackDataWithMuchSmallerRecords(t *
 		"external_ids": map[string]any{"imdb": []any{"tt1234567", "tt7654321"}, "tvdb": "55", "unused": strings.Repeat("x", 2000)},
 		"attributes":   map[string]any{"tmdbid": []any{"42"}, "season": []any{"2"}, "language": []any{"fr", "en"}, "description": strings.Repeat("x", 2000)},
 		"categories":   []any{json.Number("5000")}, "description": strings.Repeat("large unused description ", 6000),
-		"download_url": "https://example.invalid/unused-download", "magnet": "magnet:?xt=urn:btih:" + strings.Repeat("a", 40),
-		"poster": "https://example.invalid/poster.jpg", "filelist": []any{map[string]any{"unused": "payload"}},
+		"download_url": "https://site.example/unused-download", "magnet": "magnet:?xt=urn:btih:" + strings.Repeat("a", 40),
+		"poster": "https://site.example/poster.jpg", "filelist": []any{map[string]any{"unused": "payload"}},
 	}
 	var records []model.AIORecord
 	var sizes []int

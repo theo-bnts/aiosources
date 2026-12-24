@@ -39,7 +39,7 @@ func newSecurityFixture(t *testing.T) *securityFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, err := newAuthentication("synthetic-test-password", "https://admin.example.test", db)
+	auth, err := newAuthentication("synthetic-test-password", "https://admin.example", db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,10 +53,10 @@ func newSecurityFixture(t *testing.T) *securityFixture {
 
 func (f *securityFixture) request(method, path string, body any, cookie *http.Cookie) *httptest.ResponseRecorder {
 	encoded, _ := json.Marshal(body)
-	r := httptest.NewRequest(method, "https://admin.example.test"+path, strings.NewReader(string(encoded))).WithContext(f.ctx)
+	r := httptest.NewRequest(method, "https://admin.example"+path, strings.NewReader(string(encoded))).WithContext(f.ctx)
 	r.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", f.requests.Add(1))
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Origin", "https://admin.example.test")
+	r.Header.Set("Origin", "https://admin.example")
 	if cookie != nil {
 		r.AddCookie(cookie)
 		r.Header.Set("X-CSRF-Token", csrfForToken(cookie.Value))
@@ -103,7 +103,7 @@ func TestPasswordChangeInvalidatesOldProcessesAndRollsBackOnLogFailure(t *testin
 	if _, err = conn.Exec(f.ctx, `ALTER TABLE aiosources.activity_logs ADD CONSTRAINT reject_fixture_activity CHECK (false)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = newAuthentication("changed-test-password", "https://admin.example.test", f.db); err == nil {
+	if _, err = newAuthentication("changed-test-password", "https://admin.example", f.db); err == nil {
 		t.Fatal("password changed without a durable log")
 	}
 	if w := f.request(http.MethodGet, "/api/security/sessions", nil, cookie); w.Code != http.StatusOK {
@@ -112,7 +112,7 @@ func TestPasswordChangeInvalidatesOldProcessesAndRollsBackOnLogFailure(t *testin
 	if _, err = conn.Exec(f.ctx, `ALTER TABLE aiosources.activity_logs DROP CONSTRAINT reject_fixture_activity`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = newAuthentication("changed-test-password", "https://admin.example.test", f.db); err != nil {
+	if _, err = newAuthentication("changed-test-password", "https://admin.example", f.db); err != nil {
 		t.Fatal(err)
 	}
 	if w := f.request(http.MethodGet, "/api/security/sessions", nil, cookie); w.Code != http.StatusUnauthorized {

@@ -13,7 +13,7 @@ import (
 
 func TestDirectCatalogResultsShareFormatterWithoutPrivatePayloads(t *testing.T) {
 	ctx, s, conn := testService(t)
-	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.Tales.EPUB","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":100,"private_note":"synthetic-private-payload","announce":"https://secret.invalid/passkey"}')`); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.Tales.EPUB","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":100,"private_note":"synthetic-private-payload","announce":"https://secret.example/passkey"}')`); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.Catalog.CatalogTorrents(ctx, model.ListOptions{Query: "Example Tales"}, model.CatalogReleaseFilters{}, nil)
@@ -21,7 +21,7 @@ func TestDirectCatalogResultsShareFormatterWithoutPrivatePayloads(t *testing.T) 
 		t.Fatalf("direct presentation: %+v %v", page, err)
 	}
 	encoded, _ := json.Marshal(page)
-	for _, private := range []string{"synthetic-private-payload", "secret.invalid", "aaaaaaaaaaaa", "source_id"} {
+	for _, private := range []string{"synthetic-private-payload", "secret.example", "aaaaaaaaaaaa", "source_id"} {
 		if strings.Contains(string(encoded), private) {
 			t.Fatal("private field leaked through direct results")
 		}

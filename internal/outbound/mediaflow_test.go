@@ -19,7 +19,7 @@ import (
 
 func TestMediaFlowForwardsProviderRequestsAndKeepsOtherRoutesProtected(t *testing.T) {
 	const password = "synthetic-relay-password"
-	const providerURL = "https://api.example.test/add?category=games&tag=one%2Btwo"
+	const providerURL = "https://api.example/add?category=games&tag=one%2Btwo"
 	received := make(chan string, 3)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/proxy/forward" || len(r.URL.Query()) != 1 || r.Header.Get("Authorization") != "" || r.Header.Get("Proxy-Authorization") != "" {

@@ -15,7 +15,7 @@ import (
 )
 
 func definition(id string) string {
-	return "{\n  \"version\": 1,\n  \"id\": \"" + id + "\",\n  \"name\": \"Fictional archive\",\n  \"adapter\": \"http_json\",\n  \"url\": \"https://archive.invalid/api\",\n  \"enabled\": false\n}\n"
+	return "{\n  \"version\": 1,\n  \"id\": \"" + id + "\",\n  \"name\": \"Fictional archive\",\n  \"adapter\": \"http_json\",\n  \"url\": \"https://archive.example/api\",\n  \"enabled\": false\n}\n"
 }
 
 func withFields(raw, fields string) string {
@@ -672,7 +672,7 @@ func TestValidateURLChecksLiteralIPPolicy(t *testing.T) {
 		"http://[::]/api",
 		"http://224.0.0.1/api",
 	} {
-		raw := strings.Replace(definition("blocked-ip"), "https://archive.invalid/api", blocked, 1)
+		raw := strings.Replace(definition("blocked-ip"), "https://archive.example/api", blocked, 1)
 		if result := r.Validate(raw); result.Valid {
 			t.Errorf("registry validation accepted blocked destination %q", blocked)
 		}
@@ -683,7 +683,7 @@ func TestValidateURLChecksLiteralIPPolicy(t *testing.T) {
 		"http://192.168.1.10:9117/api",
 		"https://indexer.example/api",
 	} {
-		raw := strings.Replace(definition("allowed-ip"), "https://archive.invalid/api", allowed, 1)
+		raw := strings.Replace(definition("allowed-ip"), "https://archive.example/api", allowed, 1)
 		if result := r.Validate(raw); !result.Valid {
 			t.Errorf("registry validation rejected allowed destination %q: %v", allowed, result.Issues)
 		}

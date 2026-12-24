@@ -32,7 +32,7 @@ func (w *blockedCatalogResponse) Write(data []byte) (int, error) {
 }
 
 func TestCatalogHTTPLeaseCoversResponseAndReleasesAfterDisconnect(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	concurrent := 1
 	grant, err := fixture.db.Sharing.CreateShare(fixture.ctx, model.ShareInput{Name: "Transport", Enabled: true, Scope: "all", Fields: []string{"title"}, MaxConcurrentDownloads: &concurrent})
 	if err != nil {
@@ -79,7 +79,7 @@ func TestCatalogHTTPLeaseCoversResponseAndReleasesAfterDisconnect(t *testing.T) 
 }
 
 func TestCatalogHTTPHeadConsumesAuthenticatedRateBudget(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	created := fixture.request(http.MethodPost, "/api/shares", `{"name":"One request","enabled":true,"scope":"all","fields":["title"],"requests_per_minute":1,"max_concurrent_downloads":1}`, true, "")
 	var grant model.ShareCredential
 	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &grant) != nil {
@@ -100,7 +100,7 @@ func TestCatalogHTTPHeadConsumesAuthenticatedRateBudget(t *testing.T) {
 }
 
 func TestSharingRejectsExplicitInvalidNumericPolicy(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	for _, policy := range []string{`"requests_per_minute":0`, `"requests_per_minute":3601`, `"max_concurrent_downloads":0`, `"max_concurrent_downloads":17`, `"requests_per_minute":null`, `"max_concurrent_downloads":1.5`} {
 		response := fixture.request(http.MethodPost, "/api/shares", `{"name":"Invalid policy","scope":"all","fields":["title"],`+policy+`}`, true, "")
 		if response.Code != http.StatusBadRequest && response.Code != http.StatusUnprocessableEntity {

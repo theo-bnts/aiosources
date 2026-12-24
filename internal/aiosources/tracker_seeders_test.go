@@ -524,7 +524,7 @@ func TestPrivateTrackerSeederPasskeyIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	access, _ = s.DB.PublicAccess(ctx)
-	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{SearchEnabled: true}}, "opaque-hash")
+	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@mail.example", Enabled: true, TrustedPermissions: model.TrustedPermissions{SearchEnabled: true}}, "opaque-hash")
 	if err != nil {
 		t.Fatal(err)
 	}

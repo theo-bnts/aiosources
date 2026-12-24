@@ -389,13 +389,6 @@ func TestNotificationRecoveryRequeuesAfterLateAttemptCleanup(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"items":[{"id":"retained","title":"Recovered"}],"total":1}`))
 	}, nil)
-	settings, err := db.Runs.CollectionSettings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Runs.UpdateCollectionSettings(ctx, settings); err != nil {
-		t.Fatal(err)
-	}
 	manager.ctx, manager.cancel = context.WithCancelCause(ctx)
 	manager.connected = true
 	changes, unsubscribe, err := db.SubscribeChanges(manager.ctx)
@@ -472,13 +465,6 @@ func TestAutomaticRecoveryCannotReadmitDeletedOrDisabledProvider(t *testing.T) {
 				requests.Add(1)
 				_, _ = w.Write([]byte(`{"items":[],"total":0}`))
 			}, nil)
-			settings, err := db.Runs.CollectionSettings(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := db.Runs.UpdateCollectionSettings(ctx, settings); err != nil {
-				t.Fatal(err)
-			}
 			run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: model.ModeFull})
 			if err != nil {
 				t.Fatal(err)

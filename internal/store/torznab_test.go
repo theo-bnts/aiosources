@@ -25,7 +25,7 @@ func torznabGrant(t *testing.T, ctx context.Context, db *Store, sources ...strin
 func TestTorznabPublishedFiltersTotalsAndStorageIsolation(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	for _, row := range []struct{ provider, id, title string }{{"alpha", "one", "Example.Film.2024"}, {"alpha", "two", "Example.Series.S01E02"}, {"beta", "one", "Example.Other.2024"}} {
-		publishSharingRow(t, ctx, db, row.provider, row.id, `{"title":"`+row.title+`","info_hash":"`+strings.Repeat("a", 40)+`","size":100,"download_url":"https://private.invalid/secret","magnet_url":"magnet:?tr=private"}`, nil)
+		publishSharingRow(t, ctx, db, row.provider, row.id, `{"title":"`+row.title+`","info_hash":"`+strings.Repeat("a", 40)+`","size":100,"download_url":"https://private.example/secret","magnet_url":"magnet:?tr=private"}`, nil)
 	}
 	for _, pair := range []struct{ id, typ string }{{"one", "movie"}, {"two", "tv"}} {
 		if _, err := db.pool.Exec(ctx, `WITH work AS(INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,years) VALUES($2,$1,'tt1234567',ARRAY[2024]) RETURNING id,revision)

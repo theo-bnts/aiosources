@@ -68,14 +68,14 @@ func TestMusicTorznabQueryParsingCapsAndCSP(t *testing.T) {
 func TestMusicSearchAndTorznabRespectPublicVisibilityAndIdentifiers(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	rgID := "11111111-2222-3333-4444-555555555555"
-	raw := `{"version":1,"id":"music-fixture","name":"Example music","adapter":"json","url":"https://source.example.invalid/api","enabled":false}`
+	raw := `{"version":1,"id":"music-fixture","name":"Example music","adapter":"json","url":"https://source.example/api","enabled":false}`
 	payload, _ := json.Marshal(map[string]string{"json": raw})
 	if r := f.request("PUT", "/api/providers/music-fixture", string(payload), true, ""); r.Code != 200 {
 		t.Fatal(r.Code)
 	}
 	c, _ := f.db.AIOConfig(f.ctx)
 	c.Trackers = map[string]model.AIOTracker{"music-fixture": {Private: true, AnnounceSecret: "music_admin_announce"}}
-	if err := addon.Vault.Put(f.ctx, "music_admin_announce", "https://private.example.invalid/administrator-passkey/announce"); err != nil {
+	if err := addon.Vault.Put(f.ctx, "music_admin_announce", "https://private.example/administrator-passkey/announce"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.SetAIOConfig(f.ctx, c); err != nil {
@@ -116,7 +116,7 @@ func TestMusicSearchAndTorznabRespectPublicVisibilityAndIdentifiers(t *testing.T
 	if r.Code != 200 || !strings.Contains(r.Body.String(), `total="1"`) || !strings.Contains(r.Body.String(), "3040") || !strings.Contains(r.Body.String(), rgID) {
 		t.Fatalf("music Torznab feed failed: code=%d body=%s", r.Code, r.Body.String())
 	}
-	for _, private := range []string{"administrator-passkey", "private.example.invalid", "tr=", "tmdbid"} {
+	for _, private := range []string{"administrator-passkey", "private.example", "tr=", "tmdbid"} {
 		if strings.Contains(r.Body.String(), private) {
 			t.Fatal("music feed exposed private or misnamed data")
 		}

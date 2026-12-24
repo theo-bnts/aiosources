@@ -492,7 +492,7 @@ func TestWindowRejectsUnsafeTraversalConfiguration(t *testing.T) {
 		{"scope-auth", func(p *model.Provider) { p.Traversal.Scopes[0].Query["token"] = "not-allowed" }},
 		{"unmapped-match", func(p *model.Provider) { p.Traversal.Scopes[0].Match["missing"] = 1 }},
 		{"cross-origin-options", func(p *model.Provider) {
-			p.Traversal.Options = &model.JSONOptions{URL: "https://outside.invalid/options", QueryParam: "option"}
+			p.Traversal.Options = &model.JSONOptions{URL: "https://outside.example/options", QueryParam: "option"}
 		}},
 		{"unknown-template", func(p *model.Provider) {
 			p.Traversal.Options = &model.JSONOptions{URL: "/options/{missing}", QueryParam: "option"}

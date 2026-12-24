@@ -12,7 +12,7 @@ import (
 )
 
 func TestSourceDeletionChecksRevisionAndActiveRunsBeforePurging(t *testing.T) {
-	f := sharingAPI(t, "https://owner.example.test")
+	f := sharingAPI(t, "https://owner.example")
 	response := f.request(http.MethodGet, "/api/providers/fixture", "", true, "")
 	var doc model.ProviderDocument
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &doc) != nil {
@@ -22,9 +22,9 @@ func TestSourceDeletionChecksRevisionAndActiveRunsBeforePurging(t *testing.T) {
 	if response = f.request(http.MethodDelete, "/api/providers/fixture", string(body), false, ""); response.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous deletion: %d", response.Code)
 	}
-	untrusted := httptest.NewRequest(http.MethodDelete, "https://owner.example.test/api/providers/fixture", strings.NewReader(string(body))).WithContext(f.ctx)
+	untrusted := httptest.NewRequest(http.MethodDelete, "https://owner.example/api/providers/fixture", strings.NewReader(string(body))).WithContext(f.ctx)
 	untrusted.AddCookie(f.cookie)
-	untrusted.Header.Set("Origin", "https://owner.example.test")
+	untrusted.Header.Set("Origin", "https://owner.example")
 	untrusted.Header.Set("Content-Type", "application/json")
 	rejected := httptest.NewRecorder()
 	f.handler.ServeHTTP(rejected, untrusted)

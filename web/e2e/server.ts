@@ -159,7 +159,7 @@ export async function startServer({
   const tripwire = createHTTPServer((_request, response) => {
     requests++
     if (collectionSource && _request.url?.startsWith('/source/html')) {
-      const url = new URL(_request.url, 'http://fixture.invalid')
+      const url = new URL(_request.url, 'http://fixture.example')
       if (url.pathname.startsWith('/source/html/detail/')) {
         const hash = url.pathname.endsWith('/two') ? 'b'.repeat(40) : 'a'.repeat(40)
         response

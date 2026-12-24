@@ -334,8 +334,8 @@ func TestTrustedUserAlertPermissionsChannelIsolationAndCleanup(t *testing.T) {
 	workID := insertTestWork(t, f, conn, "movie", "91001", "Upcoming Indie Film", 2028)
 
 	// Create two trusted users: one with alerts_enabled=true, one with alerts_enabled=false.
-	u1Resp := f.request("POST", "/api/trusted-users", `{"email":"alerts@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true,"alerts_enabled":true}`, true, "")
-	u2Resp := f.request("POST", "/api/trusted-users", `{"email":"noalerts@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true,"alerts_enabled":false}`, true, "")
+	u1Resp := f.request("POST", "/api/trusted-users", `{"email":"alerts@mail.example","password":"synthetic trusted password","enabled":true,"search_enabled":true,"alerts_enabled":true}`, true, "")
+	u2Resp := f.request("POST", "/api/trusted-users", `{"email":"noalerts@mail.example","password":"synthetic trusted password","enabled":true,"search_enabled":true,"alerts_enabled":false}`, true, "")
 	if u1Resp.Code != 201 || u2Resp.Code != 201 {
 		t.Fatalf("create trusted users failed: %d %d", u1Resp.Code, u2Resp.Code)
 	}
@@ -355,8 +355,8 @@ func TestTrustedUserAlertPermissionsChannelIsolationAndCleanup(t *testing.T) {
 		t.Fatal("missing trusted session cookie")
 		return nil
 	}
-	c1 := loginUser("alerts@example.invalid")
-	c2 := loginUser("noalerts@example.invalid")
+	c1 := loginUser("alerts@mail.example")
+	c2 := loginUser("noalerts@mail.example")
 
 	// User without alerts_enabled gets 403 on alert endpoints and cannot discover 0-torrent works via include_unavailable.
 	if got := trustedRequest(f, c2, "GET", "/api/trusted/alerts", ""); got.Code != 403 {

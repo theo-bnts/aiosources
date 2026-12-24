@@ -28,7 +28,7 @@ func catalogEntityFixture(t *testing.T, ctx context.Context, db *Store) model.Sh
 SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','verified' FROM aiosources.torrents t CROSS JOIN aiosources.aio_works w WHERE t.provider_id='allowed';DELETE FROM aiosources.aio_match_queue`); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: catalogTestHash, Cached: true, CheckedAt: time.Now().Add(-time.Minute), Files: []model.AIOFile{{Path: "Example.mkv", Size: 123, ID: 555, Link: "https://private.invalid/download?key=must-not-travel"}}}); err != nil {
+	if err := db.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Generation: 1, Hash: catalogTestHash, Cached: true, CheckedAt: time.Now().Add(-time.Minute), Files: []model.AIOFile{{Path: "Example.mkv", Size: 123, ID: 555, Link: "https://private.example/download?key=must-not-travel"}}}); err != nil {
 		t.Fatal(err)
 	}
 	grant, err := db.Sharing.CreateShare(ctx, model.ShareInput{Name: "Example recipient", Enabled: true, Scope: "selected", SourceIDs: []string{"allowed"}, Fields: CatalogFields(), CatalogEntities: allCatalogEntities})
@@ -108,7 +108,7 @@ func TestCatalogEntitiesScopedVersionedAndIndependentlyUpdated(t *testing.T) {
 		works += len(p.Supplement.Metadata)
 		cache += len(p.Supplement.Availability)
 		b, _ := json.Marshal(p)
-		for _, secret := range []string{"must-not-travel", "private.invalid", `"id":555`, "secret_ref", "announce"} {
+		for _, secret := range []string{"must-not-travel", "private.example", `"id":555`, "secret_ref", "announce"} {
 			if strings.Contains(string(b), secret) {
 				t.Fatalf("private provider data exported: %s", secret)
 			}

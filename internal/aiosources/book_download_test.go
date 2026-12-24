@@ -140,7 +140,7 @@ func TestPublicBooksKeepCachedOnlyAndSourcePrivacy(t *testing.T) {
 	ctx, s, conn := testService(t)
 	visitorSourceRegistry(t, s)
 	work := seedTestBook(t, ctx, s, conn, "private-one")
-	if err := s.Vault.Put(ctx, "book_admin_announce", "https://announce.example.invalid/synthetic-admin-passkey/announce"); err != nil {
+	if err := s.Vault.Put(ctx, "book_admin_announce", "https://announce.example/synthetic-admin-passkey/announce"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Vault.Put(ctx, "book_admin_key", "synthetic-administrator-key"); err != nil {

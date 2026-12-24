@@ -76,7 +76,7 @@ func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *te
 		}
 		switch r.URL.Path {
 		case "/user/me":
-			fmt.Fprint(w, `{"success":true,"data":{"id":1,"email":"visitor-private@example.invalid"}}`)
+			fmt.Fprint(w, `{"success":true,"data":{"id":1,"email":"visitor-private@mail.example"}}`)
 		case "/torrents/checkcached":
 			fmt.Fprintf(w, `{"success":true,"data":{"%s":{"hash":"%s","name":"Example Movie","size":100,"files":[{"id":99,"name":"Example.Movie.mp4","size":100}]}}}`, hash, hash)
 		case "/torrents/createtorrent":

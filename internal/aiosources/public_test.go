@@ -316,7 +316,7 @@ func TestPublicInstallationIsStatelessScopedAndRevocable(t *testing.T) {
 			w.WriteHeader(401)
 			return
 		}
-		fmt.Fprint(w, `{"success":true,"data":{"id":42,"email":"visitor-private@example.invalid"}}`)
+		fmt.Fprint(w, `{"success":true,"data":{"id":42,"email":"visitor-private@mail.example"}}`)
 	}))
 	defer upstream.Close()
 	s.Providers.TBBase = upstream.URL

@@ -60,7 +60,7 @@ func TestHTMLConfigurationUsesTheStrictSourceContract(t *testing.T) {
 		{"Torznab adapter with HTML config", func(p *model.Provider) { p.Adapter = "torznab" }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			p := htmlProvider("https://archive.invalid/catalog")
+			p := htmlProvider("https://archive.example/catalog")
 			test.edit(&p)
 			raw, err := json.Marshal(p)
 			if err != nil {

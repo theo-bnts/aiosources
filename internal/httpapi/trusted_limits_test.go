@@ -25,7 +25,7 @@ func cookieFrom(t *testing.T, response *http.Response, name string) *http.Cookie
 
 func TestTrustedSessionDurationCapacityAndReauthentication(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, "")
+	created := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, "")
 	var user model.TrustedUser
 	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &user) != nil {
 		t.Fatal(created.Code, created.Body)
@@ -35,7 +35,7 @@ func TestTrustedSessionDurationCapacityAndReauthentication(t *testing.T) {
 	if err := f.db.Runtime.UpdateRuntimeSection(f.ctx, "trusted_security", policy); err != nil {
 		t.Fatal(err)
 	}
-	proof := `{"email":"reader@example.invalid","password":"synthetic trusted password"}`
+	proof := `{"email":"reader@mail.example","password":"synthetic trusted password"}`
 	login := trustedRequest(f, nil, "POST", "/api/trusted/login", proof)
 	if login.Code != 200 {
 		t.Fatal(login.Code, login.Body)
@@ -81,7 +81,7 @@ func TestTrustedSignInDoesNotConsumeAdministratorAttempts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		response := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"unknown@example.invalid","password":"incorrect password"}`)
+		response := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"unknown@mail.example","password":"incorrect password"}`)
 		if response.Code != 401 {
 			t.Fatal("trusted sign-ins used administrator limits", response.Code)
 		}
@@ -95,7 +95,7 @@ func TestTrustedSignInDoesNotConsumeAdministratorAttempts(t *testing.T) {
 
 func TestRoleSwitchReplacesOnlyTheCurrentBrowserSession(t *testing.T) {
 	f, _, conn := addonAPI(t)
-	created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, "")
+	created := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true,"search_enabled":true}`, true, "")
 	if created.Code != http.StatusCreated {
 		t.Fatal("create trusted account", created.Code, created.Body)
 	}
@@ -109,7 +109,7 @@ func TestRoleSwitchReplacesOnlyTheCurrentBrowserSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	trustedProof := `{"email":"reader@example.invalid","password":"synthetic trusted password"}`
+	trustedProof := `{"email":"reader@mail.example","password":"synthetic trusted password"}`
 	adminProof := `{"password":"synthetic-admin-password"}`
 	trustedLogin := trustedRequest(f, nil, "POST", "/api/trusted/login", trustedProof)
 	if trustedLogin.Code != http.StatusOK {

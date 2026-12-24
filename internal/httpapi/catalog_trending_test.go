@@ -39,7 +39,7 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
- ('hidden-source','secret-native-id','{"title":"Trending.Film.2026.1080p","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","imdb_id":"tt0004242","announce":"https://tracker.invalid/secret"}'),
+ ('hidden-source','secret-native-id','{"title":"Trending.Film.2026.1080p","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","imdb_id":"tt0004242","announce":"https://tracker.example/secret"}'),
  ('hidden-source','secret-native-id-2','{"title":"Trending.Film.2026.2160p","info_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","imdb_id":"tt0004242"}'),
  ('hidden-source','secret-tv-1','{"title":"Trending.Series.S01E01.1080p","info_hash":"1111111111111111111111111111111111111111","imdb_id":"tt0004243"}'),
  ('hidden-source','secret-tv-2','{"title":"Trending.Series.S01E02.1080p","info_hash":"2222222222222222222222222222222222222222","imdb_id":"tt0004243"}'),
@@ -65,7 +65,7 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 	if got := payload.Categories[0].Items[1]; got.Type != "tv" || got.Torrents != 3 || got.Episodes != 3 || got.TorrentsPerEpisode != 1 {
 		t.Fatalf("expected 3-episode TV series ranked second at 1/ep, got %+v", got)
 	}
-	for _, leaked := range []string{"hidden-source", "secret-native-id", "tracker.invalid", "aaaaaaaa"} {
+	for _, leaked := range []string{"hidden-source", "secret-native-id", "tracker.example", "aaaaaaaa"} {
 		if strings.Contains(res.Body.String(), leaked) {
 			t.Fatalf("trending leaked private field %q", leaked)
 		}
@@ -88,7 +88,7 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 	const key = "synthetic-trending-key"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/user/me" {
-			fmt.Fprint(w, `{"success":true,"data":{"id":1,"email":"user@example.invalid"}}`)
+			fmt.Fprint(w, `{"success":true,"data":{"id":1,"email":"user@mail.example"}}`)
 			return
 		}
 		w.WriteHeader(404)
@@ -169,18 +169,18 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 	if got := send("GET", fmt.Sprintf("/api/public/catalog/%d", workID), "", installed.Credential); got.Code != 200 {
 		t.Fatalf("public title detail from trending failed when search_enabled=false: %d %s", got.Code, got.Body)
 	}
-	for _, leaked := range []string{"hidden-source", "secret-native-id", "tracker.invalid", key} {
+	for _, leaked := range []string{"hidden-source", "secret-native-id", "tracker.example", key} {
 		if strings.Contains(pub.Body.String(), leaked) {
 			t.Fatalf("public trending leaked %q", leaked)
 		}
 	}
 
 	// Trusted user permissions: Trending and Search are independent.
-	created := f.request("POST", "/api/trusted-users", `{"email":"trend.only@example.invalid","password":"synthetic trusted password","enabled":true,"trending_enabled":true,"search_enabled":false,"stremio_enabled":false,"torznab_enabled":false,"catalog_enabled":false}`, true, "")
+	created := f.request("POST", "/api/trusted-users", `{"email":"trend.only@mail.example","password":"synthetic trusted password","enabled":true,"trending_enabled":true,"search_enabled":false,"stremio_enabled":false,"torznab_enabled":false,"catalog_enabled":false}`, true, "")
 	if created.Code != 201 {
 		t.Fatalf("create trusted user failed: %d %s", created.Code, created.Body)
 	}
-	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"trend.only@example.invalid","password":"synthetic trusted password"}`)
+	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"trend.only@mail.example","password":"synthetic trusted password"}`)
 	var cookie *http.Cookie
 	for _, c := range login.Result().Cookies() {
 		if c.Name == trustedSessionCookie {
@@ -213,11 +213,11 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 		t.Fatalf("trusted torrents should be denied when search_enabled=false, got %d", got.Code)
 	}
 
-	createdSearchOnly := f.request("POST", "/api/trusted-users", `{"email":"search.only@example.invalid","password":"synthetic trusted password","enabled":true,"trending_enabled":false,"search_enabled":true,"stremio_enabled":false,"torznab_enabled":false,"catalog_enabled":false}`, true, "")
+	createdSearchOnly := f.request("POST", "/api/trusted-users", `{"email":"search.only@mail.example","password":"synthetic trusted password","enabled":true,"trending_enabled":false,"search_enabled":true,"stremio_enabled":false,"torznab_enabled":false,"catalog_enabled":false}`, true, "")
 	if createdSearchOnly.Code != 201 {
 		t.Fatalf("create search-only trusted user failed: %d %s", createdSearchOnly.Code, createdSearchOnly.Body)
 	}
-	loginSearch := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"search.only@example.invalid","password":"synthetic trusted password"}`)
+	loginSearch := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"search.only@mail.example","password":"synthetic trusted password"}`)
 	var searchCookie *http.Cookie
 	for _, c := range loginSearch.Result().Cookies() {
 		if c.Name == trustedSessionCookie {

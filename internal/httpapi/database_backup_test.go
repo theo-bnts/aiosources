@@ -42,9 +42,9 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 
 	// Missing CSRF on export/import must be rejected.
 	for _, target := range []string{base + "/export", base + "/import"} {
-		req := httptest.NewRequest(http.MethodPost, "https://admin.example.test"+target, nil).WithContext(fixture.ctx)
+		req := httptest.NewRequest(http.MethodPost, "https://admin.example"+target, nil).WithContext(fixture.ctx)
 		req.AddCookie(cookie)
-		req.Header.Set("Origin", "https://admin.example.test")
+		req.Header.Set("Origin", "https://admin.example")
 		w := httptest.NewRecorder()
 		fixture.handler.ServeHTTP(w, req)
 		if w.Code != http.StatusForbidden {
@@ -71,7 +71,7 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	trusted, err := fixture.db.SaveTrustedUser(fixture.ctx, model.TrustedUser{Email: "reader@example.test", Enabled: true}, "synthetic-verifier")
+	trusted, err := fixture.db.SaveTrustedUser(fixture.ctx, model.TrustedUser{Email: "reader@mail.example", Enabled: true}, "synthetic-verifier")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	}
 
 	// Cross-site download request is rejected.
-	crossSite := httptest.NewRequest(http.MethodGet, "https://admin.example.test"+ticketPayload.URL, nil).WithContext(fixture.ctx)
+	crossSite := httptest.NewRequest(http.MethodGet, "https://admin.example"+ticketPayload.URL, nil).WithContext(fixture.ctx)
 	crossSite.AddCookie(cookie)
 	crossSite.Header.Set("Sec-Fetch-Site", "cross-site")
 	crossResp := httptest.NewRecorder()
@@ -108,7 +108,7 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 
 	// Another admin session cannot redeem someone else's export ticket.
 	otherCookie := fixture.login(t, "")
-	otherReq := httptest.NewRequest(http.MethodGet, "https://admin.example.test"+ticketPayload.URL, nil).WithContext(fixture.ctx)
+	otherReq := httptest.NewRequest(http.MethodGet, "https://admin.example"+ticketPayload.URL, nil).WithContext(fixture.ctx)
 	otherReq.AddCookie(otherCookie)
 	otherResp := httptest.NewRecorder()
 	fixture.handler.ServeHTTP(otherResp, otherReq)
@@ -117,7 +117,7 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	}
 
 	// Stream the actual backup archive with the owning session.
-	dlReq := httptest.NewRequest(http.MethodGet, "https://admin.example.test"+ticketPayload.URL, nil).WithContext(fixture.ctx)
+	dlReq := httptest.NewRequest(http.MethodGet, "https://admin.example"+ticketPayload.URL, nil).WithContext(fixture.ctx)
 	dlReq.AddCookie(cookie)
 	dlReq.Header.Set("Sec-Fetch-Site", "same-origin")
 	dlResp := httptest.NewRecorder()
@@ -138,9 +138,9 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 
 	// Validate import guards: missing confirm header, wrong content-type, invalid magic.
 	sendImport := func(body []byte, contentType, confirm string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "https://admin.example.test"+base+"/import", bytes.NewReader(body)).WithContext(fixture.ctx)
+		req := httptest.NewRequest(http.MethodPost, "https://admin.example"+base+"/import", bytes.NewReader(body)).WithContext(fixture.ctx)
 		req.AddCookie(cookie)
-		req.Header.Set("Origin", "https://admin.example.test")
+		req.Header.Set("Origin", "https://admin.example")
 		req.Header.Set("X-CSRF-Token", csrfForToken(cookie.Value))
 		if contentType != "" {
 			req.Header.Set("Content-Type", contentType)
@@ -262,7 +262,7 @@ func TestDatabaseRestoreRollbackPendingKeepsApplicationClosed(t *testing.T) {
 	s.backup.setSchemaSwapped(true)
 	s.backup.finishRestore(&store.BackupError{Sentinel: store.ErrRestoreRollbackPending, Message: "Restart AIOSources to put it back."})
 	request := func(method, path string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "https://admin.example.test"+path, nil)
+		r := httptest.NewRequest(method, "https://admin.example"+path, nil)
 		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)

@@ -76,7 +76,7 @@ func TestIdentifiersAndExternalURLs(t *testing.T) {
 	if kind, did := DiscogsURL("https://www.discogs.com/fr/release/123456-Album"); kind != "release" || did != "123456" {
 		t.Fatalf("DiscogsURL localized release = (%q, %q)", kind, did)
 	}
-	if kind, did := DiscogsURL("https://example.com/master/12345"); kind != "" || did != "" {
+	if kind, did := DiscogsURL("https://site.example/master/12345"); kind != "" || did != "" {
 		t.Fatalf("non-discogs URL accepted: (%q, %q)", kind, did)
 	}
 	if got := DiscogsID("m990000042"); got != "master:990000042" {

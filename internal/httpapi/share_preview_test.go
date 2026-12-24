@@ -44,7 +44,7 @@ func TestShareMetadataUsesConfiguredOriginWithoutReflectingVisitorURLs(t *testin
 	if response.Code != 200 || response.Body.Len() != 0 {
 		t.Fatal("crawler HEAD response invalid")
 	}
-	for _, bad := range []string{"https://user:password@example.test", "https://example.test/?key=private", "javascript:alert(1)", "https://example.test/#fragment", "https://example.test/path"} {
+	for _, bad := range []string{"https://user:password@site.example", "https://site.example/?key=private", "javascript:alert(1)", "https://site.example/#fragment", "https://site.example/path"} {
 		if sharePreviewOrigin(bad) != "" {
 			t.Fatal("invalid preview origin accepted")
 		}

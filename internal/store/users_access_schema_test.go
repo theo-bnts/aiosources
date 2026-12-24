@@ -9,7 +9,7 @@ import (
 
 func TestTrustedCatalogTracksChangesWithoutPublicAccess(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{CatalogEnabled: true}}, "opaque-hash")
+	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@mail.example", Enabled: true, TrustedPermissions: model.TrustedPermissions{CatalogEnabled: true}}, "opaque-hash")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestTrendingAccessLogsChanges(t *testing.T) {
 func TestSeederPermissionsUpgrade(t *testing.T) {
 	ctx, db := releasedDatabase(t, 117)
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.trusted_users(id,email,password_hash,enabled,permissions,revision,generation) VALUES
-		('reader','reader@example.invalid','opaque',true,'{"search_enabled":true,"catalog_enabled":false}',7,4)`); err != nil {
+		('reader','reader@mail.example','opaque',true,'{"search_enabled":true,"catalog_enabled":false}',7,4)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Migrate(ctx); err != nil {

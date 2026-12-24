@@ -42,7 +42,7 @@ func TestPrivateConnectionsSupportConfiguredInternalHTTP(t *testing.T) {
 }
 
 func TestConnectionOriginRejectsAmbiguousConfiguredURLs(t *testing.T) {
-	for _, origin := range []string{"", "/relative", "ftp://host.test", "http://user@host.test", "https://host.test/prefix", "https://host.test?key=value", "https://host.test#fragment", "https://:443", "https://host.test?", "https://host.test/#"} {
+	for _, origin := range []string{"", "/relative", "ftp://host.example", "http://user@host.example", "https://host.example/prefix", "https://host.example?key=value", "https://host.example#fragment", "https://:443", "https://host.example?", "https://host.example/#"} {
 		s := server{options: Options{PublicURL: origin}}
 		if s.connectionOrigin() != "" || s.sharingPublicURL() != "" || sharePreviewOrigin(origin) != "" {
 			t.Fatalf("ambiguous configured origin accepted: %q", origin)
@@ -52,12 +52,12 @@ func TestConnectionOriginRejectsAmbiguousConfiguredURLs(t *testing.T) {
 
 func TestConfiguredOriginMatchesTheOriginSentByBrowsers(t *testing.T) {
 	for configured, want := range map[string]string{
-		"https://Admin.Example.test":      "https://admin.example.test",
-		"HTTPS://admin.example.test:443/": "https://admin.example.test",
-		"http://admin.example.test:80":    "http://admin.example.test",
-		"http://admin.example.test:443":   "http://admin.example.test:443",
-		"https://admin.example.test:4430": "https://admin.example.test:4430",
-		"https://[2001:DB8::1]:443":       "https://[2001:db8::1]",
+		"https://Admin.Example":      "https://admin.example",
+		"HTTPS://admin.example:443/": "https://admin.example",
+		"http://admin.example:80":    "http://admin.example",
+		"http://admin.example:443":   "http://admin.example:443",
+		"https://admin.example:4430": "https://admin.example:4430",
+		"https://[2001:DB8::1]:443":  "https://[2001:db8::1]",
 	} {
 		if got := configuredOrigin(configured); got != want {
 			t.Errorf("%s became %s, want %s", configured, got, want)

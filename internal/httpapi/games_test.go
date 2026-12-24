@@ -11,14 +11,14 @@ import (
 
 func TestGamesSearchAndTorznabRespectPublicVisibilityAndIdentifiers(t *testing.T) {
 	f, addon, conn := addonAPI(t)
-	raw := `{"version":1,"id":"game-fixture","name":"Example games","adapter":"json","url":"https://source.example.invalid/api","enabled":false}`
+	raw := `{"version":1,"id":"game-fixture","name":"Example games","adapter":"json","url":"https://source.example/api","enabled":false}`
 	payload, _ := json.Marshal(map[string]string{"json": raw})
 	if r := f.request("PUT", "/api/providers/game-fixture", string(payload), true, ""); r.Code != 200 {
 		t.Fatal(r.Code)
 	}
 	c, _ := f.db.AIOConfig(f.ctx)
 	c.Trackers = map[string]model.AIOTracker{"game-fixture": {Private: true, AnnounceSecret: "game_admin_announce"}}
-	if err := addon.Vault.Put(f.ctx, "game_admin_announce", "https://private.example.invalid/administrator-passkey/announce"); err != nil {
+	if err := addon.Vault.Put(f.ctx, "game_admin_announce", "https://private.example/administrator-passkey/announce"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.SetAIOConfig(f.ctx, c); err != nil {
@@ -80,7 +80,7 @@ INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('game-fixtu
 	if r.Code != 200 || !strings.Contains(r.Body.String(), `total="1"`) {
 		t.Fatal("cached public game unavailable", r.Code)
 	}
-	for _, private := range []string{"administrator-passkey", "private.example.invalid", "tr=", "tmdbid"} {
+	for _, private := range []string{"administrator-passkey", "private.example", "tr=", "tmdbid"} {
 		if strings.Contains(r.Body.String(), private) {
 			t.Fatal("game feed exposed private or misnamed data")
 		}

@@ -16,8 +16,8 @@ func TestVisitorCredentialPoliciesAreIndependentAndNeverEmbedInstanceSecrets(t *
 	visitorSourceRegistry(t, s)
 	const adminKey = "synthetic-instance-service-key"
 	const ownKey = "synthetic-personal-service-key"
-	const adminAnnounce = "https://tracker.example.invalid/instance-passkey/announce"
-	const ownAnnounce = "https://tracker.example.invalid/personal-passkey/announce"
+	const adminAnnounce = "https://tracker.example/instance-passkey/announce"
+	const ownAnnounce = "https://tracker.example/personal-passkey/announce"
 	if err := s.Vault.Put(ctx, "instance_service", adminKey); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestVisitorCredentialPoliciesAreIndependentAndNeverEmbedInstanceSecrets(t *
 					var err error
 					var grant model.TrustedGrant
 					if trusted {
-						user, e := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: fmt.Sprintf("reader-%t-%t@example.invalid", instanceDebrid, instanceAnnounce), Enabled: true, TrustedPermissions: model.TrustedPermissions{CredentialPolicy: access.CredentialPolicy, SearchEnabled: true, StremioEnabled: true, TorznabEnabled: true}}, "opaque-hash")
+						user, e := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: fmt.Sprintf("reader-%t-%t@mail.example", instanceDebrid, instanceAnnounce), Enabled: true, TrustedPermissions: model.TrustedPermissions{CredentialPolicy: access.CredentialPolicy, SearchEnabled: true, StremioEnabled: true, TorznabEnabled: true}}, "opaque-hash")
 						if e != nil {
 							t.Fatal(e)
 						}
@@ -158,7 +158,7 @@ func TestVisitorCredentialPoliciesAreIndependentAndNeverEmbedInstanceSecrets(t *
 					}
 					clear(announces)
 					if trusted {
-						other, e := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: fmt.Sprintf("other-%t-%t@example.invalid", instanceDebrid, instanceAnnounce), Enabled: true}, "opaque-hash")
+						other, e := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: fmt.Sprintf("other-%t-%t@mail.example", instanceDebrid, instanceAnnounce), Enabled: true}, "opaque-hash")
 						if e != nil {
 							t.Fatal(e)
 						}
@@ -188,7 +188,7 @@ func TestTrustedBrowserCredentialIsEmptyWithNothingToRemember(t *testing.T) {
 	ctx, s, _ := testService(t)
 	const origin = "https://addon.example"
 	for _, instanceDebrid := range []bool{false, true} {
-		user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: fmt.Sprintf("empty-%t@example.invalid", instanceDebrid), Enabled: true, TrustedPermissions: model.TrustedPermissions{CredentialPolicy: model.CredentialPolicy{UseInstanceDebrid: instanceDebrid}, TorznabEnabled: true}}, "opaque-hash")
+		user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: fmt.Sprintf("empty-%t@mail.example", instanceDebrid), Enabled: true, TrustedPermissions: model.TrustedPermissions{CredentialPolicy: model.CredentialPolicy{UseInstanceDebrid: instanceDebrid}, TorznabEnabled: true}}, "opaque-hash")
 		if err != nil {
 			t.Fatal(err)
 		}

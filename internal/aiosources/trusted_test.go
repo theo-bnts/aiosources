@@ -19,7 +19,7 @@ func TestTrustedPlaybackUsesCurrentInstanceCredentialsWithoutEmbeddingThem(t *te
 	visitorSourceRegistry(t, s)
 	const hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const key = "synthetic-instance-torbox-key"
-	const announce = "https://tracker.example.invalid/announce?passkey=synthetic-owner-passkey"
+	const announce = "https://tracker.example/announce?passkey=synthetic-owner-passkey"
 	seedMovie(t, ctx, s, conn, "private-one", "one", hash)
 	if err := s.Vault.Put(ctx, "trusted_test_debrid", key); err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestTrustedPlaybackUsesCurrentInstanceCredentialsWithoutEmbeddingThem(t *te
 	if err := s.DB.SetAIOConfig(ctx, config); err != nil {
 		t.Fatal(err)
 	}
-	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{CredentialPolicy: model.CredentialPolicy{UseInstanceDebrid: true, UseInstanceAnnounces: true}, SearchEnabled: true, StremioEnabled: true, TorznabEnabled: true}}, "synthetic-opaque-password-hash")
+	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@mail.example", Enabled: true, TrustedPermissions: model.TrustedPermissions{CredentialPolicy: model.CredentialPolicy{UseInstanceDebrid: true, UseInstanceAnnounces: true}, SearchEnabled: true, StremioEnabled: true, TorznabEnabled: true}}, "synthetic-opaque-password-hash")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestTrustedPlaybackUsesCurrentInstanceCredentialsWithoutEmbeddingThem(t *te
 
 func TestTrustedTorznabFiltersLiveOnlyInTheKeySuffix(t *testing.T) {
 	ctx, s, _ := testService(t)
-	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{TorznabEnabled: true}}, "synthetic-opaque-password-hash")
+	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@mail.example", Enabled: true, TrustedPermissions: model.TrustedPermissions{TorznabEnabled: true}}, "synthetic-opaque-password-hash")
 	if err != nil {
 		t.Fatal(err)
 	}

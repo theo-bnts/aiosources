@@ -48,22 +48,22 @@ func TestTrustedPasswordHashUsesArgon2idAndRejectsInvalidProofs(t *testing.T) {
 
 func TestTrustedUsersIsolationConnectionsAndRevocation(t *testing.T) {
 	f, _, conn := addonAPI(t)
-	body := `{"email":"Reader@Example.Invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true,"stremio_enabled":true,"torznab_enabled":true,"catalog_enabled":true}`
+	body := `{"email":"Reader@Mail.Example","password":"synthetic trusted password","enabled":true,"search_enabled":true,"stremio_enabled":true,"torznab_enabled":true,"catalog_enabled":true}`
 	created := f.request("POST", "/api/trusted-users", body, true, "")
 	var user model.TrustedUser
-	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &user) != nil || user.Email != "reader@example.invalid" || strings.Contains(created.Body.String(), "password") {
+	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &user) != nil || user.Email != "reader@mail.example" || strings.Contains(created.Body.String(), "password") {
 		t.Fatal("account creation failed", created.Code, created.Body)
 	}
 	var stored string
 	if err := conn.QueryRow(f.ctx, `SELECT password_hash FROM aiosources.trusted_users WHERE id=$1`, user.ID).Scan(&stored); err != nil || !strings.HasPrefix(stored, trustedPasswordPrefix) {
 		t.Fatal("password is not hashed", err)
 	}
-	wrong := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@example.invalid","password":"incorrect password"}`)
-	unknown := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"unknown@example.invalid","password":"incorrect password"}`)
+	wrong := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@mail.example","password":"incorrect password"}`)
+	unknown := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"unknown@mail.example","password":"incorrect password"}`)
 	if wrong.Code != 401 || unknown.Code != 401 || wrong.Body.String() != unknown.Body.String() {
 		t.Fatal("login enumerates accounts")
 	}
-	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"READER@example.invalid","password":"synthetic trusted password"}`)
+	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"READER@mail.example","password":"synthetic trusted password"}`)
 	if login.Code != 200 {
 		t.Fatal("trusted sign-in failed", login.Code, login.Body)
 	}
@@ -166,13 +166,13 @@ func TestTrustedUsersIsolationConnectionsAndRevocation(t *testing.T) {
 
 func TestTrustedUserPermissionsAndPasswordReplacement(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"search_enabled":true,"stremio_enabled":false,"torznab_enabled":false,"catalog_enabled":false}`, true, "")
+	created := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true,"search_enabled":true,"stremio_enabled":false,"torznab_enabled":false,"catalog_enabled":false}`, true, "")
 	var user model.TrustedUser
 	_ = json.Unmarshal(created.Body.Bytes(), &user)
 	if created.Code != 201 || user.CatalogEnabled {
 		t.Fatal("explicit feature permissions were not preserved")
 	}
-	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@example.invalid","password":"synthetic trusted password"}`)
+	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@mail.example","password":"synthetic trusted password"}`)
 	var cookie *http.Cookie
 	for _, c := range login.Result().Cookies() {
 		if c.Name == trustedSessionCookie {
@@ -190,7 +190,7 @@ func TestTrustedUserPermissionsAndPasswordReplacement(t *testing.T) {
 	if got := trustedRequest(f, cookie, "GET", "/api/trusted/catalog/search?q=Example", ""); got.Code != 200 {
 		t.Fatal("trusted Search not available", got.Code, got.Body)
 	}
-	if got := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"another synthetic password"}`, true, ""); got.Code != 409 {
+	if got := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"another synthetic password"}`, true, ""); got.Code != 409 {
 		t.Fatal("duplicate email accepted", got.Code)
 	}
 	encoded, _ := json.Marshal(map[string]any{"email": user.Email, "enabled": true, "search_enabled": true, "revision": user.Revision, "password": "replacement synthetic password"})
@@ -200,21 +200,21 @@ func TestTrustedUserPermissionsAndPasswordReplacement(t *testing.T) {
 	if got := trustedRequest(f, cookie, "GET", "/api/trusted/config", ""); got.Code != 401 {
 		t.Fatal("old session survived password replacement")
 	}
-	if got := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@example.invalid","password":"synthetic trusted password"}`); got.Code != 401 {
+	if got := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@mail.example","password":"synthetic trusted password"}`); got.Code != 401 {
 		t.Fatal("old password survived replacement", got.Code)
 	}
-	if got := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@example.invalid","password":"replacement synthetic password"}`); got.Code != 200 {
+	if got := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@mail.example","password":"replacement synthetic password"}`); got.Code != 200 {
 		t.Fatal("new password not accepted", got.Code, got.Body)
 	}
 }
 
 func TestTrustedSearchTimeoutDoesNotInvalidateSession(t *testing.T) {
 	f, addon, _ := addonAPI(t)
-	created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true}`, true, "")
+	created := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true}`, true, "")
 	if created.Code != 201 {
 		t.Fatal("create account", created.Code)
 	}
-	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@example.invalid","password":"synthetic trusted password"}`)
+	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@mail.example","password":"synthetic trusted password"}`)
 	var cookie *http.Cookie
 	for _, c := range login.Result().Cookies() {
 		if c.Name == trustedSessionCookie {
@@ -247,7 +247,7 @@ func TestTrustedSearchTimeoutDoesNotInvalidateSession(t *testing.T) {
 
 func TestNewTrustedAccountsDefaultToAllFeaturesWithoutEnablingAccount(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password"}`, true, "")
+	created := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"synthetic trusted password"}`, true, "")
 	var user model.TrustedUser
 	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &user) != nil || user.Enabled || !user.TrendingEnabled || !user.SearchEnabled || !user.TorznabEnabled || !user.StremioEnabled || !user.CatalogEnabled || !user.UseInstanceDebrid || !user.UseInstanceAnnounces {
 		t.Fatal("inconsistent account defaults", created.Code, user)
@@ -256,10 +256,10 @@ func TestNewTrustedAccountsDefaultToAllFeaturesWithoutEnablingAccount(t *testing
 
 func TestTrustedPagesLearnAboutMissingAddressesAndUnreadableCredentials(t *testing.T) {
 	f, addon, _ := addonAPI(t)
-	if created := f.request("POST", "/api/trusted-users", `{"email":"reader@example.invalid","password":"synthetic trusted password","enabled":true,"use_instance_debrid":false}`, true, ""); created.Code != 201 {
+	if created := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true,"use_instance_debrid":false}`, true, ""); created.Code != 201 {
 		t.Fatal("create account", created.Code)
 	}
-	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@example.invalid","password":"synthetic trusted password"}`)
+	login := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@mail.example","password":"synthetic trusted password"}`)
 	cookie := cookieFrom(t, login.Result(), trustedSessionCookie)
 	if got := trustedRequest(f, cookie, "GET", "/api/trusted/config", ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"connection_ready":true`) {
 		t.Fatal("a configured address was reported missing", got.Code, got.Body)

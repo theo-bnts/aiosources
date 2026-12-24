@@ -22,7 +22,7 @@ test('HTTP instances explain why public and trusted catalog links are unavailabl
     data: { ...access, enabled: true, catalog_enabled: true },
   })
   expect(enabled.status()).toBe(204)
-  const account = { email: 'catalog@example.invalid', password: 'synthetic account password' }
+  const account = { email: 'catalog@mail.example', password: 'synthetic account password' }
   const created = await page.request.post('/api/trusted-users', {
     headers,
     data: { ...account, enabled: true, catalog_enabled: true },

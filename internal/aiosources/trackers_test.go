@@ -25,15 +25,12 @@ func TestCompleteAnnounceURLsPreserveCredentialPosition(t *testing.T) {
 		"http://tracker.example:8080/synthetic%2fkey/announce?key=a%2Bb%26c&key=second",
 		"udp://tracker.example:6969/announce?passkey=synthetic-key",
 	}
+	ctx, s, _ := testService(t)
+	c, _ := s.DB.AIOConfig(ctx)
+	c.Trackers["source"] = model.AIOTracker{Private: true, AnnounceSecret: "announce_url"}
 	for _, announce := range urls {
 		t.Run(announce, func(t *testing.T) {
-			ctx, s, _ := testService(t)
 			if err := s.Vault.Put(ctx, "announce_url", announce); err != nil {
-				t.Fatal(err)
-			}
-			c, _ := s.DB.AIOConfig(ctx)
-			c.Trackers["source"] = model.AIOTracker{Private: true, AnnounceSecret: "announce_url"}
-			if err := s.SaveConfig(ctx, c); err != nil {
 				t.Fatal(err)
 			}
 			magnet, sources, err := s.Player.magnet(ctx, model.AIORecord{Provider: "source", Hash: strings.Repeat("a", 40), Title: "Synthetic movie"}, c)
@@ -41,26 +38,39 @@ func TestCompleteAnnounceURLsPreserveCredentialPosition(t *testing.T) {
 			if err != nil || parseErr != nil || parsed.Query().Get("tr") != announce || len(sources) != 1 || sources[0] != "tracker:"+announce {
 				t.Fatal("the exact announce URL was not preserved")
 			}
-			stored, err := s.DB.Setting(ctx, "aiosources.config.v2")
-			if err != nil || strings.Contains(stored, "synthetic") || strings.Contains(stored, "tracker.example") || !strings.Contains(stored, `"announce_secret":"announce_url"`) {
-				t.Fatal("configuration must contain only the secret reference")
-			}
-			ciphertext, err := s.DB.Secret(ctx, "announce_url")
-			if err != nil || strings.Contains(string(ciphertext), announce) {
-				t.Fatal("announce URL was not encrypted")
-			}
-			if err = testutil.DeleteSecret(ctx, s.DB, "announce_url"); !errors.Is(err, model.ErrConflict) {
-				t.Fatal("a referenced announce secret was not protected")
-			}
-			c, _ = s.DB.AIOConfig(ctx)
-			c.Trackers["source"] = model.AIOTracker{Private: true}
-			if err = s.SaveConfig(ctx, c); err != nil {
-				t.Fatal(err)
-			}
-			if err = testutil.DeleteSecret(ctx, s.DB, "announce_url"); err != nil {
-				t.Fatal("an unreferenced announce secret could not be deleted")
-			}
 		})
+	}
+}
+
+func TestAnnounceSecretIsEncryptedAndProtectedWhileReferenced(t *testing.T) {
+	ctx, s, _ := testService(t)
+	const announce = "https://tracker.example/synthetic-key/announce"
+	if err := s.Vault.Put(ctx, "announce_url", announce); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.DB.AIOConfig(ctx)
+	c.Trackers["source"] = model.AIOTracker{Private: true, AnnounceSecret: "announce_url"}
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.DB.Setting(ctx, "aiosources.config.v2")
+	if err != nil || strings.Contains(stored, "synthetic") || strings.Contains(stored, "tracker.example") || !strings.Contains(stored, `"announce_secret":"announce_url"`) {
+		t.Fatal("configuration must contain only the secret reference")
+	}
+	ciphertext, err := s.DB.Secret(ctx, "announce_url")
+	if err != nil || strings.Contains(string(ciphertext), announce) {
+		t.Fatal("announce URL was not encrypted")
+	}
+	if err = testutil.DeleteSecret(ctx, s.DB, "announce_url"); !errors.Is(err, model.ErrConflict) {
+		t.Fatal("a referenced announce secret was not protected")
+	}
+	c, _ = s.DB.AIOConfig(ctx)
+	c.Trackers["source"] = model.AIOTracker{Private: true}
+	if err = s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err = testutil.DeleteSecret(ctx, s.DB, "announce_url"); err != nil {
+		t.Fatal("an unreferenced announce secret could not be deleted")
 	}
 }
 

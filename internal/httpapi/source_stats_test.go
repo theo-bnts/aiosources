@@ -25,7 +25,7 @@ func TestSourceTorrentStatsRequireAdministrationAndExposeOnlyCounts(t *testing.T
 	if err != nil || claimed == nil || claimed.ID != run.ID {
 		t.Fatalf("claim fixture: %+v %v", claimed, err)
 	}
-	run, err = f.db.SavePage(f.ctx, *claimed, model.Page{Items: []model.Record{{SourceID: "private-source-id", Fields: map[string]any{"title": "Private release title", "download_url": "https://source.invalid/private-path", "arbitrary": "synthetic-private-field"}}}, Done: true}, "")
+	run, err = f.db.SavePage(f.ctx, *claimed, model.Page{Items: []model.Record{{SourceID: "private-source-id", Fields: map[string]any{"title": "Private release title", "download_url": "https://source.example/private-path", "arbitrary": "synthetic-private-field"}}}, Done: true}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,7 @@ test('switching login tabs clears credentials and keeps the trusted tab as defau
   const visitor = await context.newPage()
   try {
     await visitor.goto('/user-login')
-    await visitor.getByLabel('Email', { exact: true }).fill('reader@example.invalid')
+    await visitor.getByLabel('Email', { exact: true }).fill('reader@mail.example')
     await visitor.getByLabel('Password', { exact: true }).fill('synthetic personal password')
     await visitor.getByRole('tab', { name: 'Administrator', exact: true }).click()
     await expect(visitor.getByLabel('Administrator password', { exact: true })).toHaveValue('')

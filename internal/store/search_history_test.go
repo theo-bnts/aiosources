@@ -76,7 +76,7 @@ func TestTorrentSearchOversizedFieldsAndNumericPrefixCollisions(t *testing.T) {
 func TestSemanticPublicationHistoryIgnoresStagingAndObservations(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	setStorageMode(t, ctx, db, model.StorageFull)
-	provider := model.Provider{Version: 1, ID: "source", Name: "Source", Adapter: "http_json", URL: "https://source.invalid/items"}
+	provider := model.Provider{Version: 1, ID: "source", Name: "Source", Adapter: "http_json", URL: "https://source.example/items"}
 	run := mirrorClaim(t, ctx, db, provider, model.ModeIncremental)
 	page := model.Page{Body: []byte("first"), Items: []model.Record{
 		{SourceID: "keep", Raw: []byte("keep"), Fields: map[string]any{"title": "Original"}},

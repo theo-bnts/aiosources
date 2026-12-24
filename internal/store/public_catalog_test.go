@@ -63,7 +63,7 @@ func TestPublicCatalogShareKeepsOnlyPermittedData(t *testing.T) {
 func TestPublicCatalogGatesScopesContinuationsAndNoVisitorRows(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
- ('alpha','https://source.invalid/item?apikey=private-native-key','{"title":"Example Alpha","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":100,"download_url":"https://source.invalid/private-download?passkey=never-export","magnet":"magnet:?tr=https://private.invalid/announce"}'),
+ ('alpha','https://source.example/item?apikey=private-native-key','{"title":"Example Alpha","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":100,"download_url":"https://source.example/private-download?passkey=never-export","magnet":"magnet:?tr=https://private.example/announce"}'),
  ('beta','two','{"title":"Example Beta","info_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","size":200}')`); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestPublicCatalogGatesScopesContinuationsAndNoVisitorRows(t *testing.T) {
 		t.Fatal("public continuation lost or duplicated a record", err)
 	}
 	raw, _ := json.Marshal([]model.CatalogEnvelope{first, second})
-	for _, sensitive := range []string{"private-native-key", "private-download", "passkey", "magnet:", "private.invalid"} {
+	for _, sensitive := range []string{"private-native-key", "private-download", "passkey", "magnet:", "private.example"} {
 		if strings.Contains(string(raw), sensitive) {
 			t.Fatal("public export disclosed sensitive input")
 		}
@@ -150,6 +150,7 @@ func TestPublicCatalogGatesScopesContinuationsAndNoVisitorRows(t *testing.T) {
 		t.Fatal("inactive public sharing retained snapshots", tracked, err)
 	}
 	access, _ = db.PublicAccess(ctx)
+	access.CatalogEnabled = true
 	if err = db.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func TestPublicSharingDataUsesExistingSafeProjectionsAndSeedsMetadata(t *testing
 		availability += len(page.Supplement.Availability)
 		items += len(page.Items)
 		body, _ := json.Marshal(page)
-		for _, secret := range []string{"must-not-travel", "private.invalid/download", "\"id\":555", "\"link\""} {
+		for _, secret := range []string{"must-not-travel", "private.example/download", "\"id\":555", "\"link\""} {
 			if strings.Contains(string(body), secret) {
 				t.Fatal("private provider data exported")
 			}
@@ -490,7 +491,7 @@ func TestPublicAndTrustedCatalogPoliciesAreIndependentAndCacheOnlySkipsJournal(t
 		t.Fatalf("public cache-only export failed: %+v %v", pubPage, err)
 	}
 	// Enable a trusted user and verify they use trusted_catalog_policy independently.
-	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "trusted@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{CatalogEnabled: true}}, "synthetic-hash")
+	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "trusted@mail.example", Enabled: true, TrustedPermissions: model.TrustedPermissions{CatalogEnabled: true}}, "synthetic-hash")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,7 +43,7 @@ func TestAllDebridChecksOverlapAndNeverDeleteExistingMagnets(t *testing.T) {
 		case "/v4.1/magnet/status":
 			_, _ = w.Write(inventory)
 		case "/v4/magnet/files":
-			fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":%s,"files":[{"n":"movie.mkv","s":100,"l":"https://example.invalid/file"}]}]}}`, r.Form.Get("id[]"))
+			fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":%s,"files":[{"n":"movie.mkv","s":100,"l":"https://site.example/file"}]}]}}`, r.Form.Get("id[]"))
 		default:
 			t.Errorf("existing user magnet was uploaded or deleted: %s", r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)

@@ -266,7 +266,7 @@ test('public sources take their own announce URL and never reuse the private one
     (
       await page.request.put('/api/secrets/example-announce', {
         headers,
-        data: { revision: 0, value: 'https://announce.example.invalid/synthetic-secret' },
+        data: { revision: 0, value: 'https://announce.example/synthetic-secret' },
       })
     ).status(),
   ).toBe(204)

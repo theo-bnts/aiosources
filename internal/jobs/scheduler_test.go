@@ -217,7 +217,7 @@ func TestScheduleSummariesReconcileDisabledManualAndInvalidSources(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = registry.Close() })
-	p := schedulerProvider("configured", "https://source.example.invalid/api")
+	p := schedulerProvider("configured", "https://source.example/api")
 	doc := saveScheduledProvider(t, registry, p, "")
 	manual := schedulerProvider("manual", p.URL)
 	manual.Schedule = model.Schedule{}
@@ -295,7 +295,7 @@ func TestExternalDefinitionChangesWakeAnIdleScheduler(t *testing.T) {
 	defer stopNotices()
 	// There is initially no schedule and therefore no timer deadline. Only
 	// a real filesystem event can cause the database clock to appear.
-	p := schedulerProvider("external", "https://source.example.invalid/api")
+	p := schedulerProvider("external", "https://source.example/api")
 	awaitDefinitionNotice := func() {
 		t.Helper()
 		deadline := time.NewTimer(10 * time.Second)
@@ -393,7 +393,7 @@ func TestScheduledSecretsResolveWithOneAvailableConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"busy-one", "busy-two"} {
-		p := schedulerProvider(id, "https://source.example.invalid/api")
+		p := schedulerProvider(id, "https://source.example/api")
 		if _, err := db.Runs.CreateRun(ctx, model.Run{ProviderID: id, Config: p, Mode: model.ModePreview}); err != nil {
 			t.Fatal(err)
 		}
@@ -406,7 +406,7 @@ func TestScheduledSecretsResolveWithOneAvailableConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = registry.Close() })
-	p := schedulerProvider("authenticated", "https://source.example.invalid/api")
+	p := schedulerProvider("authenticated", "https://source.example/api")
 	p.Auth = model.Auth{Type: "bearer", SecretRef: "source-token"}
 	saveScheduledProvider(t, registry, p, "")
 	manager := New(db, registry, secrets.Resolve, 1)
@@ -440,7 +440,7 @@ func TestManualAdmissionSerializesProviderDeletion(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = registry.Close() })
-			provider := schedulerProvider("admission", "https://source.example.invalid/api")
+			provider := schedulerProvider("admission", "https://source.example/api")
 			provider.Schedule = model.Schedule{}
 			provider.Auth = model.Auth{Type: "bearer", SecretRef: "source-token"}
 			doc := saveScheduledProvider(t, registry, provider, "")

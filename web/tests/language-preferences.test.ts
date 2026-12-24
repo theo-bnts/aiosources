@@ -21,10 +21,10 @@ test('installation preferences use the browser locale and replace prior choices 
   )
   assert.equal(
     preferenceManifest(
-      'https://example.invalid/public/stremio/encrypted-token~fr~unknown/manifest.json',
+      'https://site.example/public/stremio/encrypted-token~fr~unknown/manifest.json',
       { language: 'de', mode: 'all' },
     ),
-    'https://example.invalid/public/stremio/encrypted-token~de~all/manifest.json',
+    'https://site.example/public/stremio/encrypted-token~de~all/manifest.json',
   )
 })
 
@@ -131,8 +131,8 @@ test('language normalization rejects invalid codes and modes before building man
 
 test('Stremio install URLs only accept absolute HTTP(S) manifests without userinfo', () => {
   assert.equal(
-    buildStremioInstallURL('https://example.com:8443/public/stremio/tok~v1~abc/manifest.json?x=1'),
-    'stremio://example.com:8443/public/stremio/tok~v1~abc/manifest.json?x=1',
+    buildStremioInstallURL('https://site.example:8443/public/stremio/tok~v1~abc/manifest.json?x=1'),
+    'stremio://site.example:8443/public/stremio/tok~v1~abc/manifest.json?x=1',
   )
   assert.equal(
     buildStremioInstallURL('http://127.0.0.1:8080/stremio/tok~fr~all/manifest.json'),
@@ -143,7 +143,7 @@ test('Stremio install URLs only accept absolute HTTP(S) manifests without userin
     '/stremio/tok/manifest.json',
     'javascript:alert(1)',
     'data:text/html,<script>alert(1)</script>',
-    'https://user:pass@example.com/stremio/tok/manifest.json',
+    'https://user:pass@site.example/stremio/tok/manifest.json',
     'https://[::1',
   ]) {
     assert.equal(buildStremioInstallURL(invalid), '', invalid)

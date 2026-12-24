@@ -11,7 +11,7 @@ import (
 func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSources(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	for _, source := range []string{"one", "two"} {
-		publishSharingRow(t, ctx, db, source, "item", `{"title":"Source release","info_hash":"`+strings.Repeat("a", 40)+`","download_url":"https://source.invalid/synthetic-private-value"}`, nil)
+		publishSharingRow(t, ctx, db, source, "item", `{"title":"Source release","info_hash":"`+strings.Repeat("a", 40)+`","download_url":"https://source.example/synthetic-private-value"}`, nil)
 	}
 	work := model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Film"}, Years: []int{2021}}
 	if err := db.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example film"}); err != nil {
@@ -46,7 +46,7 @@ func TestManualIdentificationSurvivesMetadataUpdatesButRequiresReviewOfChangedSo
 		t.Fatalf("review crossed source identities: %+v %v", streams, err)
 	}
 	var native string
-	if err = db.pool.QueryRow(ctx, `SELECT fields->>'download_url' FROM aiosources.torrents WHERE provider_id='one'`).Scan(&native); err != nil || native != "https://source.invalid/synthetic-private-value" {
+	if err = db.pool.QueryRow(ctx, `SELECT fields->>'download_url' FROM aiosources.torrents WHERE provider_id='one'`).Scan(&native); err != nil || native != "https://source.example/synthetic-private-value" {
 		t.Fatal("review rewrote source data", err)
 	}
 	work.Titles = append(work.Titles, "Example Alternative")

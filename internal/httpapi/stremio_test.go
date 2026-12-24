@@ -303,7 +303,7 @@ func TestStremioLocalStreamAndDeferredProviderPlayback(t *testing.T) {
 				t.Fatal(err)
 			}
 			fields := `{"title":"Example.Serial.S01.COMPLETE.2020.1080p","info_hash":"` + hash + `","size":100}`
-			if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','https://source.invalid/torrent/1',$1)`, fields); err != nil {
+			if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','https://source.example/torrent/1',$1)`, fields); err != nil {
 				t.Fatal(err)
 			}
 			if err := addon.Identification.Match(f.ctx); err != nil {

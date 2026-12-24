@@ -336,18 +336,18 @@ func TestJSONMetadataValidatesMappingsAndEligibilityBeforeIO(t *testing.T) {
 			p.Traversal.MetadataAfterIncremental = true
 		},
 	} {
-		p := metadataFixture("http://example.test")
+		p := metadataFixture("http://site.example")
 		change(&p)
 		if err := Validate(p); err == nil {
 			t.Fatalf("invalid metadata configuration accepted: %#v", p.Traversal)
 		}
 	}
-	p := metadataFixture("http://example.test")
+	p := metadataFixture("http://site.example")
 	if c, err := New(t.Context(), p, model.ModeMetadata, Environment{}); err == nil {
 		_ = c.Close()
 		t.Fatal("metadata accepted without published candidates")
 	}
-	for _, provider := range []model.Provider{orderedFixture("http://example.test"), protocolProvider("http_json", "http://example.test"), protocolProvider("torznab", "http://example.test")} {
+	for _, provider := range []model.Provider{orderedFixture("http://site.example"), protocolProvider("http_json", "http://site.example"), protocolProvider("torznab", "http://site.example")} {
 		if c, err := New(t.Context(), provider, model.ModeMetadata, new(metadataQueue).environment()); err == nil {
 			_ = c.Close()
 			t.Fatal("unsupported source accepted metadata mode")
@@ -396,7 +396,7 @@ func TestJSONMetadataSharesPreNetworkPauseAndResumesCandidate(t *testing.T) {
 }
 
 func TestJSONMetadataCandidateLookupFailureDoesNotAdvance(t *testing.T) {
-	p := metadataFixture("http://example.test")
+	p := metadataFixture("http://site.example")
 	want := errors.New("catalogue unavailable")
 	env := Environment{NextMetadata: func(context.Context) (*model.MetadataCandidate, error) {
 		return nil, want

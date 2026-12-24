@@ -29,7 +29,7 @@ func TestStreamInteroperability(t *testing.T) {
 						value := cache == "cached"
 						cached = &value
 					}
-					stream = stremio.PlaybackStreamWithPack(stream, record, release.Parse(record.Title).Pack, service, cached, &model.AIOFile{Path: "Example.Movie.2021.1080p.WEB-DL.H264.mp4", Size: 4000000000}, "https://playback.example.invalid/movie")
+					stream = stremio.PlaybackStreamWithPack(stream, record, release.Parse(record.Title).Pack, service, cached, &model.AIOFile{Path: "Example.Movie.2021.1080p.WEB-DL.H264.mp4", Size: 4000000000}, "https://playback.example/movie")
 				}
 				data, err := json.Marshal(stream)
 				if err != nil {
@@ -84,7 +84,7 @@ func TestStreamPresentationSeparatesSourceAndLanguageNamesFromServiceAliases(t *
 		stream := stremio.FormatStream(stremio.RawStream(record, release.Resource{Type: "movie"}, "AD"), record)
 		if service == "deepbrid" {
 			cached := true
-			stream = stremio.PlaybackStreamWithPack(stream, record, release.Parse(record.Title).Pack, service, &cached, nil, "https://playback.example.invalid/movie")
+			stream = stremio.PlaybackStreamWithPack(stream, record, release.Parse(record.Title).Pack, service, &cached, nil, "https://playback.example/movie")
 		}
 		if stream.Hints.Indexer != "AD" || !strings.Contains(stream.Title, "🧭 AD") || !strings.Contains(stream.Name, "English / Serbian") || strings.Contains(stream.Name, "· AD") {
 			t.Fatal("source or audio metadata was lost or used as a service label")
@@ -104,9 +104,9 @@ func TestPlaybackMetadataSeparatesSeasonPacksAndWebReadiness(t *testing.T) {
 		origin, path string
 		webReady     bool
 	}{
-		{"https://playback.example.invalid/episode", "Example.Series.S01E02.mp4", true},
-		{"https://playback.example.invalid/episode", "Example.Series.S01E02.mkv", false},
-		{"http://playback.example.invalid/episode", "Example.Series.S01E02.mp4", false},
+		{"https://playback.example/episode", "Example.Series.S01E02.mp4", true},
+		{"https://playback.example/episode", "Example.Series.S01E02.mkv", false},
+		{"http://playback.example/episode", "Example.Series.S01E02.mp4", false},
 	} {
 		result := stremio.PlaybackStreamWithPack(stream, record, release.Parse(record.Title).Pack, "torbox", nil, &model.AIOFile{Path: fixture.path, Size: 1000000000}, fixture.origin)
 		if result.Hints.NotWebReady == fixture.webReady || result.Hints.Size != 1000000000 || result.Hints.FolderSize != record.Size || result.Hints.FolderName != record.Title || result.Hints.Duration != 0 {
@@ -118,7 +118,7 @@ func TestPlaybackMetadataSeparatesSeasonPacksAndWebReadiness(t *testing.T) {
 		}
 		t.Log("AIO_PACK=" + string(data))
 	}
-	if result := stremio.PlaybackStreamWithPack(stream, record, release.Parse(record.Title).Pack, "torbox", nil, nil, "https://playback.example.invalid/episode"); !result.Hints.NotWebReady {
+	if result := stremio.PlaybackStreamWithPack(stream, record, release.Parse(record.Title).Pack, "torbox", nil, nil, "https://playback.example/episode"); !result.Hints.NotWebReady {
 		t.Fatal("an unknown file was claimed to be web-ready")
 	}
 }

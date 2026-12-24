@@ -271,7 +271,7 @@ func TestRejectedPagesRetainRawWithoutChangingCheckpointOrStaging(t *testing.T) 
 	ctx, _, db := lifecycleDatabase(t)
 	// This scenario verifies the optional complete processing history.
 	useFullStorage(t, ctx, db)
-	p := lifecycleProvider("rejected-source", "http://source.example.invalid")
+	p := lifecycleProvider("rejected-source", "http://source.example")
 	doc := model.ProviderDocument{Provider: p, Revision: "synthetic-revision"}
 	seedLive(t, ctx, db, p, lifecycleRecord("old", "Old"))
 	run := claimRun(t, ctx, db, doc, model.ModeFull)

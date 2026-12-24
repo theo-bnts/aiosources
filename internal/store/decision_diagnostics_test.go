@@ -14,7 +14,7 @@ import (
 func TestIdentificationDiagnosticsExcludeStaleDecisionsAndProtectFields(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	for _, id := range []string{"matched", "ambiguous", "unmatched", "pending", "changed", "revision", "queued", "deleted-work"} {
-		publishSharingRow(t, ctx, db, "one", id, `{"title":"Release `+id+`","download_url":"https://source.invalid/synthetic-credential","arbitrary":"private-field"}`, nil)
+		publishSharingRow(t, ctx, db, "one", id, `{"title":"Release `+id+`","download_url":"https://source.example/synthetic-credential","arbitrary":"private-field"}`, nil)
 	}
 	publishSharingRow(t, ctx, db, "two", "pending", `{"title":"Other %_ release"}`, nil)
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,years,revision) VALUES('movie','1','tt1234567',ARRAY[2021],2);

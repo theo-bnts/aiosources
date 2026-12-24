@@ -145,10 +145,10 @@ func TestInspectTorznabCapabilitiesPreservesNonReservedQueryAndCleansCapsParam(t
 	if !model.ValidSourceID(result.SuggestedID) {
 		t.Fatalf("fallback suggested_id %q is invalid", result.SuggestedID)
 	}
-	if id := suggestTorznabSourceID("Settings", "https://movies.tracker.test/api"); id != "movies_tracker_test" {
+	if id := suggestTorznabSourceID("Settings", "https://movies.tracker.example/api"); id != "movies_tracker_example" {
 		t.Fatalf("reserved title suggested_id = %q, want movies_tracker_test", id)
 	}
-	if id := suggestTorznabSourceID("New", "https://cinema.example.org/api"); id != "cinema_example_org" {
+	if id := suggestTorznabSourceID("New", "https://cinema.example/api"); id != "cinema_example" {
 		t.Fatalf("reserved title suggested_id = %q, want cinema_example_org", id)
 	}
 }

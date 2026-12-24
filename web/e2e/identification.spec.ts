@@ -249,7 +249,7 @@ test('manual review selects a local work, protects drafts, publishes it and supp
   try {
     await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,years) VALUES('movie','101','tt1234567',ARRAY[2021]),('movie','102','tt2345678',ARRAY[2024]);
   INSERT INTO aiosources.aio_titles(work_id,title,normalized) SELECT id,CASE tmdb_id WHEN '101' THEN 'Example Film' ELSE 'Example Film Returns' END,CASE tmdb_id WHEN '101' THEN 'example film' ELSE 'example film returns' END FROM aiosources.aio_works;
-  INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('example','review-item','{"title":"Example.Film.2021.1080p","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","download_url":"https://source.invalid/synthetic-private-value"}');
+  INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('example','review-item','{"title":"Example.Film.2021.1080p","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","download_url":"https://source.example/synthetic-private-value"}');
   DELETE FROM aiosources.aio_match_queue;
   INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,status,reason) SELECT provider_id,source_id,md5(fields::text),'ambiguous','multiple plausible works' FROM aiosources.torrents;`)
   } finally {
@@ -343,7 +343,7 @@ test('matching counters open real filtered diagnostics, explain decisions and us
     await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,display_title,years) VALUES('movie','1','tt1234567','Example Film',ARRAY[2021]);
 UPDATE aiosources.aio_state SET last_sync='2026-01-02T03:04:00Z';
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
-('diagnostic-source','matched','{"title":"Identified release","download_url":"https://source.invalid/private-path"}'),
+('diagnostic-source','matched','{"title":"Identified release","download_url":"https://source.example/private-path"}'),
 ('diagnostic-source','ambiguous','{"title":"Ambiguous release"}'),
 ('diagnostic-source','unmatched','{"title":"Wrong year release"}'),
 ('diagnostic-source','pending','{"title":"Pending release"}');

@@ -138,7 +138,7 @@ func TestTMDBTranslationsKeepLanguageWithoutChangingAliases(t *testing.T) {
 
 func TestNativePresentationUsesWhitelistedFieldsWithoutSubtitleURLs(t *testing.T) {
 	ctx, s, conn := testService(t)
-	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.2024","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","resolution":2160,"codec":"HEVC","repack":true,"bitrate":15000000,"sublangs":["fr"],"subtitles":[{"lang":"en","url":"https://secret.invalid/private-subtitle-key"}],"release_group":"ExampleGroup","attributes":{"audiocodec":"TRUEHD","audiochannels":"7.1","hdr":"HDR10+","secret_key":"never-display"}}')`); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.2024","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","resolution":2160,"codec":"HEVC","repack":true,"bitrate":15000000,"sublangs":["fr"],"subtitles":[{"lang":"en","url":"https://secret.example/private-subtitle-key"}],"release_group":"ExampleGroup","attributes":{"audiocodec":"TRUEHD","audiochannels":"7.1","hdr":"HDR10+","secret_key":"never-display"}}')`); err != nil {
 		t.Fatal(err)
 	}
 	queued, err := s.DB.AIOMatchBatch(ctx, 1)

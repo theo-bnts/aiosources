@@ -37,7 +37,7 @@ test('public access preserves the access proxy cookie without an administrator s
         // page, which the application CSP correctly prevents fetch from loading.
         return route.fulfill({
           status: 302,
-          headers: { Location: 'https://access.invalid/cdn-cgi/access/login' },
+          headers: { Location: 'https://access.example/cdn-cgi/access/login' },
         })
       }
     }

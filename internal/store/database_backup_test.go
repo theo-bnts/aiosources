@@ -473,7 +473,7 @@ func TestDatabaseRestoreExplainsIncompatibleVersions(t *testing.T) {
 func TestDatabaseRestoreKeepsRevokedAccessClosed(t *testing.T) {
 	ctx, endpoint := migratedDatabase(t)
 	db := openBackupStore(t, ctx, endpoint)
-	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.test", Enabled: true}, "synthetic-verifier")
+	user, err := db.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@mail.example", Enabled: true}, "synthetic-verifier")
 	if err != nil {
 		t.Fatal(err)
 	}

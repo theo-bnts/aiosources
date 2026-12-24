@@ -78,7 +78,7 @@ func TestRemoteCatalogAdditionalDataRejectsSecretsAndUnrequestedEntities(t *test
 	}{
 		{"not requested", `{"metadata":[{"type":"movie"}]}`, model.CatalogEntities{}},
 		{"unknown fields", `{"api_key":"private"}`, model.CatalogEntities{Metadata: true, Availability: true}},
-		{"private link", `{"availability":[{"service":"torbox","hash":"0123456789abcdef0123456789abcdef01234567","checked_at":"2026-01-01T00:00:00Z","files":[{"path":"file.mkv","size":1,"link":"https://private.invalid/"}]}]}`, model.CatalogEntities{Metadata: true, Availability: true}},
+		{"private link", `{"availability":[{"service":"torbox","hash":"0123456789abcdef0123456789abcdef01234567","checked_at":"2026-01-01T00:00:00Z","files":[{"path":"file.mkv","size":1,"link":"https://private.example/"}]}]}`, model.CatalogEntities{Metadata: true, Availability: true}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			wire := []byte(`{"version":2,"instance_id":"owner","mode":"full","entities":{"metadata":true,"availability":true},"items":[],"supplement":` + test.body + `,"checkpoint":"must-not-advance"}`)
@@ -140,7 +140,7 @@ func TestRemoteCatalogTorrentDetailsVersionNegotiationAndSafety(t *testing.T) {
 		{"not requested", map[string]any{"language": "fr"}, model.CatalogEntities{}},
 		{"identifier of a later version", map[string]any{"isbn": "9780000000422"}, model.CatalogEntities{Identifiers: true}},
 		{"nested secret", map[string]any{"attributes": map[string]any{"api_key": "private"}}, model.CatalogEntities{Identifiers: true}},
-		{"subtitle url", map[string]any{"subtitles": []any{map[string]any{"language": "fr", "url": "https://private.invalid/"}}}, model.CatalogEntities{Languages: true}},
+		{"subtitle url", map[string]any{"subtitles": []any{map[string]any{"language": "fr", "url": "https://private.example/"}}}, model.CatalogEntities{Languages: true}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			origin := model.CatalogOrigin{InstanceID: "owner", ProviderID: "source", SourceID: "opaque"}

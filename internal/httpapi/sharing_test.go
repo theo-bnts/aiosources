@@ -40,7 +40,7 @@ func sharingAPI(t testing.TB, origin string) sharingAPIFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = registry.Close() })
-	_, err = registry.Save("fixture", `{"version":1,"id":"fixture","name":"Fixture source","adapter":"http_json","url":"https://source.invalid/api","enabled":false}`, "")
+	_, err = registry.Save("fixture", `{"version":1,"id":"fixture","name":"Fixture source","adapter":"http_json","url":"https://source.example/api","enabled":false}`, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func (f sharingAPIFixture) request(method, path, body string, admin bool, passwo
 }
 
 func TestSharingAPIAdminCSRFAndCredentialIsolation(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	input := `{"name":"Friend","scope":"selected","source_ids":["fixture"],"fields":["title","size"]}`
 	noCSRF := httptest.NewRequest(http.MethodPost, "/api/shares", strings.NewReader(input)).WithContext(fixture.ctx)
 	noCSRF.Header.Set("Content-Type", "application/json")
@@ -95,7 +95,7 @@ func TestSharingAPIAdminCSRFAndCredentialIsolation(t *testing.T) {
 	}
 	created := fixture.request(http.MethodPost, "/api/shares", input, true, "")
 	var grant model.ShareCredential
-	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &grant) != nil || grant.Share.Enabled || grant.Share.URL != "https://owner.example.test/api/catalogs/"+grant.Share.ID || len(grant.Password) != 43 {
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &grant) != nil || grant.Share.Enabled || grant.Share.URL != "https://owner.example/api/catalogs/"+grant.Share.ID || len(grant.Password) != 43 {
 		t.Fatalf("disabled one-time credential creation failed: %d %s", created.Code, created.Body.String())
 	}
 	feed := "/api/catalogs/" + grant.Share.ID
@@ -151,7 +151,7 @@ func TestSharingAPIAdminCSRFAndCredentialIsolation(t *testing.T) {
 		Fields    []string        `json:"fields"`
 		PublicURL string          `json:"public_url"`
 	}
-	if err := json.Unmarshal(listed.Body.Bytes(), &listing); err != nil || len(listing.Items) != 1 || listing.Items[0].LastSyncAt == nil || len(listing.Sources) != 1 || listing.Sources[0].ID != "fixture" || listing.PublicURL != "https://owner.example.test" {
+	if err := json.Unmarshal(listed.Body.Bytes(), &listing); err != nil || len(listing.Items) != 1 || listing.Items[0].LastSyncAt == nil || len(listing.Sources) != 1 || listing.Sources[0].ID != "fixture" || listing.PublicURL != "https://owner.example" {
 		t.Fatalf("owner sharing metadata missing: %+v %v", listing, err)
 	}
 	rotationBody, _ := json.Marshal(map[string]int64{"revision": grant.Share.Revision})
@@ -200,7 +200,7 @@ func TestSharingAPIRejectsPermissionExpansionAndUnconfiguredHTTPS(t *testing.T) 
 }
 
 func TestSharingAPINegotiatesTheCatalogProtocol(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	created := fixture.request(http.MethodPost, "/api/shares", `{"name":"Friend","enabled":true,"scope":"all","fields":["title"],"catalog_entities":{"identifiers":true}}`, true, "")
 	var grant model.ShareCredential
 	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &grant) != nil {
@@ -223,7 +223,7 @@ func TestSharingAPINegotiatesTheCatalogProtocol(t *testing.T) {
 }
 
 func TestSharingAPIRejectsFieldProviderAndPaginationOverrides(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	created := fixture.request(http.MethodPost, "/api/shares", `{"name":"Friend","enabled":true,"scope":"all","fields":["title"]}`, true, "")
 	var grant model.ShareCredential
 	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &grant) != nil {
@@ -238,7 +238,7 @@ func TestSharingAPIRejectsFieldProviderAndPaginationOverrides(t *testing.T) {
 }
 
 func TestSharingAPICanDisableAfterSelectedProviderDisappears(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	created := fixture.request(http.MethodPost, "/api/shares", `{"name":"Friend","enabled":true,"scope":"selected","source_ids":["fixture"],"fields":["title"]}`, true, "")
 	var grant model.ShareCredential
 	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &grant) != nil {

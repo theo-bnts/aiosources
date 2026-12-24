@@ -39,7 +39,7 @@ func TestPublicConfigurationSharesTheBoundedAdmissionWithoutUsingRequestQuota(t 
 
 func TestPublicAnnounceSetupAcceptsUsableLinksWithinTheBoundedRequestBudget(t *testing.T) {
 	f, addon, _ := addonAPI(t)
-	source := `{"version":1,"id":"example-source","name":"Example Library","adapter":"http_json","url":"https://source.example.invalid/api","enabled":false}`
+	source := `{"version":1,"id":"example-source","name":"Example Library","adapter":"http_json","url":"https://source.example/api","enabled":false}`
 	save, _ := json.Marshal(map[string]string{"json": source})
 	if response := f.request("PUT", "/api/providers/example-source", string(save), true, ""); response.Code != http.StatusOK {
 		t.Fatal("could not create private source fixture", response.Code)
@@ -68,7 +68,7 @@ func TestPublicAnnounceSetupAcceptsUsableLinksWithinTheBoundedRequestBudget(t *t
 	defer upstream.Close()
 	addon.Providers.TBBase = upstream.URL
 	key := strings.Repeat("k", 512)
-	announce := "https://announce.example.invalid/" + strings.Repeat("v", 4300) + "/announce"
+	announce := "https://announce.example/" + strings.Repeat("v", 4300) + "/announce"
 	input, _ := json.Marshal(map[string]any{
 		"services":  map[string]string{"torbox": key},
 		"announces": map[string]string{"example-source": announce},
@@ -131,7 +131,7 @@ func TestPublicAnnounceSetupAcceptsUsableLinksWithinTheBoundedRequestBudget(t *t
 
 func TestPublicAnnounceRoutesExposeNamesWithoutAdministratorCredentials(t *testing.T) {
 	f, addon, _ := addonAPI(t)
-	source := `{"version":1,"id":"example-source","name":"Example Library","adapter":"http_json","url":"https://source.example.invalid/private-endpoint","enabled":false,"auth":{"type":"bearer","secret_ref":"admin_source_key"}}`
+	source := `{"version":1,"id":"example-source","name":"Example Library","adapter":"http_json","url":"https://source.example/private-endpoint","enabled":false,"auth":{"type":"bearer","secret_ref":"admin_source_key"}}`
 	save, _ := json.Marshal(map[string]string{"json": source})
 	if response := f.request("PUT", "/api/providers/example-source", string(save), true, ""); response.Code != 200 {
 		t.Fatal("could not create private source fixture", response.Code, response.Body.String())
@@ -146,7 +146,7 @@ func TestPublicAnnounceRoutesExposeNamesWithoutAdministratorCredentials(t *testi
 	tracker := c.Trackers["example-source"]
 	tracker.Private, tracker.AnnounceSecret = true, "administrator_announce"
 	c.Trackers["example-source"] = tracker
-	if err := addon.Vault.Put(f.ctx, tracker.AnnounceSecret, "https://announce.example.invalid/administrator-passkey/announce"); err != nil {
+	if err := addon.Vault.Put(f.ctx, tracker.AnnounceSecret, "https://announce.example/administrator-passkey/announce"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.SetAIOConfig(f.ctx, c); err != nil {
@@ -159,7 +159,7 @@ func TestPublicAnnounceRoutesExposeNamesWithoutAdministratorCredentials(t *testi
 	}))
 	defer upstream.Close()
 	addon.Providers.TBBase = upstream.URL
-	input := `{"services":{"torbox":"visitor-service-key"},"announces":{"example-source":"https://announce.example.invalid/visitor-passkey/announce"}}`
+	input := `{"services":{"torbox":"visitor-service-key"},"announces":{"example-source":"https://announce.example/visitor-passkey/announce"}}`
 	install := func(input string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/api/public/install", strings.NewReader(input)).WithContext(f.ctx)
 		r.Header.Set("Content-Type", "application/json")

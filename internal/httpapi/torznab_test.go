@@ -82,13 +82,13 @@ func TestTorznabAcceptsDailyEpisodesAndYearSeasons(t *testing.T) {
 }
 
 func TestTorznabAuthenticationCapabilitiesAndClientRoundTrip(t *testing.T) {
-	f := sharingAPI(t, "https://owner.example.test")
+	f := sharingAPI(t, "https://owner.example")
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
-	if _, err = conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture','one','{"title":"Example.Film.2024","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1024,"attributes":{"language":["French"],"unknown":"do-not-export"},"download_url":"https://private.invalid/do-not-export"}')`); err != nil {
+	if _, err = conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture','one','{"title":"Example.Film.2024","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":1024,"attributes":{"language":["French"],"unknown":"do-not-export"},"download_url":"https://private.example/do-not-export"}')`); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"name":"External client","scope":"all","source_ids":[],"enabled":true}`
@@ -125,7 +125,7 @@ func TestTorznabAuthenticationCapabilitiesAndClientRoundTrip(t *testing.T) {
 		t.Fatal("Torznab client rejected RSS result", raw.Page, err)
 	}
 	item := raw.Items[0].Item
-	if item.InfoHash != strings.Repeat("a", 40) || item.MagnetURL == "" || !strings.HasPrefix(item.GUID, "urn:aiosources:") || strings.Contains(item.Link, "private.invalid") {
+	if item.InfoHash != strings.Repeat("a", 40) || item.MagnetURL == "" || !strings.HasPrefix(item.GUID, "urn:aiosources:") || strings.Contains(item.Link, "private.example") {
 		t.Fatal("Torznab client lost safe release metadata")
 	}
 	if language := item.Attributes["language"]; len(language) != 1 || language[0] != "fr" {
@@ -160,7 +160,7 @@ func TestTorznabAuthenticationCapabilitiesAndClientRoundTrip(t *testing.T) {
 }
 
 func TestTorznabSavedCacheFiltersSurviveManagementAndCannotBeOverridden(t *testing.T) {
-	f := sharingAPI(t, "https://owner.example.test")
+	f := sharingAPI(t, "https://owner.example")
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func TestTorznabSavedCacheFiltersSurviveManagementAndCannotBeOverridden(t *testi
 }
 
 func TestTorznabXMLProjectionEscapesTextAndOmitsNativeURLs(t *testing.T) {
-	v := torznabResults(model.List[model.TorznabRecord]{Total: 1, Items: []model.TorznabRecord{{AIORecord: model.AIORecord{Provider: "alpha", Title: `Example & <Film> "Test"`, Hash: strings.Repeat("a", 40), IMDb: "tt1234567", Size: 100}, OccurrenceID: "stable", Category: 2000}}}, map[string]string{"alpha": "Alpha & source"}, "https://owner.example.test")
+	v := torznabResults(model.List[model.TorznabRecord]{Total: 1, Items: []model.TorznabRecord{{AIORecord: model.AIORecord{Provider: "alpha", Title: `Example & <Film> "Test"`, Hash: strings.Repeat("a", 40), IMDb: "tt1234567", Size: 100}, OccurrenceID: "stable", Category: 2000}}}, map[string]string{"alpha": "Alpha & source"}, "https://owner.example")
 	data, err := xml.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestTorznabXMLProjectionEscapesTextAndOmitsNativeURLs(t *testing.T) {
 }
 
 func TestTorznabOriginDisabledExpiryAndRollingLimits(t *testing.T) {
-	f := sharingAPI(t, "https://owner.example.test")
+	f := sharingAPI(t, "https://owner.example")
 	create := func(body string) model.ShareCredential {
 		t.Helper()
 		w := f.request("POST", "/api/torznab/endpoints", body, true, "")
@@ -264,7 +264,7 @@ func TestTorznabOriginDisabledExpiryAndRollingLimits(t *testing.T) {
 }
 
 func TestTorznabEpisodePagesUsePacksAndCurrentManualNumbering(t *testing.T) {
-	f := sharingAPI(t, "https://owner.example.test")
+	f := sharingAPI(t, "https://owner.example")
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -306,14 +306,14 @@ INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evide
 }
 
 func TestPrivateTorznabCachedOnlyReturnsNoAnnouncesAndExcludesExpiredCache(t *testing.T) {
-	f := sharingAPI(t, "https://owner.example.test")
+	f := sharingAPI(t, "https://owner.example")
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close(f.ctx)
 	if _, err = conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
- ('fixture','cached','{"title":"Example Cached Film","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","announce_url":"https://announce.example.invalid/admin-private-passkey/announce","download_url":"https://private.example.invalid/admin-private-passkey/file"}'),
+ ('fixture','cached','{"title":"Example Cached Film","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","announce_url":"https://announce.example/admin-private-passkey/announce","download_url":"https://private.example/admin-private-passkey/file"}'),
  ('fixture','uncached','{"title":"Example Uncached Film","info_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}');
  INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES('torbox','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',true,now(),'[]');`); err != nil {
 		t.Fatal(err)
@@ -328,7 +328,7 @@ func TestPrivateTorznabCachedOnlyReturnsNoAnnouncesAndExcludesExpiredCache(t *te
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `total="1"`) {
 		t.Fatal("cached-only result absent", response.Code)
 	}
-	for _, secret := range []string{"admin-private-passkey", "announce.example.invalid", "tr=", "Example Uncached Film"} {
+	for _, secret := range []string{"admin-private-passkey", "announce.example", "tr=", "Example Uncached Film"} {
 		if strings.Contains(response.Body.String(), secret) {
 			t.Fatal("cached-only Torznab disclosed an announce or uncached result")
 		}
@@ -347,7 +347,7 @@ func TestPrivateTorznabCachedOnlyReturnsNoAnnouncesAndExcludesExpiredCache(t *te
 }
 
 func TestTorznabCategoriesAndAgeMatchWhatTheFeedShows(t *testing.T) {
-	f := sharingAPI(t, "https://owner.example.test")
+	f := sharingAPI(t, "https://owner.example")
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)

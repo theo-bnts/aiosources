@@ -43,9 +43,9 @@ func TestHeldLoginBodiesDoNotBlockASignIn(t *testing.T) {
 		}
 	}()
 	for index := range 8 {
-		r := httptest.NewRequest(http.MethodPost, "https://admin.example.test/api/login", nil).WithContext(f.ctx)
+		r := httptest.NewRequest(http.MethodPost, "https://admin.example/api/login", nil).WithContext(f.ctx)
 		r.RemoteAddr = fmt.Sprintf("192.0.2.%d:1234", index+10)
-		r.Header.Set("Origin", "https://admin.example.test")
+		r.Header.Set("Origin", "https://admin.example")
 		r.Header.Set("Content-Type", "application/json")
 		r.Body = &heldAuthenticationBody{reader: strings.NewReader(`{"password":"synthetic-test-password"}`), started: started, release: release}
 		go func() {
@@ -73,9 +73,9 @@ func TestPasswordProofBodiesHaveASeparateSmallLimit(t *testing.T) {
 	f := newSecurityFixture(t)
 	cookie := f.login(t, "")
 	for _, path := range []string{"/api/login"} {
-		r := httptest.NewRequest(http.MethodPost, "https://admin.example.test"+path, strings.NewReader(strings.Repeat(" ", 8192)+`{"password":"synthetic-test-password"}`)).WithContext(f.ctx)
+		r := httptest.NewRequest(http.MethodPost, "https://admin.example"+path, strings.NewReader(strings.Repeat(" ", 8192)+`{"password":"synthetic-test-password"}`)).WithContext(f.ctx)
 		r.RemoteAddr = "192.0.2.2:1234"
-		r.Header.Set("Origin", "https://admin.example.test")
+		r.Header.Set("Origin", "https://admin.example")
 		r.Header.Set("Content-Type", "application/json")
 		r.AddCookie(cookie)
 		r.Header.Set("X-CSRF-Token", csrfForToken(cookie.Value))
@@ -94,22 +94,22 @@ func TestDirectHTTPDeploymentIgnoresForwardedIdentityAndKeepsMutationProtection(
 		t.Fatal(err)
 	}
 	request := func(origin string) *http.Request {
-		r := httptest.NewRequest(http.MethodPost, "http://admin.example.test/api/login", strings.NewReader(`{"password":"synthetic-test-password"}`))
+		r := httptest.NewRequest(http.MethodPost, "http://admin.example/api/login", strings.NewReader(`{"password":"synthetic-test-password"}`))
 		r.RemoteAddr = "192.0.2.1:1234"
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", origin)
-		r.Header.Set("Forwarded", "for=198.51.100.1;proto=https;host=untrusted.example.test")
-		r.Header.Set("X-Forwarded-Host", "untrusted.example.test")
+		r.Header.Set("Forwarded", "for=198.51.100.1;proto=https;host=untrusted.example")
+		r.Header.Set("X-Forwarded-Host", "untrusted.example")
 		r.Header.Set("X-Forwarded-Proto", "https")
 		return r
 	}
 	foreign := httptest.NewRecorder()
-	auth.loginHandler(foreign, request("https://untrusted.example.test"))
+	auth.loginHandler(foreign, request("https://untrusted.example"))
 	if foreign.Code != http.StatusForbidden {
 		t.Fatal("forwarded headers changed the trusted login origin")
 	}
 	login := httptest.NewRecorder()
-	auth.loginHandler(login, request("http://admin.example.test"))
+	auth.loginHandler(login, request("http://admin.example"))
 	if login.Code != http.StatusOK {
 		t.Fatal("same-origin direct HTTP login failed")
 	}
@@ -127,10 +127,10 @@ func TestDirectHTTPDeploymentIgnoresForwardedIdentityAndKeepsMutationProtection(
 		withCookie         bool
 		status             int
 	}{
-		{"anonymous", "http://admin.example.test", "", false, http.StatusUnauthorized},
-		{"missing CSRF", "http://admin.example.test", "", true, http.StatusForbidden},
-		{"foreign origin", "https://untrusted.example.test", csrfForToken(cookie.Value), true, http.StatusForbidden},
-		{"authorized", "http://admin.example.test", csrfForToken(cookie.Value), true, http.StatusNoContent},
+		{"anonymous", "http://admin.example", "", false, http.StatusUnauthorized},
+		{"missing CSRF", "http://admin.example", "", true, http.StatusForbidden},
+		{"foreign origin", "https://untrusted.example", csrfForToken(cookie.Value), true, http.StatusForbidden},
+		{"authorized", "http://admin.example", csrfForToken(cookie.Value), true, http.StatusNoContent},
 	} {
 		r := request(check.origin)
 		r.Method = http.MethodPut
@@ -148,7 +148,7 @@ func TestDirectHTTPDeploymentIgnoresForwardedIdentityAndKeepsMutationProtection(
 		t.Fatal("an unauthorized request mutated state")
 	}
 	for attempt := range 11 {
-		r := request("http://admin.example.test")
+		r := request("http://admin.example")
 		r.RemoteAddr = "192.0.2.2:1234"
 		r.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", attempt+1))
 		r.Body = io.NopCloser(strings.NewReader(`{"password":"incorrect-password"}`))
@@ -167,9 +167,9 @@ func TestDirectHTTPDeploymentIgnoresForwardedIdentityAndKeepsMutationProtection(
 func TestSessionRequiresCSRFAndSameOriginAndLogoutRevokesIt(t *testing.T) {
 	fixture := newSecurityFixture(t)
 	auth := fixture.auth
-	login := httptest.NewRequest(http.MethodPost, "https://admin.example.test/api/login", strings.NewReader(`{"password":"synthetic-test-password"}`))
+	login := httptest.NewRequest(http.MethodPost, "https://admin.example/api/login", strings.NewReader(`{"password":"synthetic-test-password"}`))
 	login.Header.Set("Content-Type", "application/json")
-	login.Header.Set("Origin", "https://admin.example.test")
+	login.Header.Set("Origin", "https://admin.example")
 	response := httptest.NewRecorder()
 	auth.loginHandler(response, login)
 	if response.Code != http.StatusOK {
@@ -192,7 +192,7 @@ func TestSessionRequiresCSRFAndSameOriginAndLogoutRevokesIt(t *testing.T) {
 	}
 	// Restarting authentication keeps the durable session usable without
 	// keeping a plaintext token or an in-memory session map on the server.
-	restarted, err := newAuthentication("synthetic-test-password", "https://admin.example.test", fixture.db)
+	restarted, err := newAuthentication("synthetic-test-password", "https://admin.example", fixture.db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,13 +200,13 @@ func TestSessionRequiresCSRFAndSameOriginAndLogoutRevokesIt(t *testing.T) {
 	mutations := 0
 	mutate := auth.protect(func(w http.ResponseWriter, r *http.Request) { mutations++; w.WriteHeader(http.StatusNoContent) })
 	request := func(token, origin string) *http.Request {
-		r := httptest.NewRequest(http.MethodPut, "https://admin.example.test/api/secrets/example", nil)
+		r := httptest.NewRequest(http.MethodPut, "https://admin.example/api/secrets/example", nil)
 		r.AddCookie(cookie)
 		r.Header.Set("X-CSRF-Token", token)
 		r.Header.Set("Origin", origin)
 		return r
 	}
-	for _, r := range []*http.Request{request("", "https://admin.example.test"), request(sessionData.CSRF, "https://other.example.test")} {
+	for _, r := range []*http.Request{request("", "https://admin.example"), request(sessionData.CSRF, "https://other.example")} {
 		w := httptest.NewRecorder()
 		mutate(w, r)
 		if w.Code != http.StatusForbidden || mutations != 0 {
@@ -214,17 +214,17 @@ func TestSessionRequiresCSRFAndSameOriginAndLogoutRevokesIt(t *testing.T) {
 		}
 	}
 	accepted := httptest.NewRecorder()
-	mutate(accepted, request(sessionData.CSRF, "https://admin.example.test"))
+	mutate(accepted, request(sessionData.CSRF, "https://admin.example"))
 	if accepted.Code != http.StatusNoContent || mutations != 1 {
 		t.Fatal("authenticated same-origin request did not succeed")
 	}
 	logout := httptest.NewRecorder()
-	auth.protect(auth.logoutHandler)(logout, request(sessionData.CSRF, "https://admin.example.test"))
+	auth.protect(auth.logoutHandler)(logout, request(sessionData.CSRF, "https://admin.example"))
 	if logout.Code != http.StatusNoContent {
 		t.Fatal("logout failed")
 	}
 	replay := httptest.NewRecorder()
-	mutate(replay, request(sessionData.CSRF, "https://admin.example.test"))
+	mutate(replay, request(sessionData.CSRF, "https://admin.example"))
 	if replay.Code != http.StatusUnauthorized || mutations != 1 {
 		t.Fatal("revoked session could mutate state")
 	}
@@ -236,7 +236,7 @@ func TestAllowSameOriginAttachmentFrameOverridesSecurityHeaders(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://admin.example.test/api/settings/storage/database/export/ticket", nil))
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://admin.example/api/settings/storage/database/export/ticket", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("unexpected status: %d", w.Code)
 	}

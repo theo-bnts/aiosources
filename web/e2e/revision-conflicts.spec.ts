@@ -31,7 +31,7 @@ test('a value changed elsewhere always says what reloading does to the draft', a
   const created = await page.request.post('/api/trusted-users', {
     headers,
     data: {
-      email: 'reader@example.invalid',
+      email: 'reader@mail.example',
       password: 'synthetic reader password',
       enabled: false,
       search_enabled: true,
@@ -42,11 +42,11 @@ test('a value changed elsewhere always says what reloading does to the draft', a
   const user = await created.json()
   await page.goto('/administration/users')
   await page
-    .locator('.section-card', { hasText: 'reader@example.invalid' })
+    .locator('.section-card', { hasText: 'reader@mail.example' })
     .getByRole('button', { name: 'Edit', exact: true })
     .click()
   const account = page.getByRole('dialog', { name: 'Edit trusted user', exact: true })
-  await account.getByLabel('Email', { exact: true }).fill('renamed@example.invalid')
+  await account.getByLabel('Email', { exact: true }).fill('renamed@mail.example')
   await put(page, `/api/trusted-users/${user.id}`, { ...user, search_enabled: false })
   await account.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(account).toContainText('This account changed elsewhere.')
@@ -56,7 +56,7 @@ test('a value changed elsewhere always says what reloading does to the draft', a
   const { items } = await (await page.request.get('/api/trusted-users')).json()
   expect(items).toHaveLength(1)
   expect(items[0]).toMatchObject({
-    email: 'renamed@example.invalid',
+    email: 'renamed@mail.example',
     search_enabled: false,
     stremio_enabled: true,
   })
@@ -64,7 +64,7 @@ test('a value changed elsewhere always says what reloading does to the draft', a
   // An address already in use is not a conflict to reload.
   await page.getByRole('button', { name: 'Add user', exact: true }).click()
   const added = page.getByRole('dialog', { name: 'Add trusted user', exact: true })
-  await added.getByLabel('Email', { exact: true }).fill('renamed@example.invalid')
+  await added.getByLabel('Email', { exact: true }).fill('renamed@mail.example')
   await added.getByLabel('Password', { exact: true }).fill('synthetic second password')
   await added.getByRole('button', { name: 'Create user', exact: true }).click()
   await expect(added.getByRole('alert')).toContainText('already uses this email address')

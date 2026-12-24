@@ -635,15 +635,15 @@ func TestHistoryRetentionAvoidsSeqScanWithSingleRunStatistics(t *testing.T) {
 	ctx, _, db := activityDatabase(t)
 	if _, err := db.pool.Exec(ctx, `
 INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,created_at,finished_at)
-SELECT 'failed-'||lpad(i::text,4,'0'),'p1','P1','full','failed','r1','{"url":"https://example.test"}'::jsonb,
+SELECT 'failed-'||lpad(i::text,4,'0'),'p1','P1','full','failed','r1','{"url":"https://site.example"}'::jsonb,
  now()-interval '20 days'+(i||' minutes')::interval,now()-interval '19 days'+(i||' minutes')::interval
 FROM generate_series(1,40) i;
 INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,created_at,finished_at)
-SELECT 'ok-'||lpad(i::text,4,'0'),'p2','P2','incremental','succeeded','r1','{"url":"https://example.test"}'::jsonb,
+SELECT 'ok-'||lpad(i::text,4,'0'),'p2','P2','incremental','succeeded','r1','{"url":"https://site.example"}'::jsonb,
  now()-interval '2 days'+(i||' minutes')::interval,now()-interval '2 days'+((i+1)||' minutes')::interval
 FROM generate_series(1,200) i;
 INSERT INTO aiosources.runs(id,provider_id,provider_name,mode,status,revision,config,created_at,finished_at)
-VALUES('paused-only','p3','P3','full','paused','r1','{"url":"https://example.test"}'::jsonb,now()-interval '15 days',now()-interval '15 days');
+VALUES('paused-only','p3','P3','full','paused','r1','{"url":"https://site.example"}'::jsonb,now()-interval '15 days',now()-interval '15 days');
 INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields)
 SELECT 'paused-only','p3','s-'||i,jsonb_build_object('title',repeat('x',300))
 FROM generate_series(1,4000) i;

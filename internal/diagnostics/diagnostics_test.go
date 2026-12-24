@@ -40,7 +40,7 @@ func TestHTMLFieldDiagnosticsExposeOnlyAValidatedFieldName(t *testing.T) {
 	if !reflect.DeepEqual(public, want) {
 		t.Fatalf("HTML field diagnostics lost context or retained a value: %+v", public)
 	}
-	data["field_name"] = "https://private.invalid/?token=private-credential"
+	data["field_name"] = "https://private.example/?token=private-credential"
 	SanitizeFailureDiagnostics(data)
 	if data["field_name"] != nil {
 		t.Fatal("HTML diagnostic field name retained untrusted text")

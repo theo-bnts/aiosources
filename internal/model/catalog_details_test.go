@@ -16,9 +16,9 @@ func TestCatalogDetailsPreserveEvidenceAndExcludePrivatePayloads(t *testing.T) {
 "attributes":{"imdbid":["tt0000101","tt0000102"],"audiochannels":"5.1","infohash":"do-not-send","apikey":"private-key"},
 "external_ids":{"tvdb_id":"TT-invalid-private-value","mal":null},
 "language":["fr","en"],"hdr":"HDR10","filename":"Folder/Example.mkv","file_size":9007199254740993,
-"subtitles":[{"language":"fr","url":"https://private.invalid/subtitle","id":"private-id"}],
-"metadata":{"resolution":"1080p","announce":"https://private.invalid/announce"},
-"download_url":"https://private.invalid/download","private":true,"raw":{"auth":"private"}}`))
+"subtitles":[{"language":"fr","url":"https://private.example/subtitle","id":"private-id"}],
+"metadata":{"resolution":"1080p","announce":"https://private.example/announce"},
+"download_url":"https://private.example/download","private":true,"raw":{"auth":"private"}}`))
 	decoder.UseNumber()
 	if err := decoder.Decode(&source); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestCatalogDetailsConsentAndStrictValidation(t *testing.T) {
 	if got := ProjectCatalogDetails(fields, CatalogEntities{Languages: true}, CatalogProtocol); len(got) != 1 || got["language"] != "fr" {
 		t.Fatal("one permission granted unrelated fields")
 	}
-	for _, malicious := range []string{"https://private.invalid/file", "magnet:?xt=private", "file?apikey=private", "Bearer private", "file\nsecret", "/private/file", "Folder/../file"} {
+	for _, malicious := range []string{"https://private.example/file", "magnet:?xt=private", "file?apikey=private", "Bearer private", "file\nsecret", "/private/file", "Folder/../file"} {
 		if ValidCatalogDetails(map[string]any{"filename": malicious}, allCatalogDetails, CatalogProtocol) {
 			t.Fatalf("unsafe file information accepted: %q", malicious)
 		}
@@ -93,8 +93,8 @@ func TestCatalogDetailsRemainBoundedWithLargeSourceArrays(t *testing.T) {
 
 func TestCatalogDetailsShareWorkIdentifiersSinceProtocolFive(t *testing.T) {
 	permissions := CatalogEntities{Identifiers: true}
-	source := map[string]any{"tmdb_id": "101", "isbn": "0-00-000037-X", "isbn_13": "not a number", "author": "Example Author", "album": "https://private.invalid/album",
-		"attributes": map[string]any{"openlibrary": "https://books.invalid/works/OL101W", "openlibrary_id": "unknown", "artist": "Example Duo"}}
+	source := map[string]any{"tmdb_id": "101", "isbn": "0-00-000037-X", "isbn_13": "not a number", "author": "Example Author", "album": "https://private.example/album",
+		"attributes": map[string]any{"openlibrary": "https://books.example/works/OL101W", "openlibrary_id": "unknown", "artist": "Example Duo"}}
 	earlier := ProjectCatalogDetails(source, permissions, CatalogProtocol-1)
 	if len(earlier) != 1 || earlier["tmdb_id"] != "101" {
 		t.Fatalf("an earlier receiver would refuse %v", earlier)

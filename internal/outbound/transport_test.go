@@ -241,7 +241,7 @@ func TestHTTPSProxyRequiresItsOwnTrustedCertificate(t *testing.T) {
 	router := &Router{Settings: func(context.Context) (model.NetworkSettings, error) { return settings, nil }}
 	client := &http.Client{Transport: router.Transport("source:test", HTTPTransport()), Timeout: time.Second}
 	t.Cleanup(client.CloseIdleConnections)
-	if _, err := client.Get("https://example.invalid/"); !errors.Is(err, ErrUnavailable) {
+	if _, err := client.Get("https://site.example/"); !errors.Is(err, ErrUnavailable) {
 		t.Fatal("HTTPS proxy certificate verification was bypassed")
 	}
 }
@@ -259,7 +259,7 @@ func TestConnectHandshakeHonorsCancellation(t *testing.T) {
 	t.Cleanup(client.CloseIdleConnections)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.invalid/", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://site.example/", nil)
 	done := make(chan error, 1)
 	go func() { _, err := client.Do(req); done <- err }()
 	select {

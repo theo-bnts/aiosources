@@ -13,7 +13,7 @@ import (
 )
 
 func TestRequestLimitsCannotRunWithoutDurableAdmission(t *testing.T) {
-	provider := protocolProvider("http_json", "https://example.invalid/api")
+	provider := protocolProvider("http_json", "https://site.example/api")
 	provider.RequestLimits = &model.RequestLimits{PerMinute: 30}
 	client, err := NewClient(t.Context(), provider, Environment{})
 	if client != nil || err == nil {

@@ -52,7 +52,7 @@ test('a release alert opened from a title is the own one of the person signed in
       INSERT INTO aiosources.aio_titles(work_id,title,normalized)
         SELECT id,display_title,lower(display_title) FROM aiosources.aio_works;
       INSERT INTO aiosources.notification_channels(id,name,type) VALUES('alerts','Example channel','ntfy');
-      INSERT INTO aiosources.trusted_users(id,email,password_hash) VALUES('reader','reader@example.invalid','-');
+      INSERT INTO aiosources.trusted_users(id,email,password_hash) VALUES('reader','reader@mail.example','-');
       INSERT INTO aiosources.release_alerts(id,owner_type,owner_id,work_id,media_type,season,episode,channel_id,filters)
         SELECT 'reader-'||id,'trusted','reader',id,media_type,CASE WHEN media_type='tv' THEN 1 END,
           CASE WHEN media_type='tv' THEN 1 END,'alerts','{"min_size":3000000000}' FROM aiosources.aio_works;

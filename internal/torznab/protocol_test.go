@@ -71,7 +71,7 @@ func TestParsePageNamespaceAndMultiValueNormalization(t *testing.T) {
 		t.Run(namespace.prefix, func(t *testing.T) {
 			body := `<rss xmlns:EXT="URI"><channel><EXT:response offset="4" total="9"/>
 			<item><guid isPermaLink="false">  urn:provider:release:alpha/suffix  </guid>
-			<title> A &amp; B </title><link>https://example.invalid/get?id=alpha</link><comments>https://example.invalid/discuss/alpha</comments>
+			<title> A &amp; B </title><link>https://site.example/get?id=alpha</link><comments>https://site.example/discuss/alpha</comments>
 			<pubDate>Tue, 16 Jul 2019 20:56:54 +0000</pubDate>
 			<category>TV &gt; HD</category><category>3D Movies</category><category>5000</category>
 			<EXT:attr name="category" value="5000"/><EXT:attr name="category" value="5040"/><EXT:attr name="category" value="5040"/>
@@ -89,7 +89,7 @@ func TestParsePageNamespaceAndMultiValueNormalization(t *testing.T) {
 				t.Fatalf("page = %#v", page)
 			}
 			item := page.Items[0]
-			if item.GUID != "urn:provider:release:alpha/suffix" || item.Title != "A & B" || item.Link != "https://example.invalid/get?id=alpha" || item.Comments != "https://example.invalid/discuss/alpha" {
+			if item.GUID != "urn:provider:release:alpha/suffix" || item.Title != "A & B" || item.Link != "https://site.example/get?id=alpha" || item.Comments != "https://site.example/discuss/alpha" {
 				t.Fatalf("identity = %#v", item)
 			}
 			if item.Size == nil || *item.Size != 4294967296 {
@@ -119,9 +119,9 @@ func TestParsePageNamespaceAndMultiValueNormalization(t *testing.T) {
 func TestParsePageEnclosureAndMagnetFallbacks(t *testing.T) {
 	const hash = "0123456789abcdef0123456789abcdef01234567"
 	page, err := readPage([]byte(`<rss><channel>
-		<item><guid>download-only</guid><enclosure url="https://example.invalid/file.torrent" length="0"/></item>
+		<item><guid>download-only</guid><enclosure url="https://site.example/file.torrent" length="0"/></item>
 		<item><attr name="guid" value="attribute-guid"/><attr name="magneturl" value="magnet:?xt=urn:btih:0123456789ABCDEF0123456789ABCDEF01234567&amp;dn=Release"/><pubDate>2026-09-22T01:02:03Z</pubDate></item>
-		<item><link>https://example.invalid/preferred</link><enclosure url="magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" length="200"/><attr name="size" value="100"/></item>
+		<item><link>https://site.example/preferred</link><enclosure url="magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" length="200"/><attr name="size" value="100"/></item>
 		<item><link>magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567</link><attr name="infohash" value="ABCDEF0123456789ABCDEF0123456789ABCDEF01"/></item>
 		<item><guid>empty-optionals</guid><enclosure url="" length=""/><attr name="seeders" value=""/><pubDate></pubDate></item>
 	</channel></rss>`), 0, "")
@@ -132,7 +132,7 @@ func TestParsePageEnclosureAndMagnetFallbacks(t *testing.T) {
 		t.Fatalf("items = %d", len(page.Items))
 	}
 	item := page.Items[0]
-	if item.Link != "https://example.invalid/file.torrent" || item.Size == nil || *item.Size != 0 || item.InfoHash != "" {
+	if item.Link != "https://site.example/file.torrent" || item.Size == nil || *item.Size != 0 || item.InfoHash != "" {
 		t.Fatalf("enclosure = %#v", item)
 	}
 	item = page.Items[1]
@@ -140,7 +140,7 @@ func TestParsePageEnclosureAndMagnetFallbacks(t *testing.T) {
 		t.Fatalf("magnet = %#v", item)
 	}
 	item = page.Items[2]
-	if item.Link != "https://example.invalid/preferred" || item.Size == nil || *item.Size != 100 || item.MagnetURL == "" || item.InfoHash != strings.Repeat("0", 40) {
+	if item.Link != "https://site.example/preferred" || item.Size == nil || *item.Size != 100 || item.MagnetURL == "" || item.InfoHash != strings.Repeat("0", 40) {
 		t.Fatalf("fallback precedence = %#v", item)
 	}
 	item = page.Items[3]
@@ -405,13 +405,13 @@ func TestDeclaredEncodingsAndByteOrderMarks(t *testing.T) {
 
 func TestParsePageKeepsTheFeedLinkAndIgnoresCategoryNames(t *testing.T) {
 	page, err := readPage([]byte(`<rss xmlns:atom="http://www.w3.org/2005/Atom"><channel><item>
-		<link>https://example.invalid/1</link><atom:link href="https://example.invalid/feed" rel="self"/>
+		<link>https://site.example/1</link><atom:link href="https://site.example/feed" rel="self"/>
 		<category>Movies</category><attr name="category" value="Movies"/><attr name="category" value="2040"/>
 		</item></channel></rss>`), 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if item := page.Items[0]; item.Link != "https://example.invalid/1" || !reflect.DeepEqual(item.Categories, []int{2040}) {
+	if item := page.Items[0]; item.Link != "https://site.example/1" || !reflect.DeepEqual(item.Categories, []int{2040}) {
 		t.Fatalf("item = %#v", item)
 	}
 }

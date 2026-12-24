@@ -40,7 +40,7 @@ func visitorSourceRegistry(t *testing.T, s *Service) string {
 	}
 	c.Trackers = map[string]model.AIOTracker{}
 	for id, name := range map[string]string{"private-one": "Example Library", "private-two": "Another Library", "public-one": "Public Library", "unspecified": "Unspecified Library"} {
-		raw, _ := json.Marshal(map[string]any{"version": 1, "id": id, "name": name, "adapter": "http_json", "url": "https://source.example.invalid/administrator-source-endpoint", "enabled": false, "auth": map[string]string{"type": "bearer", "secret_ref": "administrator_source_secret"}})
+		raw, _ := json.Marshal(map[string]any{"version": 1, "id": id, "name": name, "adapter": "http_json", "url": "https://source.example/administrator-source-endpoint", "enabled": false, "auth": map[string]string{"type": "bearer", "secret_ref": "administrator_source_secret"}})
 		if doc, err := registry.Save(id, string(raw), ""); err != nil {
 			t.Fatal(err, doc.Issues)
 		}
@@ -71,8 +71,8 @@ func TestInvalidSourceDefinitionCannotAuthorizeVisitorDownloads(t *testing.T) {
 	}
 	access, _ = s.DB.PublicAccess(ctx)
 	visitor := &PublicInstallation{Generation: access.Generation, Services: map[string]string{"alldebrid": "visitor-invalid-definition-key"},
-		Announces: map[string]string{"private-one": "https://announce.example.invalid/visitor-invalid-definition-passkey/announce"}}
-	invalid := `{"version":1,"id":"private-one","name":"Example Library","adapter":"unsupported","url":"https://source.example.invalid/api"}`
+		Announces: map[string]string{"private-one": "https://announce.example/visitor-invalid-definition-passkey/announce"}}
+	invalid := `{"version":1,"id":"private-one","name":"Example Library","adapter":"unsupported","url":"https://source.example/api"}`
 	if err := os.WriteFile(filepath.Join(directory, "private-one.json"), []byte(invalid), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -141,18 +141,15 @@ func assertNoVisitorData(t *testing.T, ctx context.Context, conn *pgx.Conn, priv
 	}
 }
 
-func TestVisitorAnnouncesAreOptInScopedEncryptedAndNeverStored(t *testing.T) {
+func TestVisitorAnnouncesAreScopedEncryptedAndNeverStored(t *testing.T) {
 	ctx, s, conn := testService(t)
 	visitorSourceRegistry(t, s)
 	const key = "visitor-announce-service-key"
-	const announce = "https://announce.example.invalid/visitor-passkey/announce?token=own&mode=private"
+	const announce = "https://announce.example/visitor-passkey/announce?token=own&mode=private"
 	access, _ := s.DB.PublicAccess(ctx)
 	access.Enabled = true
 	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
-	}
-	if list, err := s.Access.PublicPrivateSources(ctx); err != nil || len(list) != 3 {
-		t.Fatal("private source names are unavailable", err)
 	}
 	var calls atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -162,10 +159,6 @@ func TestVisitorAnnouncesAreOptInScopedEncryptedAndNeverStored(t *testing.T) {
 	defer upstream.Close()
 	s.Providers.TBBase = upstream.URL
 	keys := map[string]string{"torbox": key}
-	access, _ = s.DB.PublicAccess(ctx)
-	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
-		t.Fatal(err)
-	}
 	list, err := s.Access.PublicPrivateSources(ctx)
 	if err != nil || len(list) != 3 || list[0].Name != "Another Library" || list[1].Name != "Example Library" || list[2].ID != "unspecified" {
 		t.Fatal("source consent list lost names, ordering or privacy classification", list, err)
@@ -174,7 +167,7 @@ func TestVisitorAnnouncesAreOptInScopedEncryptedAndNeverStored(t *testing.T) {
 	if strings.Contains(string(encoded), "admin") || strings.Contains(string(encoded), "https") || strings.Contains(string(encoded), "secret") {
 		t.Fatal("public source list contains definition or credential data")
 	}
-	for _, input := range []map[string]string{{"unknown": announce}, {"public-one": announce}, {"private-one": ""}, {"private-one": "https://user:secret@example.invalid/announce"}, {"private-one": "https://example.invalid/announce#private"}, {"private-one": "file:///private"}, {"private-one": "https://example.invalid/bad\nvalue"}} {
+	for _, input := range []map[string]string{{"unknown": announce}, {"public-one": announce}, {"private-one": ""}, {"private-one": "https://user:secret@site.example/announce"}, {"private-one": "https://site.example/announce#private"}, {"private-one": "file:///private"}, {"private-one": "https://site.example/bad\nvalue"}} {
 		if _, err := s.Access.CreatePublicInstallation(ctx, "https://public.example", keys, input); !errors.Is(err, model.ErrInvalid) || calls.Load() != 0 || strings.Contains(err.Error(), "private-passkey") {
 			t.Fatal("invalid or unauthorized announcement accepted or contacted a provider", err)
 		}
@@ -198,7 +191,7 @@ func TestVisitorAnnouncesAreOptInScopedEncryptedAndNeverStored(t *testing.T) {
 	if _, err := s.Access.OpenPublicInstallation(ctx, "https://other.example", configuration); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatal("announcement link accepted on a different origin")
 	}
-	longAnnounce := "https://announce.example.invalid/announce?key=" + strings.Repeat("p", 2450)
+	longAnnounce := "https://announce.example/announce?key=" + strings.Repeat("p", 2450)
 	longLink, err := s.Access.CreatePublicInstallation(ctx, "https://public.example", map[string]string{"torbox": strings.Repeat("k", 512)}, map[string]string{"private-one": longAnnounce})
 	if err != nil || len(longLink) <= 4096 || len(longLink) > MaxPublicInstallationSize {
 		t.Fatal("bounded multi-credential links still hit the old key-only size limit", err)
@@ -212,7 +205,7 @@ func TestVisitorAnnouncesAreOptInScopedEncryptedAndNeverStored(t *testing.T) {
 	assertNoVisitorData(t, ctx, conn, key, announce, "visitor-passkey", configuration)
 }
 
-func TestVisitorUncachedPlaybackUsesOnlyOwnAnnounceAndLivePermission(t *testing.T) {
+func TestVisitorUncachedPlaybackUsesOnlyOwnAnnounce(t *testing.T) {
 	for _, service := range []string{"alldebrid", "torbox"} {
 		t.Run(service, func(t *testing.T) {
 			ctx, s, conn := testService(t)
@@ -221,7 +214,7 @@ func TestVisitorUncachedPlaybackUsesOnlyOwnAnnounceAndLivePermission(t *testing.
 			seedMovie(t, ctx, s, conn, "private-one", "1", hash)
 			seedMovie(t, ctx, s, conn, "private-two", "2", otherHash)
 			const key = "visitor-service-secret"
-			const own = "https://announce.example.invalid/visitor-own-passkey/announce?token=own&mode=private"
+			const own = "https://announce.example/visitor-own-passkey/announce?token=own&mode=private"
 			var ready, expectAnnounce atomic.Bool
 			expectAnnounce.Store(true)
 			var adds, deletes atomic.Int64
@@ -337,10 +330,6 @@ func TestVisitorUncachedPlaybackUsesOnlyOwnAnnounceAndLivePermission(t *testing.
 			if err != nil || len(cache) != 1 || !cache[0].Cached || len(cache[0].Files) != 1 || cache[0].Files[0].ID != 0 || cache[0].Files[0].Link != "" {
 				t.Fatal("verified playback failed to populate the safe shared cache", cache, err)
 			}
-			access, _ = s.DB.PublicAccess(ctx)
-			if err := s.DB.SetPublicAccess(ctx, access); err != nil {
-				t.Fatal(err)
-			}
 			visitor.Preferences.CachedOnly = true
 			expectAnnounce.Store(false)
 			if _, err := play(); err != nil {
@@ -369,7 +358,7 @@ func TestVisitorInstallationRejectsPermissionWithdrawnDuringValidation(t *testin
 	s.Providers.TBBase = upstream.URL
 	result := make(chan error, 1)
 	go func() {
-		_, err := s.Access.CreatePublicInstallation(ctx, "https://public.example", map[string]string{"torbox": "visitor-validation-key"}, map[string]string{"private-one": "https://announce.example.invalid/visitor/announce"})
+		_, err := s.Access.CreatePublicInstallation(ctx, "https://public.example", map[string]string{"torbox": "visitor-validation-key"}, map[string]string{"private-one": "https://announce.example/visitor/announce"})
 		result <- err
 	}()
 	select {
@@ -417,7 +406,7 @@ func TestVisitorAnnounceSeasonPacksNeverInventCachedEpisodeAvailability(t *testi
 		Generation:  access.Generation,
 		Preferences: model.StreamPreferences{SkipCacheCheck: true},
 		Services:    map[string]string{"alldebrid": "visitor-service-key"},
-		Announces:   map[string]string{"private-one": "udp://announce.example.invalid:6969/visitor/announce"},
+		Announces:   map[string]string{"private-one": "udp://announce.example:6969/visitor/announce"},
 	}
 	streams, err := s.Player.PublicStreams(ctx, "https://public.example", "encrypted", "series", "tt1234567:2:4", visitor)
 	if err != nil || len(streams) != 1 || streams[0].Hints.Cached != nil || streams[0].InfoHash != "" {
@@ -489,7 +478,7 @@ func TestCompactImportsAndSourceResetPreservePublicPermissionAndSharedPlayback(t
 	visitorSourceRegistry(t, s)
 	hash := strings.Repeat("c", 40)
 	const key = "visitor-reset-service-key"
-	const own = "https://announce.example.invalid/visitor-reset-passkey/announce"
+	const own = "https://announce.example/visitor-reset-passkey/announce"
 	work := model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}
 	if err := s.DB.Metadata.Videos.SaveAIOWork(ctx, work, []string{"example movie"}); err != nil {
 		t.Fatal(err)
@@ -594,12 +583,12 @@ func TestVisitorSourceListsShareValidityAndReportReadFailures(t *testing.T) {
 	if err := s.DB.SetPublicAccess(ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@example.invalid", Enabled: true, TrustedPermissions: model.TrustedPermissions{SearchEnabled: true}}, "synthetic-opaque-password-hash")
+	user, err := s.DB.SaveTrustedUser(ctx, model.TrustedUser{Email: "reader@mail.example", Enabled: true, TrustedPermissions: model.TrustedPermissions{SearchEnabled: true}}, "synthetic-opaque-password-hash")
 	if err != nil {
 		t.Fatal(err)
 	}
 	grant := model.TrustedGrant{UserID: user.ID, Generation: user.Generation}
-	if err := os.WriteFile(filepath.Join(directory, "private-two.json"), []byte(`{"version":1,"id":"private-two","name":"Another Library","adapter":"unsupported","url":"https://source.example.invalid/api"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(directory, "private-two.json"), []byte(`{"version":1,"id":"private-two","name":"Another Library","adapter":"unsupported","url":"https://source.example/api"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	want := []PublicPrivateSource{{"private-one", "Example Library"}, {"public-one", "Public Library"}, {"unspecified", "Unspecified Library"}}

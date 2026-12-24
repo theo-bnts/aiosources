@@ -28,7 +28,7 @@ func TestCatalogSearchRequiresAdministrationAndDownloadCSRF(t *testing.T) {
 	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, w, []string{"example movie new day"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.Movie.New.Day.2026","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","imdb_id":"tt1234567","private_note":"synthetic-source-secret","announce":"https://source.invalid/private-announce"}')`); err != nil {
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one','{"title":"Example.Movie.New.Day.2026","info_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","imdb_id":"tt1234567","private_note":"synthetic-source-secret","announce":"https://source.example/private-announce"}')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := addon.Identification.Match(f.ctx); err != nil {

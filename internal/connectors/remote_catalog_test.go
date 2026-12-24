@@ -172,7 +172,7 @@ func TestRemoteCatalogRejectsRedirectsAndUntrustedCertificates(t *testing.T) {
 }
 
 func TestRemoteCatalogRejectsUnsafeDestinationsWithoutRequest(t *testing.T) {
-	for _, endpoint := range []string{"http://example.com/api/catalogs/share", "https://user:password@example.com/", "https://example.com/?token=secret", "https://example.com/#fragment", "https://169.254.169.254/", "https://[::ffff:169.254.169.254]/", "https://[::]/", "https://224.0.0.1/", "https://100.100.100.200/"} {
+	for _, endpoint := range []string{"http://site.example/api/catalogs/share", "https://user:password@site.example/", "https://site.example/?token=secret", "https://site.example/#fragment", "https://169.254.169.254/", "https://[::ffff:169.254.169.254]/", "https://[::]/", "https://224.0.0.1/", "https://100.100.100.200/"} {
 		if err := Validate(remoteProvider(endpoint)); err == nil {
 			t.Errorf("unsafe catalogue destination accepted: %s", endpoint)
 		}

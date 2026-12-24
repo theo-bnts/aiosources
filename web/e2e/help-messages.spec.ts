@@ -57,7 +57,7 @@ for (const width of [390, 1440]) {
       .filter({ hasText: 'Configuration is valid.' })
     for (const [value, valid] of [
       [server.sourceURL, true],
-      ['ftp://example.invalid/catalog', false],
+      ['ftp://site.example/catalog', false],
       [server.sourceURL, true],
     ] as const) {
       await url.fill(value)

@@ -71,7 +71,7 @@ func TestTMDBPostersSelectValidatedPathsWithoutChangingMatchingData(t *testing.T
 			{"iso_639_1": "en", "file_path": "/english.jpg", "vote_average": 9, "vote_count": 5},
 			{"iso_639_1": "fr", "file_path": "/bestFrench.jpg", "vote_average": 8, "vote_count": 10},
 			{"iso_639_1": "fr", "file_path": "/otherFrench.jpg", "vote_average": 7, "vote_count": 100},
-			{"iso_639_1": "fr", "file_path": "https://untrusted.invalid/image.jpg", "vote_average": 10, "vote_count": 100},
+			{"iso_639_1": "fr", "file_path": "https://untrusted.example/image.jpg", "vote_average": 10, "vote_count": 100},
 			{"iso_639_1": nil, "file_path": "/neutral.jpg", "vote_average": 10, "vote_count": 100},
 		}}
 		data, _ := json.Marshal(body)
@@ -102,7 +102,7 @@ func TestPublicAndAdministratorSearchUseTheSameLocalCoverWithoutProviderCalls(t 
 		t.Fatal(err)
 	}
 	access, _ = s.DB.PublicAccess(ctx)
-	visitor := &PublicInstallation{Generation: access.Generation, Audience: "https://example.invalid", Services: map[string]string{"torbox": "synthetic-visitor-key"}}
+	visitor := &PublicInstallation{Generation: access.Generation, Audience: "https://site.example", Services: map[string]string{"torbox": "synthetic-visitor-key"}}
 	for _, language := range []string{"fr", "ja"} {
 		opts := model.ListOptions{Query: "Example Movie"}
 		filters := model.CatalogSearchFilters{Language: language}

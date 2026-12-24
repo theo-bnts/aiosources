@@ -48,7 +48,7 @@ func TestPublicCatalogPrivateAnnouncementsAreOptionalPersonalAndRevocable(t *tes
 	if err := s.DB.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Hash: hash, Cached: false, CheckedAt: time.Now(), Generation: generation}); err != nil {
 		t.Fatal(err)
 	}
-	announce := "https://announce.example.invalid/visitor-own-passkey/announce"
+	announce := "https://announce.example/visitor-own-passkey/announce"
 	configuration, err := s.Access.CreatePublicInstallation(ctx, "https://addon.example", map[string]string{"torbox": "synthetic-own-search-key"}, map[string]string{"private-one": announce})
 	if err != nil {
 		t.Fatal(err)
@@ -83,10 +83,6 @@ func TestPublicCatalogPrivateAnnouncementsAreOptionalPersonalAndRevocable(t *tes
 		t.Fatal("Keys-only configuration inherited an announce", err)
 	}
 	visitor.Preferences.CachedOnly = true
-	access, _ = s.DB.PublicAccess(ctx)
-	if err = s.DB.SetPublicAccess(ctx, access); err != nil {
-		t.Fatal(err)
-	}
 	rows, err = s.Catalog.PublicCatalogReleases(ctx, visitor, work, model.CatalogSelection{}, model.ListOptions{}, model.CatalogReleaseFilters{})
 	if err != nil || rows.Total != 0 {
 		t.Fatal("Cached-only preference advertised an uncached release", err)
@@ -160,7 +156,7 @@ func TestPublicCatalogCachedOnlyDoesNotOfferUncachedActions(t *testing.T) {
 	visitor := &PublicInstallation{
 		Generation: access.Generation, Audience: "https://addon.example",
 		Services:  map[string]string{"torbox": "synthetic-cache-only-account"},
-		Announces: map[string]string{"private-one": "https://announce.example.invalid/visitor/announce"},
+		Announces: map[string]string{"private-one": "https://announce.example/visitor/announce"},
 	}
 	for _, cachedOnly := range []bool{false, true} {
 		visitor.Preferences.CachedOnly = cachedOnly

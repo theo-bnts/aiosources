@@ -235,7 +235,7 @@ func TestCatalogDownloadDualStreamVirusTotalAndClientDirect(t *testing.T) {
 func TestDeletingTrustedUserPrunesRoutingAndVirusTotalOverrides(t *testing.T) {
 	f, _, _ := addonAPI(t)
 	created, err := f.db.SaveTrustedUser(f.ctx, model.TrustedUser{
-		Email:   "alice@example.com",
+		Email:   "alice@mail.example",
 		Enabled: true,
 		TrustedPermissions: model.TrustedPermissions{
 			SearchEnabled: true,

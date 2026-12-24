@@ -13,14 +13,14 @@ import (
 
 func TestBooksTorznabUsesStandardSearchAndNeverLeaksAdministratorCredentials(t *testing.T) {
 	f, addon, conn := addonAPI(t)
-	raw := `{"version":1,"id":"book-fixture","name":"Example books","adapter":"json","url":"https://source.example.invalid/api","enabled":false}`
+	raw := `{"version":1,"id":"book-fixture","name":"Example books","adapter":"json","url":"https://source.example/api","enabled":false}`
 	payload, _ := json.Marshal(map[string]string{"json": raw})
 	if r := f.request("PUT", "/api/providers/book-fixture", string(payload), true, ""); r.Code != 200 {
 		t.Fatal("source fixture", r.Code)
 	}
 	c, _ := f.db.AIOConfig(f.ctx)
 	c.Trackers = map[string]model.AIOTracker{"book-fixture": {Private: true, AnnounceSecret: "admin_book_announce"}}
-	if err := addon.Vault.Put(f.ctx, "admin_book_announce", "https://private.example.invalid/administrator-passkey/announce"); err != nil {
+	if err := addon.Vault.Put(f.ctx, "admin_book_announce", "https://private.example/administrator-passkey/announce"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.SetAIOConfig(f.ctx, c); err != nil {
@@ -80,7 +80,7 @@ func TestBooksTorznabUsesStandardSearchAndNeverLeaksAdministratorCredentials(t *
 	if r.Code != 200 || !strings.Contains(r.Body.String(), `total="1"`) {
 		t.Fatal("public book search failed", r.Code)
 	}
-	for _, private := range []string{"administrator-passkey", "private.example.invalid", "tr="} {
+	for _, private := range []string{"administrator-passkey", "private.example", "tr="} {
 		if strings.Contains(r.Body.String(), private) {
 			t.Fatal("public book feed exposed private data")
 		}

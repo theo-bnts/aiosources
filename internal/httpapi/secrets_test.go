@@ -10,7 +10,7 @@ import (
 )
 
 func TestSecretDeletionProtectsDefinitionsAndImmutableRunSnapshots(t *testing.T) {
-	fixture := sharingAPI(t, "https://owner.example.test")
+	fixture := sharingAPI(t, "https://owner.example")
 	const secretPath = "/api/secrets/source-token"
 	if response := fixture.request(http.MethodPut, secretPath, `{"value":"synthetic-source-token","revision":0}`, true, ""); response.Code != http.StatusNoContent {
 		t.Fatalf("create secret: status %d", response.Code)
@@ -23,7 +23,7 @@ func TestSecretDeletionProtectsDefinitionsAndImmutableRunSnapshots(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const definition = `{"version":1,"id":"secret-api","name":"Secret fixture","adapter":"http_json","url":"https://source.invalid/api","enabled":false}`
+	const definition = `{"version":1,"id":"secret-api","name":"Secret fixture","adapter":"http_json","url":"https://source.example/api","enabled":false}`
 	save := func(source, revision string) model.ProviderDocument {
 		t.Helper()
 		body, err := json.Marshal(map[string]string{"json": source, "revision": revision})

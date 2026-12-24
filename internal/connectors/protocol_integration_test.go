@@ -214,7 +214,7 @@ func TestNativePublishedAtNormalization(t *testing.T) {
 func TestPublishedAtUnitValidation(t *testing.T) {
 	for _, adapter := range []string{"http_json", "torznab"} {
 		t.Run(adapter, func(t *testing.T) {
-			p := protocolProvider(adapter, "https://example.com/api")
+			p := protocolProvider(adapter, "https://site.example/api")
 			for _, unit := range []string{"seconds", "milliseconds"} {
 				p.Options = map[string]any{"published_at_unit": unit}
 				if err := Validate(p); err != nil {
@@ -235,7 +235,7 @@ func TestPublishedAtUnitValidation(t *testing.T) {
 			}
 		})
 	}
-	p := remoteProvider("https://example.com/api/catalogs/share")
+	p := remoteProvider("https://site.example/api/catalogs/share")
 	if err := Validate(p); err != nil {
 		t.Fatal(err)
 	}
