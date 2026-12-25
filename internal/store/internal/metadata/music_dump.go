@@ -114,8 +114,35 @@ func (s *Music) SaveMusicDumpBatch(ctx context.Context, generation int64, b musi
 	if err = postgres.ExecBatch(ctx, tx, batch, "save music dump batch"); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET position=position+$1,imported=imported+$2,skipped=skipped+$3 WHERE singleton`, b.Read, b.Len(), b.Skipped); err != nil {
+	var updated int64
+	switch {
+	case b.TableDone && b.Table != "":
+		tag, execErr := tx.Exec(ctx, `UPDATE aiosources.mb_state SET
+ position=position+$1,imported=imported+$2,skipped=skipped+$3,
+ dump_tables_done=CASE WHEN $4=ANY(dump_tables_done) THEN dump_tables_done ELSE array_append(dump_tables_done,$4) END,
+ dump_table='',dump_line=0
+ WHERE singleton AND generation=$5`, b.Read, b.Len(), b.Skipped, b.Table, generation)
+		err = execErr
+		updated = tag.RowsAffected()
+	case b.Table != "" && b.EndLine > 0:
+		tag, execErr := tx.Exec(ctx, `UPDATE aiosources.mb_state SET
+ position=position+$1,imported=imported+$2,skipped=skipped+$3,
+ dump_table=$4,dump_line=$5
+ WHERE singleton AND generation=$6`, b.Read, b.Len(), b.Skipped, b.Table, b.EndLine, generation)
+		err = execErr
+		updated = tag.RowsAffected()
+	default:
+		tag, execErr := tx.Exec(ctx, `UPDATE aiosources.mb_state SET
+ position=position+$1,imported=imported+$2,skipped=skipped+$3
+ WHERE singleton AND generation=$4`, b.Read, b.Len(), b.Skipped, generation)
+		err = execErr
+		updated = tag.RowsAffected()
+	}
+	if err != nil {
 		return postgres.Wrap("advance music dump progress", err)
+	}
+	if updated != 1 {
+		return model.ErrConflict
 	}
 	return postgres.Wrap("commit music dump batch", tx.Commit(ctx))
 }
@@ -230,6 +257,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
  needs_export=FALSE,
  recovery_reason='',
  schema_unsupported=FALSE,
+ `+clearMusicDumpCheckpointSQL+`,
  `+catalogSettledSQL+`
  WHERE singleton AND selection=$6 AND generation=$7`, snapshot, snapshotAt, header.ReplicationSequence, header.SchemaSequence, changesThrough, sel.Key(), generation)
 	if err != nil {

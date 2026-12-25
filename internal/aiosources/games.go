@@ -302,6 +302,9 @@ func (s *gameSync) SyncGames(ctx context.Context, trigger string) (syncErr error
 			if err = s.DB.Metadata.Games.CompleteGameUpdate(ctx, state); err != nil {
 				return err
 			}
+			if c.AutoMatch {
+				s.queueAutomaticMatching(ctx)
+			}
 			h.checkpoint(ctx, "completed")
 			return nil
 		}
@@ -329,6 +332,9 @@ func (s *gameSync) SyncGames(ctx context.Context, trigger string) (syncErr error
 			state.Processed += int64(len(batch))
 			h.run.Processed = state.Processed
 			h.checkpoint(ctx, "game_"+state.Phase)
+			if c.AutoMatch {
+				s.queueAutomaticMatching(ctx)
+			}
 		}
 	}
 }

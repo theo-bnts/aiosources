@@ -399,6 +399,8 @@ ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_qu
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
 		return postgres.Wrap("finish book information import", err)
 	}
+	// Keep sync_failures until FinishBookChanges confirms the whole sync
+	// succeeded: an export can finish during a run whose change feed failed.
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET complete=TRUE,last_sync=now(),checked_at=now(),retry_at=NULL,error='',selection_rebuild=FALSE WHERE singleton`); err != nil {
 		return postgres.Wrap("finish book information import", err)
 	}

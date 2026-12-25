@@ -42,7 +42,7 @@ func (s *Software) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, er
 	var v model.SoftwareStatus
 	err := s.pool.QueryRow(ctx, `SELECT complete,works,nvd_entries,winget_entries,homebrew_entries,
  icons,icons_indexed,winget_icons_indexed,caskflow_icons_indexed,
- imported,position,filtered,skipped,phase,selection,generation,
+ imported,position,filtered,skipped,phase,selection,generation,merge_generation,project_after,
  nvd_snapshot,nvd_snapshot_sha256,nvd_snapshot_at,nvd_changes_through,
  winget_etag,winget_synced_at,homebrew_etag,homebrew_synced_at,
  icons_etag,icons_synced_at,winget_icons_etag,winget_icons_synced_at,caskflow_icons_etag,caskflow_icons_synced_at,
@@ -50,7 +50,7 @@ func (s *Software) SoftwareStatus(ctx context.Context) (model.SoftwareStatus, er
  FROM aiosources.sw_sync_state WHERE singleton`).Scan(
 		&v.Complete, &v.Works, &v.NVDEntries, &v.WinGetEntries, &v.HomebrewEntries,
 		&v.Icons, &v.IconsIndexed, &v.WinGetIconsIndexed, &v.CaskFlowIconsIndexed,
-		&v.Imported, &v.Position, &v.Filtered, &v.Skipped, &v.Phase, &v.Selection, &v.Generation,
+		&v.Imported, &v.Position, &v.Filtered, &v.Skipped, &v.Phase, &v.Selection, &v.Generation, &v.MergeGeneration, &v.ProjectAfter,
 		&v.NVDSnapshot, &v.NVDSnapshotSHA256, &v.NVDSnapshotAt, &v.NVDChangesThrough,
 		&v.WinGetETag, &v.WinGetSyncedAt, &v.HomebrewETag, &v.HomebrewSyncedAt,
 		&v.IconsETag, &v.IconsSyncedAt, &v.WinGetIconsETag, &v.WinGetIconsSyncedAt, &v.CaskFlowIconsETag, &v.CaskFlowIconsSyncedAt,
@@ -65,7 +65,7 @@ func (s *Software) NextSoftwareUpdate(ctx context.Context, minutes int) (time.Ti
 	}
 	var next time.Time
 	err := s.pool.QueryRow(ctx, `SELECT GREATEST(retry_at,provider_retry_at,
- CASE WHEN NOT complete OR needs_full_import OR sync_failures>0 THEN now()
+ CASE WHEN NOT complete OR needs_full_import OR merge_generation>0 OR sync_failures>0 THEN now()
       ELSE COALESCE(GREATEST(last_sync,checked_at)+make_interval(mins=>$1),now())
  END) FROM aiosources.sw_sync_state WHERE singleton`, minutes).Scan(&next)
 	return next, postgres.Wrap("read software update schedule", err)
@@ -82,7 +82,7 @@ func (s *Software) SoftwareDue(ctx context.Context, minutes int) (bool, error) {
 func PrepareSoftwareImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig, nvdReenabled bool) error {
 	key := software.SelectionFromConfig(c).Key()
 	_, err := tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET selection=$1,
-	 complete=FALSE,nvd_changes_through=CASE WHEN $2::boolean THEN NULL ELSE nvd_changes_through END,
+	 complete=FALSE,merge_generation=0,project_after='',nvd_changes_through=CASE WHEN $2::boolean THEN NULL ELSE nvd_changes_through END,
  `+catalogSettledSQL+` WHERE singleton`, key, nvdReenabled)
 	return postgres.Wrap("prepare software catalog filters", err)
 }
@@ -99,7 +99,10 @@ func (s *Software) BeginSoftwareSync(ctx context.Context, sel software.ImportSel
 	}
 	err = s.worker.QueryRow(ctx, `UPDATE aiosources.sw_sync_state SET
  generation=generation+1,phase=$1,
- complete=complete AND (selection='' OR selection=$2),selection=$2,
+ complete=complete AND (selection='' OR selection=$2),
+ merge_generation=CASE WHEN selection='' OR selection=$2 THEN merge_generation ELSE 0 END,
+ project_after=CASE WHEN selection='' OR selection=$2 THEN project_after ELSE '' END,
+ selection=$2,
  recovery_reason=$3,error='',checked_at=now(),`+catalogAttemptSQL+`
  WHERE singleton RETURNING generation,sync_failures`, phase, sel.Key(), recoveryReason).Scan(&generation, &attempt)
 	return generation, attempt, postgres.Wrap("begin software catalog sync", err)
@@ -108,7 +111,7 @@ func (s *Software) BeginSoftwareSync(ctx context.Context, sel software.ImportSel
 // BeginSoftwareStaging marks staged rows as ahead of the published catalog until
 // the next merge, even when this update fails first.
 func (s *Software) BeginSoftwareStaging(ctx context.Context) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET imported=0,position=0,skipped=0,needs_full_import=TRUE WHERE singleton`)
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET imported=0,position=0,skipped=0,needs_full_import=TRUE,merge_generation=0,project_after='' WHERE singleton`)
 	return postgres.Wrap("begin software staging", err)
 }
 
@@ -458,31 +461,36 @@ func (s *Software) LoadSoftwareStaging(ctx context.Context, includeNVD, includeI
 	return entries, icons, nil
 }
 
-// ProjectSoftwareCatalog writes merged Software catalog entries into sw_catalog,
-// sw_aliases, sw_external_ids, aio_works and aio_titles in bounded chunks while
-// keeping existing searchable works intact until FinishSoftwareSync swaps/prunes.
-func (s *Software) ProjectSoftwareCatalog(ctx context.Context, generation int64, items []software.MergedSoftware, stats software.MergeStats, onProgress func(int64)) error {
+// StageMergedSoftwareCatalog writes merged Software entries into sw_catalog,
+// sw_aliases and sw_external_ids in bounded chunks without locking shared
+// metadata, then records merge_generation so projection can resume safely.
+func (s *Software) StageMergedSoftwareCatalog(ctx context.Context, generation int64, items []software.MergedSoftware, stats software.MergeStats) error {
 	const chunkSize = 500
 	for start := 0; start < len(items); start += chunkSize {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		chunk := items[start:min(start+chunkSize, len(items))]
-		if err := s.projectSoftwareChunk(ctx, generation, chunk); err != nil {
+		if err := s.stageMergedSoftwareChunk(ctx, generation, chunk); err != nil {
 			return err
 		}
-		if onProgress != nil {
-			onProgress(int64(len(chunk)))
-		}
 	}
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET filtered=$1,skipped=skipped+$2 WHERE singleton`, stats.Filtered, stats.Skipped)
-	return postgres.Wrap("update software merge counts", err)
+	tag, err := s.worker.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
+ merge_generation=$1,project_after='',filtered=$2,skipped=skipped+$3
+ WHERE singleton AND generation=$1`, generation, stats.Filtered, stats.Skipped)
+	if err != nil {
+		return postgres.Wrap("save software merge checkpoint", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return model.ErrConflict
+	}
+	return nil
 }
 
-func (s *Software) projectSoftwareChunk(ctx context.Context, generation int64, chunk []software.MergedSoftware) error {
+func (s *Software) stageMergedSoftwareChunk(ctx context.Context, generation int64, chunk []software.MergedSoftware) error {
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {
-		return postgres.Wrap("begin software projection chunk", err)
+		return postgres.Wrap("begin software merge chunk", err)
 	}
 	defer postgres.Rollback(tx)
 
@@ -491,8 +499,6 @@ func (s *Software) projectSoftwareChunk(ctx context.Context, generation int64, c
 		keys[i] = item.SoftwareKey
 	}
 
-	// Upsert dedicated sw_catalog, sw_aliases and sw_external_ids tables before
-	// acquiring the aio_state metadata fence so catalog writes stay brief.
 	catBatch := &pgx.Batch{}
 	for _, item := range chunk {
 		catBatch.Queue(`INSERT INTO aiosources.sw_catalog(
@@ -538,6 +544,87 @@ ON CONFLICT(software_key) DO UPDATE SET
 	}
 	if err = postgres.ExecBatch(ctx, tx, subBatch, "upsert software aliases/external ids"); err != nil {
 		return err
+	}
+	return postgres.Wrap("commit software merge chunk", tx.Commit(ctx))
+}
+
+type stagedSoftwareRow struct {
+	SoftwareKey string
+	Name        string
+	Info        model.SoftwareInformation
+	Aliases     []string
+}
+
+func (s *Software) readSoftwareProjectionChunk(ctx context.Context, generation int64, after string, limit int) ([]stagedSoftwareRow, error) {
+	rows, err := s.worker.Query(ctx, `SELECT c.software_key,c.name,c.vendor,c.description,c.license,c.latest_version,
+ c.part,c.platforms,c.tags,c.languages,c.nvd_cpe,c.winget_id,c.homebrew_cask,c.icon_ref,
+ COALESCE(ARRAY(SELECT a.alias FROM aiosources.sw_aliases a WHERE a.software_key=c.software_key ORDER BY a.alias),'{}'::text[])
+ FROM aiosources.sw_catalog c
+ WHERE c.software_key>$1 AND c.sw_generation=$2
+ ORDER BY c.software_key LIMIT $3`, after, generation, limit)
+	if err != nil {
+		return nil, postgres.Wrap("scan staged software catalog", err)
+	}
+	chunk := make([]stagedSoftwareRow, 0, limit)
+	for rows.Next() {
+		var row stagedSoftwareRow
+		if err = rows.Scan(
+			&row.SoftwareKey, &row.Name, &row.Info.Vendor, &row.Info.Description, &row.Info.License, &row.Info.LatestVersion,
+			&row.Info.Part, &row.Info.Platforms, &row.Info.Tags, &row.Info.Languages,
+			&row.Info.NVDCPE, &row.Info.WinGetID, &row.Info.HomebrewCask, &row.Info.IconRef,
+			&row.Aliases,
+		); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		row.Info.HasIcon = row.Info.IconRef != ""
+		chunk = append(chunk, row)
+	}
+	err = rows.Err()
+	rows.Close()
+	return chunk, err
+}
+
+// ProjectSoftwareCatalog materializes staged sw_catalog rows into aio_works and
+// aio_titles in bounded 500-item chunks, persisting project_after per chunk so
+// an interrupted projection resumes from PostgreSQL without re-merging.
+func (s *Software) ProjectSoftwareCatalog(ctx context.Context, generation int64, onProgress func(int64)) error {
+	const chunkSize = 500
+	var after string
+	if err := s.worker.QueryRow(ctx, `SELECT CASE WHEN merge_generation=$1 THEN project_after ELSE '' END FROM aiosources.sw_sync_state WHERE singleton`, generation).Scan(&after); err != nil {
+		return postgres.Wrap("read software projection cursor", err)
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		chunk, err := s.readSoftwareProjectionChunk(ctx, generation, after, chunkSize)
+		if err != nil {
+			return err
+		}
+		if len(chunk) == 0 {
+			return nil
+		}
+		if err := s.projectSoftwareChunk(ctx, generation, chunk); err != nil {
+			return err
+		}
+		after = chunk[len(chunk)-1].SoftwareKey
+		if onProgress != nil {
+			onProgress(int64(len(chunk)))
+		}
+	}
+}
+
+func (s *Software) projectSoftwareChunk(ctx context.Context, generation int64, chunk []stagedSoftwareRow) error {
+	tx, err := s.worker.Begin(ctx)
+	if err != nil {
+		return postgres.Wrap("begin software projection chunk", err)
+	}
+	defer postgres.Rollback(tx)
+
+	keys := make([]string, len(chunk))
+	for i, item := range chunk {
+		keys[i] = item.SoftwareKey
 	}
 
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
@@ -658,6 +745,10 @@ ON CONFLICT(software_key) DO UPDATE SET
 			return err
 		}
 	}
+	lastKey := chunk[len(chunk)-1].SoftwareKey
+	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET project_after=$1 WHERE singleton AND merge_generation=$2`, lastKey, generation); err != nil {
+		return postgres.Wrap("advance software projection cursor", err)
+	}
 	return postgres.Wrap("commit software projection chunk", tx.Commit(ctx))
 }
 
@@ -681,26 +772,26 @@ const movedSoftwareKeysSQL = `SELECT DISTINCT ON (c.software_key) c.software_key
   UNION SELECT w.software_key FROM aiosources.aio_works w JOIN aiosources.release_alerts a ON a.work_id=w.id WHERE w.media_type='software')
  ORDER BY c.software_key,array_position(ARRAY['winget_id','homebrew_cask','nvd_cpe'],e.kind)`
 
-func (s *Software) FinishSoftwareSync(ctx context.Context, generation int64, sel software.ImportSelection) error {
+func (s *Software) FinishSoftwareSync(ctx context.Context, runGeneration, projectionGeneration int64, sel software.ImportSelection) error {
 	pool := s.worker
 	// The manual choices and the alerts follow a changed key, and removing the old
 	// work queues its torrents.
 	if _, err := pool.Exec(ctx, `UPDATE aiosources.aio_match_reviews r SET software_key=moved.software_key,revision=r.revision+1,updated_at=now()
- FROM (`+movedSoftwareKeysSQL+`) moved WHERE r.active AND r.media_type='software' AND r.software_key=moved.old_key`, generation); err != nil {
+ FROM (`+movedSoftwareKeysSQL+`) moved WHERE r.active AND r.media_type='software' AND r.software_key=moved.old_key`, projectionGeneration); err != nil {
 		return postgres.Wrap("move manual software choices", err)
 	}
 	if _, err := pool.Exec(ctx, moveReleaseAlertsSQL(`SELECT old.id AS old_id,kept.id AS new_id FROM (`+movedSoftwareKeysSQL+`) moved
  JOIN aiosources.aio_works old ON old.media_type='software' AND old.software_key<>'' AND old.software_key=moved.old_key
- JOIN aiosources.aio_works kept ON kept.media_type='software' AND kept.software_key<>'' AND kept.software_key=moved.software_key`), generation); err != nil {
+ JOIN aiosources.aio_works kept ON kept.media_type='software' AND kept.software_key<>'' AND kept.software_key=moved.software_key`), projectionGeneration); err != nil {
 		return postgres.Wrap("move release alerts", err)
 	}
-	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleSoftwareWorksSpec); err != nil {
+	if err := pruneStaleCatalogWorks(ctx, pool, projectionGeneration, staleSoftwareWorksSpec); err != nil {
 		return err
 	}
 
 	if _, err := pool.Exec(ctx, `DELETE FROM aiosources.sw_catalog c
  WHERE c.sw_generation<>$1
-  AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_reviews rev WHERE rev.active AND rev.media_type='software' AND rev.software_key=c.software_key)`, generation); err != nil {
+  AND NOT EXISTS(SELECT 1 FROM aiosources.aio_match_reviews rev WHERE rev.active AND rev.media_type='software' AND rev.software_key=c.software_key)`, projectionGeneration); err != nil {
 		return postgres.Wrap("prune stale sw_catalog", err)
 	}
 
@@ -743,9 +834,11 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
  last_import=COALESCE(last_import,now()),
  last_sync=now(),
  needs_full_import=FALSE,
+ merge_generation=0,
+ project_after='',
  recovery_reason='',
  checked_at=now(),`+catalogSettledSQL+`
- WHERE singleton AND selection=$1 AND generation=$2`, sel.Key(), generation)
+ WHERE singleton AND selection=$1 AND generation=$2`, sel.Key(), runGeneration)
 	if err != nil {
 		return postgres.Wrap("complete software catalog sync", err)
 	}

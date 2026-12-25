@@ -1,6 +1,9 @@
 package store
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -104,7 +107,10 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	if len(merged) != 1 || stats.IconsMatched != 1 {
 		t.Fatalf("unexpected merge output: len=%d stats=%+v", len(merged), stats)
 	}
-	if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, stats, nil); err != nil {
+	if err = db.Metadata.Software.StageMergedSoftwareCatalog(ctx, gen, merged, stats); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Metadata.Software.SaveSoftwareCursors(ctx, SoftwareCursors{
@@ -121,7 +127,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Metadata.Software.FinishSoftwareSync(ctx, gen, sel); err != nil {
+	if err = db.Metadata.Software.FinishSoftwareSync(ctx, gen, gen, sel); err != nil {
 		t.Fatal(err)
 	}
 
@@ -166,10 +172,13 @@ func TestManualSoftwareChoicesFollowTheirProduct(t *testing.T) {
 			t.Fatal(err)
 		}
 		merged, stats := software.MergeCatalog(entries, nil, sel)
-		if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, stats, nil); err != nil {
+		if err = db.Metadata.Software.StageMergedSoftwareCatalog(ctx, gen, merged, stats); err != nil {
 			t.Fatal(err)
 		}
-		if err = db.Metadata.Software.FinishSoftwareSync(ctx, gen, sel); err != nil {
+		if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err = db.Metadata.Software.FinishSoftwareSync(ctx, gen, gen, sel); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -241,5 +250,80 @@ func TestSoftwareIconsMigrationPurgesLegacyRefsAndEnforcesConstraints(t *testing
 		if _, err := db.pool.Exec(ctx, `UPDATE aiosources.sw_catalog SET icon_ref=$1 WHERE software_key='winget:videolan.vlc'`, bad); err == nil {
 			t.Fatalf("sw_catalog accepted invalid icon_ref %q", bad)
 		}
+	}
+}
+
+func TestSoftwareProjectionResumesFromSavedCursor(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	sel := software.SelectionFromConfig(DefaultAIOConfig())
+	gen, _, err := db.Metadata.Software.BeginSoftwareSync(ctx, sel, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const totalItems = 550
+	entries := make([]software.SourceEntry, 0, totalItems)
+	for i := 1; i <= totalItems; i++ {
+		entries = append(entries, software.SourceEntry{
+			Source:        "winget",
+			ExternalID:    fmt.Sprintf("Synthetic.App%04d", i),
+			Part:          "a",
+			Name:          fmt.Sprintf("Synthetic App %04d", i),
+			Vendor:        "Synthetic",
+			VendorNorm:    "synthetic",
+			ProductNorm:   fmt.Sprintf("app %04d", i),
+			LatestVersion: "1.0.0",
+			Platforms:     []string{"windows"},
+		})
+	}
+	merged, stats := software.MergeCatalog(entries, nil, sel)
+	if err = db.Metadata.Software.StageMergedSoftwareCatalog(ctx, gen, merged, stats); err != nil {
+		t.Fatal(err)
+	}
+
+	cancelCtx, cancel := context.WithCancel(ctx)
+	var firstChunks []int64
+	err = db.Metadata.Software.ProjectSoftwareCatalog(cancelCtx, gen, func(n int64) {
+		firstChunks = append(firstChunks, n)
+		cancel()
+	})
+	if !errors.Is(err, context.Canceled) || !slices.Equal(firstChunks, []int64{500}) {
+		t.Fatalf("unexpected canceled software projection: chunks=%v err=%v", firstChunks, err)
+	}
+	st, err := db.Metadata.Software.SoftwareStatus(ctx)
+	if err != nil || st.MergeGeneration != gen || st.ProjectAfter == "" {
+		t.Fatalf("software projection cursor was not saved: %+v err=%v", st, err)
+	}
+	// Once the initial attempt retry clock passes, merge_generation > 0 alone
+	// must keep software due even if complete=TRUE and last_sync is recent.
+	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.sw_sync_state SET complete=TRUE,needs_full_import=FALSE,last_sync=now(),checked_at=now(),retry_at=NULL,sync_failures=0 WHERE singleton`); err != nil {
+		t.Fatal(err)
+	}
+	due, err := db.Metadata.Software.SoftwareDue(ctx, 60)
+	if err != nil || !due {
+		t.Fatalf("unfinished software projection must remain due: due=%v err=%v", due, err)
+	}
+
+	// Starting a new sync with unchanged sources preserves merge_generation and project_after.
+	runGen, _, err := db.Metadata.Software.BeginSoftwareSync(ctx, sel, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err = db.Metadata.Software.SoftwareStatus(ctx)
+	if err != nil || st.MergeGeneration != gen || st.ProjectAfter == "" {
+		t.Fatalf("BeginSoftwareSync dropped saved merge checkpoint: %+v err=%v", st, err)
+	}
+
+	var secondChunks []int64
+	if err = db.Metadata.Software.ProjectSoftwareCatalog(ctx, st.MergeGeneration, func(n int64) {
+		secondChunks = append(secondChunks, n)
+	}); err != nil || !slices.Equal(secondChunks, []int64{50}) {
+		t.Fatalf("unexpected resumed software projection: chunks=%v err=%v", secondChunks, err)
+	}
+	if err = db.Metadata.Software.FinishSoftwareSync(ctx, runGen, st.MergeGeneration, sel); err != nil {
+		t.Fatal(err)
+	}
+	st, err = db.Metadata.Software.SoftwareStatus(ctx)
+	if err != nil || !st.Complete || st.Works != totalItems || st.MergeGeneration != 0 || st.ProjectAfter != "" {
+		t.Fatalf("unexpected software status after resumed projection: %+v err=%v", st, err)
 	}
 }

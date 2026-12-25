@@ -294,3 +294,203 @@ func TestMusicFullDumpCoversLiveReplicationLongPauseRecoveryAndReset(t *testing.
 		t.Fatalf("music reset affected wrong works: music=%d game=%d err=%v", musicWorks, gameWorks, err)
 	}
 }
+
+func TestMusicSyncResumesPendingReplicationQueueBeforeFetchingNextPacket(t *testing.T) {
+	ctx, s, conn := testService(t)
+	now := time.Now().UTC()
+	dumpTime := now.Add(-2 * time.Hour)
+	snap := dumpTime.Format("20060102-150405")
+	rgID := "11111111-2222-3333-4444-555555555555"
+	rgNewID := "33333333-2222-3333-4444-555555555555"
+
+	coreDump := buildMusicTarBZ2(t, map[string]string{
+		"SCHEMA_SEQUENCE":                   "30\n",
+		"REPLICATION_SEQUENCE":              "100\n",
+		"TIMESTAMP":                         dumpTime.Format("2006-01-02 15:04:05+00") + "\n",
+		"mbdump/release_group_primary_type": "1\tAlbum\t\\N\t0\t\t00000000-0000-0000-0000-000000000001\n",
+		"mbdump/release_status":             "1\tOfficial\t\\N\t0\t\t00000000-0000-0000-0000-000000000011\n",
+		"mbdump/artist":                     "10\taaaaaaaa-2222-3333-4444-555555555555\tSynthetic Duo\tDuo, Synthetic\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\t0\t2026-11-14\t\\N\t\\N\tf\n",
+		"mbdump/artist_credit":              "20\tSynthetic Duo\t1\t1\t2026-11-14\t0\t00000000-0000-0000-0000-000000000020\n",
+		"mbdump/artist_credit_name":         "20\t0\t10\tSynthetic Duo\t\n",
+		"mbdump/release_group":              fmt.Sprintf("30\t%s\tNeon Horizon\t20\t1\t\t0\t2026-11-14\n", rgID),
+		"mbdump/release":                    "40\tbbbbbbbb-2222-3333-4444-555555555555\tNeon Horizon\t20\t30\t1\t\\N\t\\N\t\\N\t\t\t0\t1\t2026-11-14\n",
+	})
+
+	var requested101, requested102 atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/fullexport/LATEST":
+			fmt.Fprintln(w, snap)
+		case "/fullexport/" + snap + "/mbdump.tar.bz2":
+			_, _ = w.Write(coreDump)
+		case "/replication/replication-101-v2.tar.bz2":
+			requested101.Add(1)
+			w.WriteHeader(http.StatusNotFound)
+		case "/replication/replication-102-v2.tar.bz2":
+			requested102.Add(1)
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+
+	s.Music.MusicExportBase = upstream.URL + "/fullexport"
+	s.Music.MusicReplicationBase = upstream.URL + "/replication"
+	s.Music.MusicHTTP = upstream.Client()
+
+	if err := s.Vault.Put(ctx, "mb_token_secret", "synthetic-mb-token"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.DB.AIOConfig(ctx)
+	c.MusicBrainzEnabled = true
+	c.MusicBrainzSecret = "mb_token_secret"
+	c.MusicBrainzOfficialOnly = true
+	c.MusicBrainzIncludeCovers = false
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Music.SyncMusic(ctx, "manual"); err != nil {
+		t.Fatalf("initial dump failed: %v", err)
+	}
+
+	// Simulate an interruption after staging packet 101 before projection ran.
+	if err := s.DB.Metadata.Music.StageMusicReplicationPacket(ctx, music.ReplicationPacket{
+		DumpHeader: music.DumpHeader{SchemaSequence: 30, ReplicationSequence: 101, Timestamp: now},
+		Changes: []music.ReplicationChange{
+			{Schema: "musicbrainz", Table: "release_group", Op: "i", NewData: map[string]any{"id": float64(32), "gid": rgNewID, "name": "Solar Echoes", "artist_credit": float64(20), "type": float64(1)}},
+			{Schema: "musicbrainz", Table: "release", Op: "i", NewData: map[string]any{"id": float64(42), "gid": "44444444-2222-3333-4444-555555555555", "release_group": float64(32), "name": "Solar Echoes", "artist_credit": float64(20), "status": float64(1)}},
+		},
+	}); err != nil {
+		t.Fatalf("stage packet 101: %v", err)
+	}
+	due, err := s.DB.Metadata.Music.MusicDue(ctx, c.MusicBrainzMinutes, true)
+	if err != nil || !due {
+		t.Fatalf("pending replication queue should make automatic music sync due: due=%v err=%v", due, err)
+	}
+
+	if err := s.Music.SyncMusic(ctx, "automatic"); err != nil {
+		t.Fatalf("automatic resume failed: %v", err)
+	}
+	if requested101.Load() != 0 || requested102.Load() != 1 {
+		t.Fatalf("expected packet 101 not to be re-fetched and packet 102 fetched once: 101=%d 102=%d", requested101.Load(), requested102.Load())
+	}
+	st, err := s.DB.Metadata.Music.MusicStatus(ctx)
+	if err != nil || st.Works != 2 || st.Phase != "idle" || st.ReplicationSequence != 101 {
+		t.Fatalf("unexpected music status after resume: %+v %v", st, err)
+	}
+	var queued, projected int
+	if err = conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.mb_replication_queue),(SELECT count(*) FROM aiosources.aio_works WHERE media_type='music' AND musicbrainz_id=$1)`, rgNewID).Scan(&queued, &projected); err != nil || queued != 0 || projected != 1 {
+		t.Fatalf("pending replication row not drained cleanly: queued=%d projected=%d err=%v", queued, projected, err)
+	}
+}
+
+func TestMusicFullDumpResumesAcrossPhasesAndFallsBackWhenExpired(t *testing.T) {
+	ctx, s, conn := testService(t)
+	now := time.Now().UTC()
+	snap1 := now.Add(-48 * time.Hour).Format("20060102-150405")
+	snap2 := now.Add(-24 * time.Hour).Format("20060102-150405")
+	rgID := "11111111-2222-3333-4444-555555555555"
+
+	coreDump := buildMusicTarBZ2(t, map[string]string{
+		"SCHEMA_SEQUENCE":                   "30\n",
+		"REPLICATION_SEQUENCE":              "100\n",
+		"TIMESTAMP":                         now.Add(-24*time.Hour).Format("2006-01-02 15:04:05+00") + "\n",
+		"mbdump/release_group_primary_type": "1\tAlbum\t\\N\t0\t\t00000000-0000-0000-0000-000000000001\n",
+		"mbdump/release_status":             "1\tOfficial\t\\N\t0\t\t00000000-0000-0000-0000-000000000011\n",
+		"mbdump/artist":                     "10\taaaaaaaa-2222-3333-4444-555555555555\tSynthetic Duo\tDuo, Synthetic\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\\N\t\t0\t2026-11-14\t\\N\t\\N\tf\n",
+		"mbdump/artist_credit":              "20\tSynthetic Duo\t1\t1\t2026-11-14\t0\t00000000-0000-0000-0000-000000000020\n",
+		"mbdump/artist_credit_name":         "20\t0\t10\tSynthetic Duo\t\n",
+		"mbdump/release_group":              fmt.Sprintf("30\t%s\tNeon Horizon\t20\t1\t\t0\t2026-11-14\n", rgID),
+		"mbdump/release":                    "40\tbbbbbbbb-2222-3333-4444-555555555555\tNeon Horizon\t20\t30\t1\t\\N\t\\N\t\\N\t\t\t0\t1\t2026-11-14\n",
+	})
+	coverDump := buildMusicTarBZ2(t, map[string]string{
+		"SCHEMA_SEQUENCE":                         "30\n",
+		"REPLICATION_SEQUENCE":                    "100\n",
+		"mbdump/cover_art_archive.cover_art":      "900\t40\t\t7\t1\t2026-11-14 08:00:00+00\t0\timage/jpeg\t1024\t\\N\t\\N\t\\N\n",
+		"mbdump/cover_art_archive.cover_art_type": "900\t1\n",
+	})
+
+	var stage atomic.Int32 // 0=snap1 covers fail(403), 1=snap1 covers succeed, 2=snap1 expired(404) & snap2 active
+	var snap1CoreCalls, snap2CoreCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/fullexport/LATEST":
+			if stage.Load() >= 2 {
+				fmt.Fprintln(w, snap2)
+				return
+			}
+			fmt.Fprintln(w, snap1)
+		case "/fullexport/" + snap1 + "/mbdump.tar.bz2":
+			if stage.Load() >= 2 {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			snap1CoreCalls.Add(1)
+			_, _ = w.Write(coreDump)
+		case "/fullexport/" + snap1 + "/mbdump-cover-art-archive.tar.bz2":
+			switch stage.Load() {
+			case 0:
+				w.WriteHeader(http.StatusForbidden)
+			case 1:
+				_, _ = w.Write(coverDump)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		case "/fullexport/" + snap2 + "/mbdump.tar.bz2":
+			snap2CoreCalls.Add(1)
+			_, _ = w.Write(coreDump)
+		case "/fullexport/" + snap2 + "/mbdump-cover-art-archive.tar.bz2":
+			_, _ = w.Write(coverDump)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+
+	s.Music.MusicExportBase = upstream.URL + "/fullexport"
+	s.Music.MusicHTTP = upstream.Client()
+
+	c, _ := s.DB.AIOConfig(ctx)
+	c.MusicBrainzIncludeCovers = true
+	c.MusicBrainzOfficialOnly = true
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Core dump finishes, then cover archive fails. Checkpoint must keep snap1 at step "covers".
+	if err := s.Music.SyncMusic(ctx, "manual"); err == nil {
+		t.Fatal("expected cover dump failure on stage 0")
+	}
+	st, err := s.DB.Metadata.Music.MusicStatus(ctx)
+	if err != nil || st.DumpSnapshot != snap1 || st.DumpStep != "covers" || snap1CoreCalls.Load() != 1 {
+		t.Fatalf("core dump progress was not checkpointed: st=%+v coreCalls=%d err=%v", st, snap1CoreCalls.Load(), err)
+	}
+
+	// 2. Retry resumes directly at "covers" without re-downloading mbdump.tar.bz2.
+	stage.Store(1)
+	if err := s.Music.SyncMusic(ctx, "manual"); err != nil {
+		t.Fatalf("resumed dump failed: %v", err)
+	}
+	if snap1CoreCalls.Load() != 1 {
+		t.Fatalf("resumed dump re-downloaded mbdump.tar.bz2: calls=%d", snap1CoreCalls.Load())
+	}
+	st, err = s.DB.Metadata.Music.MusicStatus(ctx)
+	if err != nil || !st.Complete || st.Snapshot != snap1 || st.Works != 1 || st.Covers != 1 || st.DumpSnapshot != "" {
+		t.Fatalf("unexpected music status after phase resume: %+v err=%v", st, err)
+	}
+
+	// 3. Simulate an interrupted dump whose dated snapshot expired (404) upstream:
+	// SyncMusic must restart cleanly from LATEST (snap2).
+	if _, err = conn.Exec(ctx, `UPDATE aiosources.mb_state SET needs_export=TRUE,dump_snapshot=$1,dump_step='covers',dump_schema_sequence=30,dump_replication_sequence=100 WHERE singleton`, snap1); err != nil {
+		t.Fatal(err)
+	}
+	stage.Store(2)
+	if err := s.Music.SyncMusic(ctx, "manual"); err != nil {
+		t.Fatalf("expired snapshot fallback failed: %v", err)
+	}
+	st, err = s.DB.Metadata.Music.MusicStatus(ctx)
+	if err != nil || !st.Complete || st.Snapshot != snap2 || snap2CoreCalls.Load() != 1 || st.DumpSnapshot != "" {
+		t.Fatalf("expired snapshot did not fall back cleanly to snap2: st=%+v snap2Calls=%d err=%v", st, snap2CoreCalls.Load(), err)
+	}
+}

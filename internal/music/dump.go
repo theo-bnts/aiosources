@@ -166,9 +166,19 @@ type ReleaseGroupCoverArtRow struct {
 	ReleaseID      int
 }
 
+// DumpResume skips tables and lines already committed to PostgreSQL when
+// resuming an interrupted MusicBrainz archive stream.
+type DumpResume struct {
+	TablesDone []string
+	Table      string
+	Line       int64
+}
+
 // DumpTableBatch groups decoded rows from a single table inside a dump archive.
 type DumpTableBatch struct {
-	Table string
+	Table     string
+	EndLine   int64
+	TableDone bool
 
 	Lookups        []LookupRow
 	Languages      []LanguageRow
@@ -225,6 +235,8 @@ func (b *DumpTableBatch) Reset() {
 	b.RGCoverArts = b.RGCoverArts[:0]
 	b.Read = 0
 	b.Skipped = 0
+	b.EndLine = 0
+	b.TableDone = false
 }
 
 // WatchedCoreTables maps mbdump/<name> entries to decode from mbdump.tar.bz2.
@@ -271,7 +283,7 @@ var WatchedCoverTables = map[string]bool{
 // StreamDumpArchive streams a bzip2-compressed MusicBrainz tar archive
 // (mbdump.tar.bz2 or mbdump-cover-art-archive.tar.bz2) in a single pass.
 // Use the returned header only after the complete archive has been validated.
-func StreamDumpArchive(ctx context.Context, r io.Reader, watched map[string]bool, batchSize int, onBatch func(DumpTableBatch) error) (DumpHeader, error) {
+func StreamDumpArchive(ctx context.Context, r io.Reader, watched map[string]bool, batchSize int, resume DumpResume, onBatch func(DumpTableBatch) error) (DumpHeader, error) {
 	if batchSize < 1 {
 		batchSize = 2000
 	}
@@ -279,6 +291,10 @@ func StreamDumpArchive(ctx context.Context, r io.Reader, watched map[string]bool
 	compressed := bzip2.NewReader(r)
 	tr := tar.NewReader(compressed)
 	var controlSequence int64
+	doneTables := make(map[string]bool, len(resume.TablesDone))
+	for _, table := range resume.TablesDone {
+		doneTables[table] = true
+	}
 	seen := make(map[string]bool, len(watched))
 	decoded := make(map[string]int, len(watched))
 	for {
@@ -349,7 +365,14 @@ func StreamDumpArchive(ctx context.Context, r io.Reader, watched map[string]bool
 			continue
 		}
 		seen[table] = true
-		if err := streamTableTSV(ctx, table, tr, batchSize, func(batch DumpTableBatch) error {
+		if doneTables[table] {
+			continue
+		}
+		skipLines := int64(0)
+		if resume.Table == table && resume.Line > 0 {
+			skipLines = resume.Line
+		}
+		if err := streamTableTSV(ctx, table, tr, batchSize, skipLines, func(batch DumpTableBatch) error {
 			decoded[table] += batch.Len()
 			return onBatch(batch)
 		}); err != nil {
@@ -359,7 +382,10 @@ func StreamDumpArchive(ctx context.Context, r io.Reader, watched map[string]bool
 	if header.SchemaSequence == 0 {
 		return header, errors.New("MusicBrainz archive is missing SCHEMA_SEQUENCE")
 	}
-	if watched["release_group"] && watched["release"] && (decoded["release_group"] == 0 || decoded["release"] == 0) {
+	hasRows := func(table string) bool {
+		return decoded[table] > 0 || doneTables[table] || (resume.Table == table && resume.Line > 0)
+	}
+	if watched["release_group"] && watched["release"] && (!hasRows("release_group") || !hasRows("release")) {
 		return header, errors.New("MusicBrainz core archive is missing release data")
 	}
 	if watched["cover_art"] && watched["cover_art_type"] && (!seen["cover_art"] || !seen["cover_art_type"]) {
@@ -394,13 +420,16 @@ func dumpTableName(entryPath string) (string, bool) {
 	return table, table != ""
 }
 
-func streamTableTSV(ctx context.Context, table string, r io.Reader, batchSize int, onBatch func(DumpTableBatch) error) error {
+func streamTableTSV(ctx context.Context, table string, r io.Reader, batchSize int, skipLines int64, onBatch func(DumpTableBatch) error) error {
 	reader := bufio.NewReaderSize(r, 64<<10)
 	batch := DumpTableBatch{Table: table}
-	flush := func() error {
-		if batch.Len() == 0 && batch.Read == 0 && batch.Skipped == 0 {
+	lineNo := int64(0)
+	flush := func(done bool) error {
+		if !done && batch.Len() == 0 && batch.Read == 0 && batch.Skipped == 0 {
 			return nil
 		}
+		batch.EndLine = lineNo
+		batch.TableDone = done
 		if err := onBatch(batch); err != nil {
 			return err
 		}
@@ -418,6 +447,13 @@ func streamTableTSV(ctx context.Context, table string, r io.Reader, batchSize in
 		if eof && len(line) == 0 && !oversized {
 			break
 		}
+		lineNo++
+		if lineNo <= skipLines {
+			if eof {
+				break
+			}
+			continue
+		}
 		batch.Read++
 		if oversized {
 			batch.Skipped++
@@ -426,16 +462,16 @@ func streamTableTSV(ctx context.Context, table string, r io.Reader, batchSize in
 				batch.Skipped++
 			}
 		}
-		if batch.Len() >= batchSize || batch.Read >= int64(batchSize*4) {
-			if err := flush(); err != nil {
-				return err
-			}
-		}
 		if eof {
 			break
 		}
+		if batch.Len() >= batchSize || batch.Read >= int64(batchSize*4) {
+			if err := flush(false); err != nil {
+				return err
+			}
+		}
 	}
-	return flush()
+	return flush(true)
 }
 
 func readBoundedLine(r *bufio.Reader, limit int) (line string, oversized bool, eof bool, err error) {

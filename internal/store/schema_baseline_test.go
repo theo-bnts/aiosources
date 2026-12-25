@@ -98,13 +98,13 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 			"aio_shared_availability": "-'has_download_file'",
 			"aio_state":               "-'matching_policy'-'cache_generation'",
 			"igdb_state":              "-'main_games'-'dlc'-'expansions'-'sync_failures'-'provider_retry_at'",
-			"mb_state":                "-'sync_failures'-'provider_retry_at'",
+			"mb_state":                "-'sync_failures'-'provider_retry_at'-'dump_snapshot'-'dump_step'-'dump_tables_done'-'dump_table'-'dump_line'-'dump_schema_sequence'-'dump_replication_sequence'-'dump_timestamp'-'project_after'-'pruned_generation'",
 			"collection_state":        "-'last_full_succeeded_at'",
 			"network_settings":        "-'role_routing'-'user_routing'",
 			"pages":                   "-'body'-'payload_id'-'payload_retained'-'require_unique_ids'-'reset_staging'",
 			"raw_records":             "-'raw'-'payload_id'-'payload_retained'",
 			"runs":                    "-'metadata_parent_run_id'",
-			"sw_sync_state":           "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'-'sync_failures'-'provider_retry_at'",
+			"sw_sync_state":           "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'-'sync_failures'-'provider_retry_at'-'merge_generation'-'project_after'",
 		}[name]+` AS j FROM `+pgx.Identifier{applicationSchema, name}.Sanitize()+` t WHERE NOT ('`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='stremio')) items`).Scan(&data); err != nil {
 			t.Fatal(err)
 		}

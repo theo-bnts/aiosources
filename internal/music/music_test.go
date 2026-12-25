@@ -126,7 +126,7 @@ func TestStreamCoreAndCoverArtDumpArchives(t *testing.T) {
 	})
 
 	counts := map[string]int{}
-	header, err := StreamDumpArchive(context.Background(), bytes.NewReader(core), WatchedCoreTables, 100, func(b DumpTableBatch) error {
+	header, err := StreamDumpArchive(context.Background(), bytes.NewReader(core), WatchedCoreTables, 100, DumpResume{}, func(b DumpTableBatch) error {
 		counts[b.Table] += b.Len()
 		if b.Table == "track" {
 			t.Fatal("heavy track table must be skipped")
@@ -155,7 +155,7 @@ func TestStreamCoreAndCoverArtDumpArchives(t *testing.T) {
 		"mbdump/release_group_cover_art": "30\t40\n",
 	})
 	coverCounts := map[string]int{}
-	_, err = StreamDumpArchive(context.Background(), bytes.NewReader(covers), WatchedCoverTables, 100, func(b DumpTableBatch) error {
+	_, err = StreamDumpArchive(context.Background(), bytes.NewReader(covers), WatchedCoverTables, 100, DumpResume{}, func(b DumpTableBatch) error {
 		coverCounts[b.Table] += b.Len()
 		for _, cover := range b.CoverArts {
 			if cover.Ordering != 2 {
@@ -177,12 +177,90 @@ func TestStreamDumpArchiveRejectsUnsupportedSchema(t *testing.T) {
 		"SCHEMA_SEQUENCE": "99\n",
 		"mbdump/artist":   "1\taaaaaaaa-1111-4111-8111-111111111111\tTest\tTest\n",
 	})
-	_, err := StreamDumpArchive(context.Background(), bytes.NewReader(future), WatchedCoreTables, 100, func(DumpTableBatch) error {
+	_, err := StreamDumpArchive(context.Background(), bytes.NewReader(future), WatchedCoreTables, 100, DumpResume{}, func(DumpTableBatch) error {
 		t.Fatal("must not emit rows for unsupported schema")
 		return nil
 	})
 	if !errors.Is(err, ErrUnsupportedSchema) {
 		t.Fatalf("expected ErrUnsupportedSchema, got %v", err)
+	}
+}
+
+func TestStreamDumpArchiveResumesFromTableAndLine(t *testing.T) {
+	core := buildTarBZ2(t, map[string]string{
+		"SCHEMA_SEQUENCE":      "31\n",
+		"REPLICATION_SEQUENCE": "182450\n",
+		"mbdump/artist": strings.Join([]string{
+			"10\taaaaaaaa-1111-4111-8111-111111111110\tArtist Zero\tZero",
+			"11\taaaaaaaa-1111-4111-8111-111111111111\tArtist One\tOne",
+			"12\taaaaaaaa-1111-4111-8111-111111111112\tArtist Two\tTwo",
+		}, "\n") + "\n",
+		"mbdump/release_group": strings.Join([]string{
+			"30\tbbbbbbbb-2222-4222-8222-222222222230\tAlbum 1\t20\t1",
+			"31\tbbbbbbbb-2222-4222-8222-222222222231\tAlbum 2\t20\t1",
+			"32\tbbbbbbbb-2222-4222-8222-222222222232\tAlbum 3\t20\t1",
+		}, "\n") + "\n",
+		"mbdump/release": "40\t11111111-1111-1111-1111-111111111111\tAlbum 1\t20\t30\t1\n",
+	})
+
+	stopErr := errors.New("simulated interruption")
+	var resume DumpResume
+	seenArtistIDs := []int{}
+	seenRGIDs := []int{}
+	seenReleaseIDs := []int{}
+
+	record := func(b DumpTableBatch) {
+		for _, a := range b.Artists {
+			seenArtistIDs = append(seenArtistIDs, a.ID)
+		}
+		for _, rg := range b.ReleaseGroups {
+			seenRGIDs = append(seenRGIDs, rg.ID)
+		}
+		for _, r := range b.Releases {
+			seenReleaseIDs = append(seenReleaseIDs, r.ID)
+		}
+		if b.TableDone {
+			resume.TablesDone = append(resume.TablesDone, b.Table)
+			resume.Table = ""
+			resume.Line = 0
+		} else {
+			resume.Table = b.Table
+			resume.Line = b.EndLine
+		}
+	}
+
+	// First pass stops right after the first partial batch (line 2 of a 3-line table).
+	_, err := StreamDumpArchive(context.Background(), bytes.NewReader(core), WatchedCoreTables, 2, DumpResume{}, func(b DumpTableBatch) error {
+		record(b)
+		if !b.TableDone {
+			return stopErr
+		}
+		return nil
+	})
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("expected simulated interruption, got %v", err)
+	}
+	if resume.Table == "" || resume.Line != 2 {
+		t.Fatalf("expected mid-table resume cursor at line 2, got %+v", resume)
+	}
+
+	// Second pass must skip completed tables and lines <= 2 without emitting duplicates.
+	doneSet := map[string]bool{}
+	for _, tbl := range resume.TablesDone {
+		doneSet[tbl] = true
+	}
+	header, err := StreamDumpArchive(context.Background(), bytes.NewReader(core), WatchedCoreTables, 2, resume, func(b DumpTableBatch) error {
+		if doneSet[b.Table] {
+			t.Fatalf("already-completed table %q was emitted again", b.Table)
+		}
+		record(b)
+		return nil
+	})
+	if err != nil || header.ReplicationSequence != 182450 {
+		t.Fatalf("resumed stream failed: header=%+v err=%v", header, err)
+	}
+	if len(seenArtistIDs) != 3 || len(seenRGIDs) != 3 || len(seenReleaseIDs) != 1 {
+		t.Fatalf("resumed stream duplicated or missed rows: artists=%v rgs=%v releases=%v", seenArtistIDs, seenRGIDs, seenReleaseIDs)
 	}
 }
 
@@ -237,15 +315,15 @@ func TestMusicArchivesRejectIncompleteData(t *testing.T) {
 	}
 	acceptBatch := func(DumpTableBatch) error { return nil }
 	archive := buildTarBZ2(t, core)
-	header, err := StreamDumpArchive(ctx, bytes.NewReader(archive), WatchedCoreTables, 100, acceptBatch)
+	header, err := StreamDumpArchive(ctx, bytes.NewReader(archive), WatchedCoreTables, 100, DumpResume{}, acceptBatch)
 	if err != nil || header.ReplicationSequence != 100 {
 		t.Fatalf("dump replication control was not restored: %+v, %v", header, err)
 	}
-	if _, err := StreamDumpArchive(ctx, bytes.NewReader(archive[:len(archive)-4]), WatchedCoreTables, 100, acceptBatch); err == nil {
+	if _, err := StreamDumpArchive(ctx, bytes.NewReader(archive[:len(archive)-4]), WatchedCoreTables, 100, DumpResume{}, acceptBatch); err == nil {
 		t.Fatal("truncated bzip2 footer was accepted")
 	}
 	delete(core, "mbdump/release")
-	if _, err := StreamDumpArchive(ctx, bytes.NewReader(buildTarBZ2(t, core)), WatchedCoreTables, 100, acceptBatch); err == nil {
+	if _, err := StreamDumpArchive(ctx, bytes.NewReader(buildTarBZ2(t, core)), WatchedCoreTables, 100, DumpResume{}, acceptBatch); err == nil {
 		t.Fatal("a dump missing releases was accepted")
 	}
 	packet := map[string]string{"SCHEMA_SEQUENCE": "31\n", "REPLICATION_SEQUENCE": "101\n"}

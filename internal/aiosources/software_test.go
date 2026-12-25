@@ -868,3 +868,79 @@ func TestBuildWinGetManifestURLAndTransient404Preservation(t *testing.T) {
 		t.Fatalf("stage 2 failed to update retried manifest icon: got %q want %q err=%v", poster, "winget:"+iconV2+".png", err)
 	}
 }
+
+func TestSoftwareSyncResumesInterruptedProjectionWithoutRedownloading(t *testing.T) {
+	ctx, s, conn := testService(t)
+	wingetTar, _ := buildSoftwareTarGz(t, map[string]string{
+		"winget-pkgs-master/manifests/e/Example/ToolOne/1.0/Example.ToolOne.locale.en-US.yaml": "PackageIdentifier: Example.ToolOne\nPackageVersion: 1.0\nPackageLocale: en-US\nPublisher: Example\nPackageName: Tool One\nManifestType: defaultLocale\n",
+		"winget-pkgs-master/manifests/e/Example/ToolTwo/1.0/Example.ToolTwo.locale.en-US.yaml": "PackageIdentifier: Example.ToolTwo\nPackageVersion: 1.0\nPackageLocale: en-US\nPublisher: Example\nPackageName: Tool Two\nManifestType: defaultLocale\n",
+	})
+	brewJSON := `[{"token":"other-app","name":["Other App"],"version":"1.0","disabled":false}]`
+
+	var wingetCalls, brewCalls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/winget.tar.gz":
+			if r.Header.Get("If-None-Match") == `"wg-resume"` {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			wingetCalls.Add(1)
+			w.Header().Set("ETag", `"wg-resume"`)
+			_, _ = w.Write(wingetTar)
+		case "/cask.json":
+			if r.Header.Get("If-None-Match") == `"brew-resume"` {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+			brewCalls.Add(1)
+			w.Header().Set("ETag", `"brew-resume"`)
+			_, _ = w.Write([]byte(brewJSON))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+
+	s.Software.SoftwareWinGetURL = upstream.URL + "/winget.tar.gz"
+	s.Software.SoftwareHomebrewURL = upstream.URL + "/cask.json"
+	s.Software.SoftwareHTTP = upstream.Client()
+
+	c, _ := s.DB.AIOConfig(ctx)
+	c.SoftwareEnabled = true
+	c.SoftwareIncludeNVD = false
+	c.SoftwareIncludeIcons = false
+	if err := s.SaveConfig(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+		t.Fatalf("initial software sync failed: %v", err)
+	}
+	st, err := s.DB.Metadata.Software.SoftwareStatus(ctx)
+	if err != nil || st.Works != 3 || wingetCalls.Load() != 1 || brewCalls.Load() != 1 {
+		t.Fatalf("unexpected initial software status: %+v wg=%d brew=%d err=%v", st, wingetCalls.Load(), brewCalls.Load(), err)
+	}
+
+	// Simulate an interruption right after projecting ToolOne while ToolTwo is
+	// still pending in sw_catalog for the same merge_generation.
+	if _, err = conn.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE media_type='software' AND software_key='winget:example.tooltwo'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = conn.Exec(ctx, `UPDATE aiosources.sw_sync_state SET needs_full_import=TRUE,merge_generation=$1,project_after='winget:example.toolone' WHERE singleton`, st.Generation); err != nil {
+		t.Fatal(err)
+	}
+	due, err := s.DB.Metadata.Software.SoftwareDue(ctx, c.SoftwareMinutes)
+	if err != nil || !due {
+		t.Fatalf("interrupted software projection must make automatic sync due: due=%v err=%v", due, err)
+	}
+	if err := s.Software.SyncSoftware(ctx, "automatic"); err != nil {
+		t.Fatalf("resumed software sync failed: %v", err)
+	}
+	if wingetCalls.Load() != 1 || brewCalls.Load() != 1 {
+		t.Fatalf("resumed software sync re-downloaded unchanged sources: wg=%d brew=%d", wingetCalls.Load(), brewCalls.Load())
+	}
+	st, err = s.DB.Metadata.Software.SoftwareStatus(ctx)
+	if err != nil || !st.Complete || st.Works != 3 || st.MergeGeneration != 0 || st.ProjectAfter != "" {
+		t.Fatalf("unexpected software status after resume: %+v err=%v", st, err)
+	}
+}

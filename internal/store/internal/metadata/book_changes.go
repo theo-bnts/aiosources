@@ -344,7 +344,7 @@ func (s *Books) FinishBookChanges(ctx context.Context) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_changes_state SET changes_through=anchor_at,last_sync=now()
  WHERE singleton AND bootstrap_complete AND needs_dump_after IS NULL AND error='' AND anchor_at IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM aiosources.ol_change_jobs);
- UPDATE aiosources.ol_import_state SET error='',retry_at=NULL,sync_failures=0 WHERE singleton;
+ UPDATE aiosources.ol_import_state SET `+catalogSettledSQL+` WHERE singleton;
  UPDATE aiosources.ol_changes_state SET provider_retry_at=NULL WHERE provider_retry_at<=now();`)
 	return postgres.Wrap("finish book change update", err)
 }

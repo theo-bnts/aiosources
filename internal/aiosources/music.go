@@ -28,9 +28,12 @@ const (
 	musicBrainzReplicationBase      = "https://metabrainz.org/api/musicbrainz"
 	musicReplicationMaxLag          = 7 * 24 * time.Hour
 	musicReplicationMaxPacketsInRun = 168
-	musicImportRestarts             = "The current catalog is preserved; the import will start again."
 	musicSchemaMessage              = "MusicBrainz updated its database schema. Update AIOSources to resume updates."
 )
+
+// The dated fullexport of an unfinished import was removed upstream. Its
+// checkpoint cannot be used anymore, so the latest export replaces it.
+var errMusicExportReplaced = errors.New("music export snapshot replaced")
 
 func trustedMusicExport(r *http.Request, via []*http.Request) error {
 	host := strings.ToLower(r.URL.Hostname())
@@ -116,13 +119,9 @@ func (s *musicSync) SyncMusic(ctx context.Context, trigger string) (syncErr erro
 		if errors.Is(syncErr, music.ErrUnsupportedSchema) {
 			_ = s.DB.Metadata.Music.MarkMusicNeedsExport(final, "schema_unsupported", musicSchemaMessage, true, time.Now().Add(6*time.Hour))
 		} else if syncErr != nil {
-			kept := musicImportRestarts
-			if h.run.Phase == "music_replication" {
-				kept = progressPreserved
-			}
 			var retryAt time.Time
 			var requested bool
-			message, retryAt, requested = s.catalogFailure(final, "Music", kept, syncErr, attempt)
+			message, retryAt, requested = s.catalogFailure(final, "Music", progressPreserved, syncErr, attempt)
 			_ = s.DB.Metadata.Music.FailMusicUpdate(final, message, retryAt, requested)
 		}
 		_ = s.DB.Metadata.Music.RecordMusicInformationActivity(final, syncErr, message, h.run.Processed, h.run.Results["full_import"] > 0)
@@ -135,8 +134,8 @@ func (s *musicSync) SyncMusic(ctx context.Context, trigger string) (syncErr erro
 		return err
 	}
 
-	// Case 1: Initial import, changed catalog filters, or pending export recovery.
-	if !state.Complete || state.NeedsExport || (state.Selection != "" && state.Selection != music.SelectionFromConfig(c).Key()) {
+	// Case 1: Initial import, changed catalog filters, pending dump resume, or export recovery.
+	if !state.Complete || state.NeedsExport || state.DumpSnapshot != "" || (state.Selection != "" && state.Selection != music.SelectionFromConfig(c).Key()) {
 		return s.syncMusicExport(ctx, h, c, state, state.RecoveryReason)
 	}
 
@@ -151,8 +150,12 @@ func (s *musicSync) SyncMusic(ctx context.Context, trigger string) (syncErr erro
 		return s.syncMusicReplication(ctx, h, c, state, token)
 	}
 
-	// Case 3: Dump-only mode (no token, 100% CC0 core): poll LATEST and import
-	// only when a newer twice-weekly snapshot is published.
+	// Case 3: Dump-only mode (no token, 100% CC0 core): finish any pending
+	// replication projection first, then poll LATEST and import only when a
+	// newer twice-weekly snapshot is published.
+	if err := s.projectMusicReplication(ctx, h, music.SelectionFromConfig(c), c.AutoMatch); err != nil {
+		return err
+	}
 	h.checkpoint(ctx, "music_snapshot")
 	latest, err := s.fetchLatestMusicSnapshot(ctx, h)
 	if err != nil {
@@ -163,7 +166,7 @@ func (s *musicSync) SyncMusic(ctx context.Context, trigger string) (syncErr erro
 		h.checkpoint(ctx, "up_to_date")
 		return s.DB.Metadata.Music.TouchMusicCheck(ctx)
 	}
-	return s.importMusicSnapshot(ctx, h, c, latest, "")
+	return s.importMusicSnapshot(ctx, h, c, latest, "", false)
 }
 
 func (s *musicSync) musicExportBaseURL() string {
@@ -181,7 +184,7 @@ func (s *musicSync) musicReplicationBaseURL() string {
 }
 
 func (s *musicSync) musicRequest(phase, label, endpoint string) catalogRequest {
-	request := catalogRequest{client: s.MusicHTTP, wait: s.musicRate.wait, phase: phase, label: label, endpoint: endpoint, kept: musicImportRestarts}
+	request := catalogRequest{client: s.MusicHTTP, wait: s.musicRate.wait, phase: phase, label: label, endpoint: endpoint, kept: progressPreserved}
 	if s.MusicExportBase == "" {
 		request.redirect = trustedMusicExport
 	}
@@ -209,6 +212,21 @@ func (s *musicSync) fetchLatestMusicSnapshot(ctx context.Context, h *operationHi
 }
 
 func (s *musicSync) syncMusicExport(ctx context.Context, h *operationHistory, c model.AIOConfig, state model.MusicStatus, recoveryReason string) error {
+	sel := music.SelectionFromConfig(c)
+	// Resume an interrupted fullexport for the same selection before polling
+	// LATEST. Already completed phases (core dump, covers, projected chunks)
+	// are skipped; if the dated snapshot expired upstream, fall back cleanly.
+	if state.DumpSnapshot != "" && state.DumpStep != "" && !state.SchemaUnsupported &&
+		(state.Selection == "" || state.Selection == sel.Key()) &&
+		(state.DumpStep != "dump" || state.Position > 0 || len(state.DumpTablesDone) > 0) {
+		err := s.importMusicSnapshot(ctx, h, c, state.DumpSnapshot, recoveryReason, true)
+		if !errors.Is(err, errMusicExportReplaced) {
+			return err
+		}
+		if err = s.DB.Metadata.Music.RestartMusicDump(ctx); err != nil {
+			return err
+		}
+	}
 	h.checkpoint(ctx, "music_snapshot")
 	snapshot, err := s.fetchLatestMusicSnapshot(ctx, h)
 	if err != nil {
@@ -222,78 +240,113 @@ func (s *musicSync) syncMusicExport(ctx context.Context, h *operationHistory, c 
 		}
 		return s.DB.Metadata.Music.MarkMusicNeedsExport(ctx, recoveryReason, message, state.SchemaUnsupported, time.Now().Add(6*time.Hour))
 	}
-	return s.importMusicSnapshot(ctx, h, c, snapshot, recoveryReason)
+	return s.importMusicSnapshot(ctx, h, c, snapshot, recoveryReason, false)
 }
 
 func musicNeedsNewerExport(published, latest string, recoveringContinuity bool) bool {
 	return published != "" && (latest < published || (recoveringContinuity && latest == published))
 }
 
-func (s *musicSync) importMusicSnapshot(ctx context.Context, h *operationHistory, c model.AIOConfig, snapshot, recoveryReason string) error {
+func (s *musicSync) importMusicSnapshot(ctx context.Context, h *operationHistory, c model.AIOConfig, snapshot, recoveryReason string, resuming bool) error {
 	var snapshotAt *time.Time
 	if at, ok := music.ExportDate(snapshot); ok {
 		snapshotAt = &at
 	}
 	sel := music.SelectionFromConfig(c)
-	gen, err := s.DB.Metadata.Music.BeginMusicDump(ctx, sel, recoveryReason)
+	cp, err := s.DB.Metadata.Music.BeginMusicDump(ctx, snapshot, sel, recoveryReason)
 	if err != nil {
 		return err
+	}
+	gen := cp.Generation
+	step := cp.DumpStep
+	header := music.DumpHeader{
+		SchemaSequence:      cp.DumpSchemaSequence,
+		ReplicationSequence: cp.DumpReplicationSequence,
+	}
+	if cp.DumpTimestamp != nil {
+		header.Timestamp = *cp.DumpTimestamp
 	}
 
 	h.run.Results["full_import"] = 1
 
 	// Phase 1: Stream mbdump.tar.bz2 (Core CC0 tables only).
-	h.checkpoint(ctx, "music_dump")
-	coreURL := s.musicExportBaseURL() + "/" + snapshot + "/mbdump.tar.bz2"
-	header, err := s.streamMusicArchive(ctx, h, "music_dump", coreURL, music.WatchedCoreTables, gen)
-	if err != nil {
-		return err
-	}
-	// Phase 2: Stream mbdump-cover-art-archive.tar.bz2 (optional, on by default).
-	if c.MusicBrainzIncludeCovers {
-		if err = s.DB.Metadata.Music.SetMusicPhase(ctx, "covers"); err != nil {
-			return err
-		}
-		h.checkpoint(ctx, "music_covers")
-		coverURL := s.musicExportBaseURL() + "/" + snapshot + "/mbdump-cover-art-archive.tar.bz2"
-		covers, err := s.streamMusicArchive(ctx, h, "music_covers", coverURL, music.WatchedCoverTables, gen)
+	if step == "dump" {
+		h.checkpoint(ctx, "music_dump")
+		coreURL := s.musicExportBaseURL() + "/" + snapshot + "/mbdump.tar.bz2"
+		resume := music.DumpResume{TablesDone: cp.DumpTablesDone, Table: cp.DumpTable, Line: cp.DumpLine}
+		header, err = s.streamMusicArchive(ctx, h, "music_dump", coreURL, music.WatchedCoreTables, gen, resume, resuming)
 		if err != nil {
 			return err
 		}
-		if covers.SchemaSequence != header.SchemaSequence || (covers.ReplicationSequence > 0 && covers.ReplicationSequence != header.ReplicationSequence) {
-			return &catalogError{message: "The MusicBrainz and cover art archives describe different snapshots. " + musicImportRestarts}
+		if err = s.DB.Metadata.Music.CompleteMusicCoreDump(ctx, gen, header, c.MusicBrainzIncludeCovers); err != nil {
+			return err
 		}
+		if c.MusicBrainzIncludeCovers {
+			step = "covers"
+		} else {
+			step = "projecting"
+		}
+		cp.DumpTablesDone, cp.DumpTable, cp.DumpLine = nil, "", 0
+	}
+
+	// Phase 2: Stream mbdump-cover-art-archive.tar.bz2 (optional, on by default).
+	if step == "covers" {
+		if c.MusicBrainzIncludeCovers {
+			h.checkpoint(ctx, "music_covers")
+			coverURL := s.musicExportBaseURL() + "/" + snapshot + "/mbdump-cover-art-archive.tar.bz2"
+			resume := music.DumpResume{TablesDone: cp.DumpTablesDone, Table: cp.DumpTable, Line: cp.DumpLine}
+			covers, err := s.streamMusicArchive(ctx, h, "music_covers", coverURL, music.WatchedCoverTables, gen, resume, resuming)
+			if err != nil {
+				return err
+			}
+			if covers.SchemaSequence != header.SchemaSequence || (covers.ReplicationSequence > 0 && covers.ReplicationSequence != header.ReplicationSequence) {
+				_ = s.DB.Metadata.Music.RestartMusicDump(ctx)
+				return &catalogError{message: "The MusicBrainz and cover art archives describe different snapshots. The current catalog is preserved; the import will start again."}
+			}
+		}
+		if err = s.DB.Metadata.Music.CompleteMusicCoverDump(ctx, gen); err != nil {
+			return err
+		}
+		step = "projecting"
 	}
 
 	// Phase 3: Project filtered release groups into aiosources.aio_works.
-	if err = s.DB.Metadata.Music.SetMusicPhase(ctx, "projecting"); err != nil {
-		return err
-	}
-	h.checkpoint(ctx, "music_projecting")
-	lastHistory := time.Now()
-	if _, _, _, err = s.DB.Metadata.Music.ProjectMusicCatalog(ctx, gen, sel, func(projected int64) {
-		h.run.Processed += projected
-		if time.Since(lastHistory) >= 5*time.Second {
-			h.checkpoint(ctx, "music_projecting")
-			lastHistory = time.Now()
+	if step == "projecting" {
+		h.checkpoint(ctx, "music_projecting")
+		lastHistory := time.Now()
+		if _, _, _, err = s.DB.Metadata.Music.ProjectMusicCatalog(ctx, gen, sel, func(projected int64) {
+			h.run.Processed += projected
+			if c.AutoMatch {
+				s.queueAutomaticMatching(ctx)
+			}
+			if time.Since(lastHistory) >= 5*time.Second {
+				h.checkpoint(ctx, "music_projecting")
+				lastHistory = time.Now()
+			}
+		}); err != nil {
+			return err
 		}
-	}); err != nil {
-		return err
+		if err = s.DB.Metadata.Music.SetMusicDumpStep(ctx, gen, "cleanup"); err != nil {
+			return err
+		}
+		step = "cleanup"
 	}
 
 	// Phase 4: Prune old generation rows & commit final state + backfill queue.
-	if err = s.DB.Metadata.Music.SetMusicPhase(ctx, "cleanup"); err != nil {
-		return err
+	if step == "cleanup" {
+		h.checkpoint(ctx, "music_cleanup")
+		if err = s.DB.Metadata.Music.FinishMusicDump(ctx, gen, header, snapshot, snapshotAt, sel); err != nil {
+			return err
+		}
 	}
-	h.checkpoint(ctx, "music_cleanup")
-	if err = s.DB.Metadata.Music.FinishMusicDump(ctx, gen, header, snapshot, snapshotAt, sel); err != nil {
-		return err
+	if c.AutoMatch {
+		s.queueAutomaticMatching(ctx)
 	}
 	h.checkpoint(ctx, "completed")
 	return nil
 }
 
-func (s *musicSync) streamMusicArchive(ctx context.Context, h *operationHistory, callName, endpoint string, watched map[string]bool, gen int64) (music.DumpHeader, error) {
+func (s *musicSync) streamMusicArchive(ctx context.Context, h *operationHistory, callName, endpoint string, watched map[string]bool, gen int64, resume music.DumpResume, resuming bool) (music.DumpHeader, error) {
 	request := s.musicRequest(callName, "MusicBrainz export", endpoint)
 	request.archive = true
 	res, err := s.openCatalog(ctx, h, request)
@@ -302,10 +355,13 @@ func (s *musicSync) streamMusicArchive(ctx context.Context, h *operationHistory,
 	}
 	defer res.close()
 	if res.StatusCode != http.StatusOK {
+		if resuming && (res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone) {
+			return music.DumpHeader{}, errMusicExportReplaced
+		}
 		return music.DumpHeader{}, res.rejected()
 	}
 	lastHistory := time.Now()
-	header, err := music.StreamDumpArchive(res.ctx, res.body, watched, 2000, func(batch music.DumpTableBatch) error {
+	header, err := music.StreamDumpArchive(res.ctx, res.body, watched, 2000, resume, func(batch music.DumpTableBatch) error {
 		if err := s.DB.Metadata.Music.SaveMusicDumpBatch(ctx, gen, batch); err != nil {
 			return err
 		}
@@ -322,12 +378,32 @@ func (s *musicSync) streamMusicArchive(ctx context.Context, h *operationHistory,
 	return header, err
 }
 
+func (s *musicSync) projectMusicReplication(ctx context.Context, h *operationHistory, sel music.ImportSelection, autoMatch bool) error {
+	lastHistory := time.Now()
+	_, err := s.DB.Metadata.Music.ProjectMusicReplication(ctx, sel, func(projected int64) {
+		h.run.Processed += projected
+		if autoMatch {
+			s.queueAutomaticMatching(ctx)
+		}
+		if time.Since(lastHistory) >= 5*time.Second {
+			h.checkpoint(ctx, "music_replication")
+			lastHistory = time.Now()
+		}
+	})
+	return err
+}
+
 func (s *musicSync) syncMusicReplication(ctx context.Context, h *operationHistory, c model.AIOConfig, state model.MusicStatus, token string) error {
 	if err := s.DB.Metadata.Music.SetMusicPhase(ctx, "replication"); err != nil {
 		return err
 	}
 	h.checkpoint(ctx, "music_replication")
 	sel := music.SelectionFromConfig(c)
+	// Finish projecting any packet staged before an interruption before
+	// requesting the next hourly packet.
+	if err := s.projectMusicReplication(ctx, h, sel, c.AutoMatch); err != nil {
+		return err
+	}
 	seq := state.ReplicationSequence
 	applied := 0
 
@@ -371,21 +447,26 @@ func (s *musicSync) syncMusicReplication(ctx context.Context, h *operationHistor
 			if state.SchemaSequence > 0 && packet.SchemaSequence != state.SchemaSequence {
 				return s.syncMusicExport(ctx, h, c, state, "schema_upgrade")
 			}
-			affected, err := s.DB.Metadata.Music.ApplyMusicReplicationPacket(ctx, packet, sel)
-			if err != nil {
+			if err := s.DB.Metadata.Music.StageMusicReplicationPacket(ctx, packet); err != nil {
 				return err
 			}
+			ts := packet.Timestamp
+			schemaSeq := packet.SchemaSequence
+			// Release parsed packet changes before projecting affected release groups.
+			packet = music.ReplicationPacket{}
 			seq = nextSeq
 			applied++
 			h.run.Results["packets_applied"]++
-			h.run.Processed += int64(affected)
-			h.checkpoint(ctx, "music_replication")
-			if !packet.Timestamp.IsZero() {
-				ts := packet.Timestamp
-				state.ChangesThrough = &ts
+			if !ts.IsZero() {
+				t := ts
+				state.ChangesThrough = &t
 			}
 			state.ReplicationSequence = seq
-			state.SchemaSequence = packet.SchemaSequence
+			state.SchemaSequence = schemaSeq
+			if err := s.projectMusicReplication(ctx, h, sel, c.AutoMatch); err != nil {
+				return err
+			}
+			h.checkpoint(ctx, "music_replication")
 		default:
 			return &catalogError{message: fmt.Sprintf("MusicBrainz Live Data Feed returned HTTP %d.", status)}
 		}

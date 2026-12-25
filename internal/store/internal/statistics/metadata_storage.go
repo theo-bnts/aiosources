@@ -25,7 +25,7 @@ const (
 	videoMetadataRelations      = videoInformationRelations + "," + CatalogQueueRelations
 	gameMetadataRelations       = `'igdb_state'`
 	softwareMetadataRelations   = `'sw_sync_state','sw_source_entries','sw_icons','sw_catalog','sw_aliases','sw_external_ids'`
-	musicMetadataRelations      = `'mb_state','mb_lookups','mb_artists','mb_aliases','mb_artist_credits','mb_artist_credit_names','mb_labels','mb_release_groups','mb_release_group_secondary_types','mb_releases','mb_release_years','mb_release_labels','mb_mediums','mb_urls','mb_entity_urls','mb_redirects','mb_cover_art','mb_rg_cover_art'`
+	musicMetadataRelations      = `'mb_state','mb_lookups','mb_artists','mb_aliases','mb_artist_credits','mb_artist_credit_names','mb_labels','mb_release_groups','mb_release_group_secondary_types','mb_releases','mb_release_years','mb_release_labels','mb_mediums','mb_urls','mb_entity_urls','mb_redirects','mb_cover_art','mb_rg_cover_art','mb_replication_queue','mb_replication_deletes'`
 	bookMetadataRelations       = `'ol_import_references','ol_redirects','ol_authors','ol_editions','ol_import_state','ol_changes_state','ol_change_jobs','ol_change_job_counts','ol_deleted'`
 )
 

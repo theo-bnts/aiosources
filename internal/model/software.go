@@ -48,6 +48,8 @@ type SoftwareHints struct {
 type SoftwareStatus struct {
 	Selection             string     `json:"-"`
 	Generation            int64      `json:"-"`
+	MergeGeneration       int64      `json:"-"`
+	ProjectAfter          string     `json:"-"`
 	Running               bool       `json:"running"`
 	Complete              bool       `json:"complete"`
 	Works                 int64      `json:"works"`

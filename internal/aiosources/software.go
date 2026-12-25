@@ -223,7 +223,7 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 	}
 
 	sel := software.SelectionFromConfig(c)
-	needReproject := !state.Complete || state.NeedsFullImport || (state.Selection != "" && state.Selection != sel.Key())
+	needReproject := !state.Complete || state.NeedsFullImport || state.MergeGeneration > 0 || (state.Selection != "" && state.Selection != sel.Key())
 	recoveryReason := state.RecoveryReason
 	if c.SoftwareIncludeNVD && state.NVDChangesThrough != nil && time.Since(*state.NVDChangesThrough) > software.MaxNVDIncrementalWindow {
 		recoveryReason = "nvd_window_exceeded"
@@ -309,24 +309,39 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		return s.DB.Metadata.Software.TouchSoftwareCheck(ctx)
 	}
 
-	// Phase: Deterministic cross-source fusion and projection into aio_works.
-	if err = s.DB.Metadata.Software.SetSoftwarePhase(ctx, "merging"); err != nil {
-		return err
+	// Phase: Deterministic cross-source fusion staged into sw_catalog (skipped
+	// when resuming an interrupted projection whose sources did not change).
+	projGen := int64(0)
+	if !staged && state.MergeGeneration > 0 && (state.Selection == "" || state.Selection == sel.Key()) {
+		projGen = state.MergeGeneration
+	} else {
+		if err = s.DB.Metadata.Software.SetSoftwarePhase(ctx, "merging"); err != nil {
+			return err
+		}
+		h.checkpoint(ctx, "software_merging")
+		entries, icons, err := s.DB.Metadata.Software.LoadSoftwareStaging(ctx, c.SoftwareIncludeNVD, c.SoftwareIncludeIcons)
+		if err != nil {
+			return err
+		}
+		merged, mStats := software.MergeCatalog(entries, icons, sel)
+		entries, icons = nil, nil
+		if err = s.DB.Metadata.Software.StageMergedSoftwareCatalog(ctx, gen, merged, mStats); err != nil {
+			return err
+		}
+		merged = nil
+		projGen = gen
 	}
-	h.checkpoint(ctx, "software_merging")
-	entries, icons, err := s.DB.Metadata.Software.LoadSoftwareStaging(ctx, c.SoftwareIncludeNVD, c.SoftwareIncludeIcons)
-	if err != nil {
-		return err
-	}
-	merged, mStats := software.MergeCatalog(entries, icons, sel)
 
 	if err = s.DB.Metadata.Software.SetSoftwarePhase(ctx, "projecting"); err != nil {
 		return err
 	}
 	h.checkpoint(ctx, "software_projecting")
 	lastHistory := time.Now()
-	if err = s.DB.Metadata.Software.ProjectSoftwareCatalog(ctx, gen, merged, mStats, func(projected int64) {
+	if err = s.DB.Metadata.Software.ProjectSoftwareCatalog(ctx, projGen, func(projected int64) {
 		h.run.Processed += projected
+		if c.AutoMatch {
+			s.queueAutomaticMatching(ctx)
+		}
 		if time.Since(lastHistory) >= 5*time.Second {
 			h.checkpoint(ctx, "software_projecting")
 			lastHistory = time.Now()
@@ -340,8 +355,11 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		return err
 	}
 	h.checkpoint(ctx, "software_cleanup")
-	if err = s.DB.Metadata.Software.FinishSoftwareSync(ctx, gen, sel); err != nil {
+	if err = s.DB.Metadata.Software.FinishSoftwareSync(ctx, gen, projGen, sel); err != nil {
 		return err
+	}
+	if c.AutoMatch {
+		s.queueAutomaticMatching(ctx)
 	}
 	h.checkpoint(ctx, "completed")
 	return nil

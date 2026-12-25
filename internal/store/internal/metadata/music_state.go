@@ -11,17 +11,28 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-func (s *Music) MusicStatus(ctx context.Context) (model.MusicStatus, error) {
+const clearMusicDumpCheckpointSQL = `dump_snapshot='',dump_step='',dump_tables_done='{}'::text[],dump_table='',dump_line=0,dump_schema_sequence=0,dump_replication_sequence=0,dump_timestamp=NULL,project_after=0,pruned_generation=0`
+
+const musicStatusSQL = `SELECT complete,works,releases,artists,labels,covers,imported,position,filtered,skipped,
+ phase,selection,snapshot,snapshot_at,replication_sequence,schema_sequence,generation,
+ dump_snapshot,dump_step,dump_tables_done,dump_table,dump_line,dump_schema_sequence,dump_replication_sequence,dump_timestamp,project_after,pruned_generation,
+ last_import,last_sync,changes_through,last_packet_at,needs_export,recovery_reason,schema_unsupported,retry_at,provider_retry_at,error
+ FROM aiosources.mb_state WHERE singleton`
+
+func scanMusicStatus(row pgx.Row) (model.MusicStatus, error) {
 	var v model.MusicStatus
-	err := s.pool.QueryRow(ctx, `SELECT complete,works,releases,artists,labels,covers,imported,position,filtered,skipped,
- phase,selection,snapshot,snapshot_at,replication_sequence,schema_sequence,generation,last_import,last_sync,
- changes_through,last_packet_at,needs_export,recovery_reason,schema_unsupported,retry_at,provider_retry_at,error
- FROM aiosources.mb_state WHERE singleton`).Scan(
+	err := row.Scan(
 		&v.Complete, &v.Works, &v.Releases, &v.Artists, &v.Labels, &v.Covers, &v.Imported, &v.Position, &v.Filtered, &v.Skipped,
 		&v.Phase, &v.Selection, &v.Snapshot, &v.SnapshotAt, &v.ReplicationSequence, &v.SchemaSequence, &v.Generation,
+		&v.DumpSnapshot, &v.DumpStep, &v.DumpTablesDone, &v.DumpTable, &v.DumpLine, &v.DumpSchemaSequence, &v.DumpReplicationSequence, &v.DumpTimestamp, &v.ProjectAfter, &v.PrunedGeneration,
 		&v.LastImport, &v.LastSync, &v.ChangesThrough, &v.LastPacketAt, &v.NeedsExport, &v.RecoveryReason,
 		&v.SchemaUnsupported, &v.RetryAt, &v.ProviderRetryAt, &v.Error,
 	)
+	return v, err
+}
+
+func (s *Music) MusicStatus(ctx context.Context) (model.MusicStatus, error) {
+	v, err := scanMusicStatus(s.pool.QueryRow(ctx, musicStatusSQL))
 	return v, postgres.Wrap("read music information status", err)
 }
 
@@ -33,7 +44,9 @@ func (s *Music) NextMusicUpdate(ctx context.Context, minutes int, live bool) (ti
 	// An export-only catalog follows the bulk polling interval until it has
 	// both a Live Data Feed token and a published replication sequence.
 	err := s.pool.QueryRow(ctx, `SELECT GREATEST(retry_at,provider_retry_at,
- CASE WHEN NOT complete OR needs_export OR sync_failures>0 THEN now()
+ CASE WHEN NOT complete OR needs_export OR dump_snapshot<>'' OR sync_failures>0
+  OR EXISTS(SELECT 1 FROM aiosources.mb_replication_queue)
+  OR EXISTS(SELECT 1 FROM aiosources.mb_replication_deletes) THEN now()
       WHEN $2 AND replication_sequence>0 THEN COALESCE(GREATEST(last_sync,checked_at)+make_interval(mins=>$1),now())
       ELSE COALESCE(GREATEST(last_sync,checked_at)+make_interval(mins=>GREATEST($1,360)),now())
  END) FROM aiosources.mb_state WHERE singleton`, minutes, live).Scan(&next)
@@ -50,7 +63,13 @@ func (s *Music) MusicDue(ctx context.Context, minutes int, live bool) (bool, err
 
 func PrepareMusicImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig) error {
 	key := music.SelectionFromConfig(c).Key()
-	_, err := tx.Exec(ctx, `UPDATE aiosources.mb_state SET selection=$1,complete=FALSE,`+catalogSettledSQL+` WHERE singleton`, key)
+	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_replication_queue`); err != nil {
+		return postgres.Wrap("prepare music catalog filters", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.mb_replication_deletes`); err != nil {
+		return postgres.Wrap("prepare music catalog filters", err)
+	}
+	_, err := tx.Exec(ctx, `UPDATE aiosources.mb_state SET selection=$1,complete=FALSE,`+clearMusicDumpCheckpointSQL+`,`+catalogSettledSQL+` WHERE singleton`, key)
 	return postgres.Wrap("prepare music catalog filters", err)
 }
 
@@ -65,18 +84,114 @@ func (s *Music) BeginMusicSync(ctx context.Context) (int, error) {
 	return attempt, postgres.Wrap("start music information update", err)
 }
 
-func (s *Music) BeginMusicDump(ctx context.Context, sel music.ImportSelection, recoveryReason string) (int64, error) {
-	var gen int64
-	phase := "dump"
-	if recoveryReason != "" {
-		phase = "recovery"
+// BeginMusicDump starts a new snapshot import or resumes an interrupted one
+// for the same snapshot and catalog selection without discarding committed
+// dump tables, lines or projected release groups.
+func (s *Music) BeginMusicDump(ctx context.Context, snapshot string, sel music.ImportSelection, recoveryReason string) (model.MusicStatus, error) {
+	tx, err := s.worker.Begin(ctx)
+	if err != nil {
+		return model.MusicStatus{}, postgres.Wrap("begin music catalog import", err)
 	}
-	err := s.worker.QueryRow(ctx, `UPDATE aiosources.mb_state SET generation=generation+1,phase=$1,
+	defer postgres.Rollback(tx)
+
+	var gen int64
+	var curSel, curSnapshot, curStep string
+	if err = tx.QueryRow(ctx, `SELECT generation,selection,dump_snapshot,dump_step FROM aiosources.mb_state WHERE singleton FOR UPDATE`).Scan(&gen, &curSel, &curSnapshot, &curStep); err != nil {
+		return model.MusicStatus{}, postgres.Wrap("begin music catalog import", err)
+	}
+	selKey := sel.Key()
+	if snapshot != "" && curSnapshot == snapshot && curStep != "" && gen > 0 && (curSel == "" || curSel == selKey) {
+		phase := curStep
+		if phase == "dump" && recoveryReason != "" {
+			phase = "recovery"
+		}
+		if _, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET phase=$1,
+ complete=complete AND (selection='' OR selection=$2),selection=$2,
+ needs_export=TRUE,recovery_reason=CASE WHEN $3<>'' THEN $3 ELSE recovery_reason END,
+ schema_unsupported=FALSE,error='',checked_at=now()
+ WHERE singleton`, phase, selKey, recoveryReason); err != nil {
+			return model.MusicStatus{}, postgres.Wrap("resume music catalog import", err)
+		}
+	} else {
+		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.mb_replication_queue`); err != nil {
+			return model.MusicStatus{}, postgres.Wrap("begin music catalog import", err)
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.mb_replication_deletes`); err != nil {
+			return model.MusicStatus{}, postgres.Wrap("begin music catalog import", err)
+		}
+		phase := "dump"
+		if recoveryReason != "" {
+			phase = "recovery"
+		}
+		if _, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET generation=generation+1,phase=$1,
  complete=complete AND (selection='' OR selection=$2),selection=$2,
  imported=0,position=0,filtered=0,skipped=0,needs_export=TRUE,
- recovery_reason=$3,schema_unsupported=FALSE,error='',checked_at=now()
- WHERE singleton RETURNING generation`, phase, sel.Key(), recoveryReason).Scan(&gen)
-	return gen, postgres.Wrap("begin music catalog import", err)
+ recovery_reason=$3,schema_unsupported=FALSE,error='',checked_at=now(),
+ dump_snapshot=$4,dump_step='dump',dump_tables_done='{}'::text[],dump_table='',dump_line=0,
+ dump_schema_sequence=0,dump_replication_sequence=0,dump_timestamp=NULL,project_after=0,pruned_generation=0
+ WHERE singleton`, phase, selKey, recoveryReason, snapshot); err != nil {
+			return model.MusicStatus{}, postgres.Wrap("begin music catalog import", err)
+		}
+	}
+	state, err := scanMusicStatus(tx.QueryRow(ctx, musicStatusSQL))
+	if err != nil {
+		return model.MusicStatus{}, postgres.Wrap("read music dump checkpoint", err)
+	}
+	return state, postgres.Wrap("begin music catalog import", tx.Commit(ctx))
+}
+
+// RestartMusicDump drops an unfinished snapshot checkpoint so the next attempt
+// starts cleanly from the latest published fullexport.
+func (s *Music) RestartMusicDump(ctx context.Context) error {
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET `+clearMusicDumpCheckpointSQL+` WHERE singleton`)
+	return postgres.Wrap("restart music dump checkpoint", err)
+}
+
+func (s *Music) CompleteMusicCoreDump(ctx context.Context, generation int64, header music.DumpHeader, includeCovers bool) error {
+	nextStep := "projecting"
+	if includeCovers {
+		nextStep = "covers"
+	}
+	var ts *time.Time
+	if !header.Timestamp.IsZero() {
+		t := header.Timestamp
+		ts = &t
+	}
+	tag, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET
+ dump_step=$1,phase=$1,dump_tables_done='{}'::text[],dump_table='',dump_line=0,
+ dump_schema_sequence=$2,dump_replication_sequence=$3,dump_timestamp=$4
+ WHERE singleton AND generation=$5`, nextStep, header.SchemaSequence, header.ReplicationSequence, ts, generation)
+	if err != nil {
+		return postgres.Wrap("complete music core dump", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return model.ErrConflict
+	}
+	return nil
+}
+
+func (s *Music) CompleteMusicCoverDump(ctx context.Context, generation int64) error {
+	tag, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET
+ dump_step='projecting',phase='projecting',dump_tables_done='{}'::text[],dump_table='',dump_line=0
+ WHERE singleton AND generation=$1`, generation)
+	if err != nil {
+		return postgres.Wrap("complete music cover dump", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return model.ErrConflict
+	}
+	return nil
+}
+
+func (s *Music) SetMusicDumpStep(ctx context.Context, generation int64, step string) error {
+	tag, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET dump_step=$1,phase=$1 WHERE singleton AND generation=$2`, step, generation)
+	if err != nil {
+		return postgres.Wrap("update music dump step", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return model.ErrConflict
+	}
+	return nil
 }
 
 func (s *Music) SetMusicPhase(ctx context.Context, phase string) error {
@@ -85,7 +200,7 @@ func (s *Music) SetMusicPhase(ctx context.Context, phase string) error {
 }
 
 func (s *Music) MarkMusicNeedsExport(ctx context.Context, reason, message string, schemaUnsupported bool, retryAt time.Time) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',needs_export=TRUE,recovery_reason=$1,schema_unsupported=$2,error=$3,retry_at=$4,sync_failures=0,checked_at=now() WHERE singleton`,
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET phase='idle',needs_export=TRUE,recovery_reason=$1,schema_unsupported=$2,error=$3,retry_at=$4,sync_failures=0,checked_at=now(),`+clearMusicDumpCheckpointSQL+` WHERE singleton`,
 		reason, schemaUnsupported, message, retryAt)
 	return postgres.Wrap("mark music recovery needed", err)
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/music"
@@ -157,12 +158,8 @@ func (rg projectedReleaseGroup) toWork() model.AIOWork {
 	}
 }
 
-type sqlQueryer interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-}
-
-func readProjectedMusicChunk(ctx context.Context, q sqlQueryer, includeCovers bool, rgIDs []int) ([]projectedReleaseGroup, error) {
-	rows, err := q.Query(ctx, projectMusicChunkSQL+` WHERE rg.id=ANY($2::int[]) ORDER BY rg.id`, includeCovers, rgIDs)
+func readProjectedMusicChunk(ctx context.Context, pool *pgxpool.Pool, includeCovers bool, rgIDs []int) ([]projectedReleaseGroup, error) {
+	rows, err := pool.Query(ctx, projectMusicChunkSQL+` WHERE rg.id=ANY($2::int[]) ORDER BY rg.id`, includeCovers, rgIDs)
 	if err != nil {
 		return nil, postgres.Wrap("read music projection rows", err)
 	}
@@ -188,13 +185,23 @@ func readProjectedMusicChunk(ctx context.Context, q sqlQueryer, includeCovers bo
 	return ordered, nil
 }
 
-// ProjectMusicCatalog materializes the validated snapshot into searchable works.
+// ProjectMusicCatalog materializes the validated snapshot into searchable works,
+// persisting project_after per 500-group chunk so interrupted projections resume.
 func (s *Music) ProjectMusicCatalog(ctx context.Context, generation int64, sel music.ImportSelection, onChunk func(int64)) (worksCount, filteredCount, coversCount int64, err error) {
-	if err = s.pruneMusicDumpRows(ctx, generation, sel.IncludeCovers); err != nil {
-		return 0, 0, 0, err
+	var prunedGen int64
+	var after int
+	if err = s.worker.QueryRow(ctx, `SELECT pruned_generation,project_after FROM aiosources.mb_state WHERE singleton AND generation=$1`, generation).Scan(&prunedGen, &after); err != nil {
+		return 0, 0, 0, postgres.Wrap("read music projection cursor", err)
+	}
+	if prunedGen != generation {
+		if err = s.pruneMusicDumpRows(ctx, generation, sel.IncludeCovers); err != nil {
+			return 0, 0, 0, err
+		}
+		if _, err = s.worker.Exec(ctx, `UPDATE aiosources.mb_state SET pruned_generation=$1 WHERE singleton AND generation=$1`, generation); err != nil {
+			return 0, 0, 0, postgres.Wrap("save music prune checkpoint", err)
+		}
 	}
 
-	after := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return worksCount, filteredCount, coversCount, err
@@ -211,7 +218,6 @@ func (s *Music) ProjectMusicCatalog(ctx context.Context, generation int64, sel m
 				return worksCount, filteredCount, coversCount, err
 			}
 			chunk = append(chunk, id)
-			after = id
 		}
 		err = rows.Err()
 		rows.Close()
@@ -236,15 +242,20 @@ func (s *Music) ProjectMusicCatalog(ctx context.Context, generation int64, sel m
 			postgres.Rollback(tx)
 			return worksCount, filteredCount, coversCount, err
 		}
-		if f > 0 {
-			if _, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET filtered=filtered+$1 WHERE singleton`, f); err != nil {
-				postgres.Rollback(tx)
-				return worksCount, filteredCount, coversCount, err
-			}
+		lastID := chunk[len(chunk)-1]
+		tag, err := tx.Exec(ctx, `UPDATE aiosources.mb_state SET filtered=filtered+$1,project_after=$2 WHERE singleton AND generation=$3`, f, lastID, generation)
+		if err != nil {
+			postgres.Rollback(tx)
+			return worksCount, filteredCount, coversCount, err
+		}
+		if tag.RowsAffected() != 1 {
+			postgres.Rollback(tx)
+			return worksCount, filteredCount, coversCount, model.ErrConflict
 		}
 		if err = tx.Commit(ctx); err != nil {
 			return worksCount, filteredCount, coversCount, err
 		}
+		after = lastID
 		worksCount += w
 		filteredCount += f
 		coversCount += c
@@ -393,7 +404,7 @@ func writeProjectedMusicTx(ctx context.Context, tx pgx.Tx, generation int64, sel
 	}
 
 	if removeExcluded && len(excludedGIDs) > 0 {
-		delWorks, delCovers, err := deleteMusicWorksByGIDs(ctx, tx, excludedGIDs, false)
+		delWorks, delCovers, err := deleteMusicWorksByGIDs(ctx, tx, excludedGIDs)
 		if err != nil {
 			return 0, 0, 0, 0, 0, err
 		}
@@ -410,7 +421,9 @@ var moveMergedMusicAlertsSQL = moveReleaseAlertsSQL(`SELECT old.id AS old_id,kep
  JOIN aiosources.aio_works kept ON kept.media_type='music' AND kept.musicbrainz_id<>'' AND kept.musicbrainz_id=g.gid AND kept.id<>old.id
  WHERE old.media_type='music' AND old.musicbrainz_id<>'' AND old.id IN (SELECT work_id FROM aiosources.release_alerts)`)
 
-func deleteMusicWorksByGIDs(ctx context.Context, tx pgx.Tx, gids []string, lockState bool) (worksDeleted, coversDeleted int64, err error) {
+// deleteMusicWorksByGIDs retires music works inside a transaction that already
+// holds aio_state FOR UPDATE.
+func deleteMusicWorksByGIDs(ctx context.Context, tx pgx.Tx, gids []string) (worksDeleted, coversDeleted int64, err error) {
 	rows, err := tx.Query(ctx, `SELECT id,poster_path<>'' FROM aiosources.aio_works WHERE media_type='music' AND musicbrainz_id<>'' AND musicbrainz_id=ANY($1::text[])`, gids)
 	if err != nil {
 		return 0, 0, err
@@ -432,11 +445,6 @@ func deleteMusicWorksByGIDs(ctx context.Context, tx pgx.Tx, gids []string, lockS
 	rows.Close()
 	if err != nil || len(delIDs) == 0 {
 		return 0, 0, err
-	}
-	if lockState {
-		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-			return 0, 0, err
-		}
 	}
 	if err = queueAliases(ctx, tx, delIDs, nil); err != nil {
 		return 0, 0, err

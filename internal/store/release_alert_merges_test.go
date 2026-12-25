@@ -87,10 +87,11 @@ func TestReleaseAlertsFollowMergedMusic(t *testing.T) {
 	}
 	publish := func() {
 		t.Helper()
-		generation, err := db.Metadata.Music.BeginMusicDump(ctx, sel, "")
+		cp, err := db.Metadata.Music.BeginMusicDump(ctx, "", sel, "")
 		if err != nil {
 			t.Fatal(err)
 		}
+		generation := cp.Generation
 		batch.Releases = nil
 		for _, group := range batch.ReleaseGroups {
 			batch.Releases = append(batch.Releases, music.ReleaseRow{ID: group.ID, GID: "b" + group.GID[1:], ReleaseGroupID: group.ID, Name: group.Name, ArtistCredit: 20, Status: 1})
@@ -115,16 +116,37 @@ func TestReleaseAlertsFollowMergedMusic(t *testing.T) {
 	if got := followedWorks(t, ctx, db); !slices.Equal(got, []string{"export>" + kept, "live>" + second}) {
 		t.Fatalf("alerts after the export: %q", got)
 	}
-	if _, err = db.Metadata.Music.ApplyMusicReplicationPacket(ctx, music.ReplicationPacket{
+	if err = db.Metadata.Music.StageMusicReplicationPacket(ctx, music.ReplicationPacket{
 		DumpHeader: music.DumpHeader{SchemaSequence: 30, ReplicationSequence: 101, Timestamp: now},
 		Changes: []music.ReplicationChange{
 			{Schema: "musicbrainz", Table: "release_group_gid_redirect", Op: "i", NewData: map[string]any{"gid": second, "new_id": float64(32)}},
 			{Schema: "musicbrainz", Table: "release_group", Op: "d", OldData: map[string]any{"id": float64(31), "gid": second}},
 		},
-	}, sel); err != nil {
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Metadata.Music.ProjectMusicReplication(ctx, sel, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := followedWorks(t, ctx, db); !slices.Equal(got, []string{"export>" + kept, "live>" + kept}) {
 		t.Fatalf("alerts after the live update: %q", got)
+	}
+	const replacement = "44444444-2222-3333-4444-555555555555"
+	if err = db.Metadata.Music.StageMusicReplicationPacket(ctx, music.ReplicationPacket{
+		DumpHeader: music.DumpHeader{SchemaSequence: 30, ReplicationSequence: 102, Timestamp: now},
+		Changes: []music.ReplicationChange{
+			{Schema: "musicbrainz", Table: "release_group", Op: "i", NewData: map[string]any{"id": float64(33), "gid": replacement, "name": "Neon Horizon", "artist_credit": float64(20), "type": float64(1)}},
+			{Schema: "musicbrainz", Table: "release", Op: "i", NewData: map[string]any{"id": float64(43), "gid": "b4444444-2222-3333-4444-555555555555", "release_group": float64(33), "name": "Neon Horizon", "artist_credit": float64(20), "status": float64(1)}},
+			{Schema: "musicbrainz", Table: "release_group_gid_redirect", Op: "i", NewData: map[string]any{"gid": kept, "new_id": float64(33)}},
+			{Schema: "musicbrainz", Table: "release_group", Op: "d", OldData: map[string]any{"id": float64(32), "gid": kept}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Metadata.Music.ProjectMusicReplication(ctx, sel, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := followedWorks(t, ctx, db); !slices.Equal(got, []string{"export>" + replacement, "live>" + replacement}) {
+		t.Fatalf("alerts after merging into a release group created in the same packet: %q", got)
 	}
 }

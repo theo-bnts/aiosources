@@ -61,7 +61,7 @@ func (s *bookSync) syncBookExport(ctx context.Context, h *operationHistory) erro
 		return err
 	}
 	if current.DataComplete && !current.Complete {
-		return s.finishBookExport(ctx, h)
+		return s.finishBookExport(ctx, h, c.AutoMatch)
 	}
 	selection := books.SelectionFromConfig(c)
 	if current.ExportPhase <= 1 || current.Complete {
@@ -77,13 +77,13 @@ func (s *bookSync) syncBookExport(ctx context.Context, h *operationHistory) erro
 			return err
 		}
 		if state.DataComplete && !state.Complete {
-			return s.finishBookExport(ctx, h)
+			return s.finishBookExport(ctx, h, c.AutoMatch)
 		}
 		phase := state.ExportPhase
 		if selection.Filtered() && (phase == 0 || phase == 5) {
 			phase = 1
 		}
-		err = s.syncBookExportPart(ctx, h, selection, phase)
+		err = s.syncBookExportPart(ctx, h, selection, phase, c.AutoMatch)
 		if errors.Is(err, errBookExportReplaced) && !restarted {
 			restarted = true
 			if err = s.DB.Metadata.Books.RestartBookImport(ctx, c); err != nil {
@@ -132,13 +132,13 @@ func bookPartEndpoint(snapshot string, phase int) string {
 	return snapshot
 }
 
-func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, selection books.ImportSelection, phase int) error {
+func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, selection books.ImportSelection, phase int, autoMatch bool) error {
 	status, err := s.DB.Metadata.Books.OpenLibraryStatus(ctx)
 	if err != nil {
 		return err
 	}
 	if status.DataComplete && !status.Complete {
-		return s.finishBookExport(ctx, h)
+		return s.finishBookExport(ctx, h, autoMatch)
 	}
 	prior, etag, _, err := s.DB.Metadata.Books.OpenLibraryCheckpoint(ctx)
 	if err != nil {
@@ -463,15 +463,15 @@ func (s *bookSync) syncBookExportPart(ctx context.Context, h *operationHistory, 
 		if phase < 4 {
 			return nil
 		}
-		return s.finishBookExport(ctx, h)
+		return s.finishBookExport(ctx, h, autoMatch)
 	}
 	if err = s.DB.Metadata.Books.BookExportLoaded(ctx); err != nil {
 		return err
 	}
-	return s.finishBookExport(ctx, h)
+	return s.finishBookExport(ctx, h, autoMatch)
 }
 
-func (s *bookSync) finishBookExport(ctx context.Context, h *operationHistory) error {
+func (s *bookSync) finishBookExport(ctx context.Context, h *operationHistory, autoMatch bool) error {
 	state, err := s.DB.Metadata.Books.OpenLibraryStatus(ctx)
 	if err != nil {
 		return err
@@ -506,6 +506,9 @@ func (s *bookSync) finishBookExport(ctx context.Context, h *operationHistory) er
 	}
 	if err := s.DB.Metadata.Books.FinishOpenLibrary(ctx); err != nil {
 		return err
+	}
+	if autoMatch {
+		s.queueAutomaticMatching(ctx)
 	}
 	state, err = s.DB.Metadata.Books.OpenLibraryStatus(ctx)
 	if err != nil {
