@@ -463,6 +463,18 @@ export function NetworkRoutingPage() {
                 id="network-routing-antivirus"
                 data-settings-section="Antivirus"
                 title={routingOverrideTitle('Antivirus', antivirusConfigured)}
+                helpLabel="Antivirus"
+                help={
+                  <p>
+                    Server-side antivirus uploads and status polling.{' '}
+                    <Link
+                      to={routes.administration.security.antivirus.settings}
+                      className="data-link"
+                    >
+                      Open Antivirus settings
+                    </Link>
+                  </p>
+                }
               >
                 <form
                   aria-label="Antivirus"
@@ -481,15 +493,6 @@ export function NetworkRoutingPage() {
                     disabled={busy}
                     onChange={(value) => setSimpleRoute('antivirus', 'security:virustotal', value)}
                   />
-                  <p className="help">
-                    Server-side antivirus uploads and status polling.{' '}
-                    <Link
-                      to={routes.administration.security.antivirus.settings}
-                      className="data-link"
-                    >
-                      Open Antivirus settings
-                    </Link>
-                  </p>
                   {scopeFooter('antivirus')}
                 </form>
               </Disclosure>

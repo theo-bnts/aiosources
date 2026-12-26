@@ -651,6 +651,7 @@ function ProviderForm({
               />
               <DeleteSource
                 id={sourceID}
+                name={document?.provider.name || sourceID}
                 revision={revision}
                 title="Delete this source?"
                 label="Delete"

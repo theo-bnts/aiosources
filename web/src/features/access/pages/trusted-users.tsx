@@ -6,6 +6,7 @@ import { useMutation } from '@tanstack/react-query'
 
 import { api, queryClient, isConflictError, ApiError } from '@/lib/api'
 import { activeAlerts } from '@/lib/format'
+import { useNotification } from '@/lib/notifications'
 import type { TrustedUser, Items } from '@/lib/types'
 import { summarizePermissions } from '@/features/access/lib/trusted-users'
 import {
@@ -71,6 +72,7 @@ function isTrustedUserAntivirusAllowed(
 }
 
 export default function TrustedUsersPage() {
+  const notify = useNotification()
   const query = useTrustedUsers()
   const vtQuery = useVirusTotalSettings()
   const [editing, setEditing] = useState<TrustedUser | null>(null)
@@ -142,6 +144,7 @@ export default function TrustedUsersPage() {
                               method: 'DELETE',
                               body: JSON.stringify({ revision: user.revision }),
                             })
+                            notify(`Trusted user “${user.email}” deleted.`)
                             await refresh()
                           }}
                           trigger={

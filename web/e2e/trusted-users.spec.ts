@@ -238,6 +238,16 @@ test('trusted account controls fit on mobile and saved permissions remain explic
       fullPage: true,
       animations: 'disabled',
     })
+  await page.keyboard.press('Escape')
+  await expect(edit).toBeHidden()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete user' }).click()
+  await expect(
+    page.getByText('Trusted user “mobile.reader@mail.example” deleted.', { exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'mobile.reader@mail.example', exact: true }),
+  ).toHaveCount(0)
 })
 
 test('trusted personal credentials reuse the public forms and remember announces separately from anonymous visitors', async ({

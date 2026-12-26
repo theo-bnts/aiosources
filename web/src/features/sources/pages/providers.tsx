@@ -260,6 +260,7 @@ function SourceCard({
         </Button>
         <DeleteSource
           id={source.id}
+          name={name}
           revision={source.revision}
           title={`Delete source “${name}”?`}
           label="Delete source"

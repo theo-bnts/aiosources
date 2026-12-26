@@ -17,19 +17,20 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
-import { api, refreshData } from '@/lib/api'
+import { refreshData } from '@/lib/api'
 import { messageText } from '@/lib/format'
 import { minutesLabel } from '@/features/sources/lib/schedule-input'
 import { useListViewState } from '@/app/navigation/detail-navigation'
 import { filesExplorerPath } from '@/app/navigation/source-navigation'
 import { ListFilters } from '@/components/list-filters'
 import { CollectDialog, importBlockedReason } from '@/features/sources/components/collect-dialog'
+import { DeleteSource } from '@/features/sources/components/delete-source'
 import { Button } from '@/components/ui/button'
 import { PageActions } from '@/components/page-actions'
 import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { ConfirmAction, Empty, ErrorNotice, Loading, ResultCount } from '@/components/common'
+import { Empty, ErrorNotice, Loading, ResultCount } from '@/components/common'
 
 import { useRemoteList } from '@/features/sources/lib/use-remote-list'
 import { RemoteDocument } from '@/features/sources/components/remote-editor'
@@ -182,11 +183,13 @@ export default function RemotesPage() {
                       </Link>
                     </Button>
                   )}
-                  <ConfirmAction
+                  <DeleteSource
+                    id={remote.id}
+                    name={remote.name || remote.id}
+                    revision={remote.revision}
+                    remote
                     title={`Delete remote catalog “${remote.name || remote.id}”?`}
-                    description="The connection, imported torrents, synchronization history, saved progress and local identifications will be permanently deleted. Secrets, shared metadata and debrid caches are kept. Access configured only for this source is revoked. This cannot be undone."
                     label="Delete remote catalog"
-                    variant="destructive"
                     trigger={
                       <Button
                         size="sm"
@@ -197,13 +200,6 @@ export default function RemotesPage() {
                         Delete
                       </Button>
                     }
-                    action={async () => {
-                      await api<void>(`/providers/${encodeURIComponent(remote.id)}`, {
-                        method: 'DELETE',
-                        body: JSON.stringify({ revision: remote.revision }),
-                      })
-                      await refreshData()
-                    }}
                   />
                 </div>
               </section>

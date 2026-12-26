@@ -228,6 +228,9 @@ test('deleting an edited source removes its data, retains secrets and returns to
   await expect(confirm).toContainText('Stored secrets')
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/settings\?q=Disposable$/)
+  await expect(
+    page.getByText('Source “Disposable archive” deleted.', { exact: true }),
+  ).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Unsaved changes', exact: true })).toHaveCount(0)
   expect((await page.request.get('/api/runs/disposable-run')).status()).toBe(404)
   expect((await page.request.get('/api/providers/disposable')).status()).toBe(404)

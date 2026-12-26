@@ -6,7 +6,7 @@ import { SettingsSections } from '@/features/settings/components/settings-sectio
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { api, AUTO_REFRESH_INTERVAL, isRevisionConflict, queryClient } from '@/lib/api'
+import { api, AUTO_REFRESH_INTERVAL, isRevisionConflict, refreshData } from '@/lib/api'
 import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ConfirmAction, ErrorNotice, Loading } from '@/components/common'
@@ -101,7 +101,7 @@ export function StorageSettingsPanel() {
       body: JSON.stringify({ revision: query.data.settings.revision, confirm: true }),
     })
     notify('Source data reset.')
-    await queryClient.invalidateQueries()
+    await refreshData()
   }
 
   return (

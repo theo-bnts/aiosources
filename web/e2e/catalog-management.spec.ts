@@ -243,6 +243,9 @@ test.describe('remote catalog history and ownership', () => {
       )
       await confirmation.getByRole('button', { name: 'Delete remote catalog', exact: true }).click()
       await expect(confirmation).toBeHidden()
+      await expect(
+        page.getByText('Remote catalog “Remote copy” deleted.', { exact: true }),
+      ).toBeVisible()
       await expect(card).toHaveCount(0)
       for (const table of [
         'runs',
