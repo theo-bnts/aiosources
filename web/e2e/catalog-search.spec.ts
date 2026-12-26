@@ -118,7 +118,7 @@ test('catalog covers preserve natural aspect ratios at uniform height, keep defa
     const [width, height] = url.includes('narrow')
       ? [72, 144]
       : url.includes('portrait')
-        ? [96, 144]
+        ? [48, 72]
         : url.includes('landscape')
           ? [144, 96]
           : [96, 96]
@@ -200,6 +200,10 @@ test('catalog covers preserve natural aspect ratios at uniform height, keep defa
     await expect(cover.locator('img')).toBeVisible()
     const box = await cover.boundingBox()
     expect(box && Math.abs(box.width - box.height) < 1).toBe(true)
+    // A small image is enlarged to the height of its box.
+    await expect
+      .poll(async () => Math.abs((await cover.locator('img').boundingBox())!.height - box!.height))
+      .toBeLessThan(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
 
