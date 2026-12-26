@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 // ResetState is deliberately separate from synchronization: resetting never
@@ -41,6 +42,17 @@ func (s *serviceRuntime) beginBackgroundTick() (func(), bool) {
 		return nil, false
 	}
 	return s.bgWork.RUnlock, true
+}
+
+// detachLocked registers, under mu, work that outlives its caller. Shutdown and
+// a maintenance pause both wait until the returned function is called.
+func (s *serviceRuntime) detachLocked() func() {
+	s.wg.Add(1)
+	s.bgWork.RLock()
+	return func() {
+		s.bgWork.RUnlock()
+		s.wg.Done()
+	}
 }
 
 // DatabaseMaintenanceBusy reports whether metadata sync, matching or another
@@ -89,19 +101,14 @@ func (s *Service) PauseForDatabaseMaintenance(ctx context.Context) (func(ctx con
 			return nil, ctx.Err()
 		}
 	}
-	drained := make(chan struct{})
-	go func() {
-		s.bgWork.Lock()
-		//lint:ignore SA2001 taking the lock waits for the running work
-		s.bgWork.Unlock()
-		close(drained)
-	}()
-	select {
-	case <-drained:
-	case <-ctx.Done():
-		releaseOnError()
-		return nil, ctx.Err()
+	// A waiting Lock would hold back the cleanup a running check still has to start.
+	for !s.bgWork.TryLock() {
+		if err := outbound.Wait(ctx, 100*time.Millisecond); err != nil {
+			releaseOnError()
+			return nil, err
+		}
 	}
+	s.bgWork.Unlock()
 
 	var once sync.Once
 	return func(resumeCtx context.Context, restored bool) {

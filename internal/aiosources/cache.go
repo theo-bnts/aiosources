@@ -98,9 +98,9 @@ func (s *debridCache) cacheFlightTriggered(service, key, resource string, hashes
 	ctx, cancel := context.WithCancel(s.ctx)
 	f := &flight{done: make(chan struct{}), cancel: cancel, warm: warm, automatic: trigger == "automatic"}
 	s.flights[identity] = f
-	s.wg.Add(1)
+	release := s.detachLocked()
 	go func() {
-		defer s.wg.Done()
+		defer release()
 		defer cancel()
 		defer func() {
 			f.finish()

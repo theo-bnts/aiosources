@@ -10,16 +10,16 @@ import (
 
 // startProbeLocked runs a check that may add a temporary item to an account
 // apart from its caller, who can leave before that item is removed. Shutdown
-// still stops and awaits it.
+// still stops and awaits it, and a maintenance pause awaits it.
 func (s *debridCache) startProbeLocked(ctx context.Context, probe func(context.Context)) bool {
-	if !s.runningLocked() {
+	if !s.runningLocked() || s.dbMaintenance {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	stop := context.AfterFunc(s.ctx, cancel)
-	s.wg.Add(1)
+	release := s.detachLocked()
 	go func() {
-		defer s.wg.Done()
+		defer release()
 		defer cancel()
 		defer stop()
 		probe(ctx)

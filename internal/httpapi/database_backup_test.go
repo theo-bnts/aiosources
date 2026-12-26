@@ -136,6 +136,12 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 		t.Fatalf("expected PGDMP archive bytes, got %d bytes", len(archiveBytes))
 	}
 
+	// A prepared archive holds links of the database the restore replaces.
+	bundle, err := s.bundles.put(archiveBundle{Owner: "admin:sess-a", Service: "alldebrid", Filename: "App.zip", Expires: time.Now().Add(time.Hour).Unix()}, time.Now().Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// Validate import guards: missing confirm header, wrong content-type, invalid magic.
 	sendImport := func(body []byte, contentType, confirm string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "https://admin.example"+base+"/import", bytes.NewReader(body)).WithContext(fixture.ctx)
@@ -202,6 +208,10 @@ func TestDatabaseBackupExportImportAuthAndRollback(t *testing.T) {
 	}
 	if w := fixture.request("GET", "/api/session", nil, otherCookie); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"authenticated":false`) {
 		t.Fatalf("non-calling admin sessions must be cleared after restore: %d %s", w.Code, w.Body.String())
+	}
+
+	if _, ok := s.bundles.get(bundle, "admin:sess-a", "alldebrid", time.Now().Unix()); ok {
+		t.Fatal("an archive prepared before the restore stayed downloadable")
 	}
 
 	// Links revoked since the backup stay revoked.

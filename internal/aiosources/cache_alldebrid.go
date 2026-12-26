@@ -144,10 +144,12 @@ func (s *debridCache) enqueueCleanup(parent context.Context, key, hash string) {
 		s.mu.Unlock()
 		return
 	}
-	s.wg.Add(1)
+	// Admitted during a maintenance pause too: the check that owes this cleanup
+	// is still awaited, and a restore would forget who owns the temporary item.
+	release := s.detachLocked()
 	s.mu.Unlock()
 	go func() {
-		defer s.wg.Done()
+		defer release()
 		defer s.cleanupDispatch.release()
 		ctx, cancel := context.WithTimeout(lifetime, 60*time.Second)
 		defer cancel()

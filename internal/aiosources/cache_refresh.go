@@ -171,7 +171,7 @@ func (s *debridCache) launchAgingRefresh(ctx context.Context, service, key, reso
 		f.publicRefreshService = service
 	}
 	s.flights[identity] = f
-	s.wg.Add(1)
+	release := s.detachLocked()
 	s.mu.Unlock()
 
 	// Clone into goroutine-local memory so caller map clearing cannot affect
@@ -179,7 +179,7 @@ func (s *debridCache) launchAgingRefresh(ctx context.Context, service, key, reso
 	// Visitor credentials are never persisted to disk, logs or the database.
 	keyCopy := strings.Clone(key)
 	go func() {
-		defer s.wg.Done()
+		defer release()
 		defer cancel()
 		defer func() { keyCopy = "" }()
 		defer func() {

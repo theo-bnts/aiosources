@@ -3,6 +3,8 @@ package aiosources
 import (
 	"context"
 	"errors"
+	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,5 +142,39 @@ func TestDatabaseMaintenanceStopsIndexBuild(t *testing.T) {
 	resume(ctx, false)
 	if changed, err := s.indexTick(build); err != nil || !changed {
 		t.Fatalf("index build after maintenance: changed=%v err=%v", changed, err)
+	}
+}
+
+// A restore replaces the rows that tell which temporary items to remove.
+func TestDatabaseMaintenanceWaitsForDebridChecksAndTheirCleanup(t *testing.T) {
+	ctx, s, _ := testService(t)
+	account := newAllDebridAccount()
+	account.uploadDelay = 200 * time.Millisecond
+	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) { account.serve(w, r) })
+	const key = "synthetic-key"
+	check := func(hash string) error {
+		_, err := s.Debrid.adCheck(ctx, key, strings.Repeat(hash, 40))
+		return err
+	}
+	checked := make(chan error, 1)
+	go func() { checked <- check("a") }()
+	<-account.received
+	resume, err := s.PauseForDatabaseMaintenance(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := s.DB.Availability.AIOCleanup(ctx, fingerprint(key))
+	if err != nil || len(jobs) != 0 || account.left() != 0 {
+		t.Fatalf("maintenance began before the cleanup: jobs=%v left=%d err=%v", jobs, account.left(), err)
+	}
+	if err := <-checked; err != nil {
+		t.Fatalf("maintenance interrupted a check: %v", err)
+	}
+	if err := check("b"); !errors.Is(err, context.Canceled) || account.uploads.Load() != 1 {
+		t.Fatalf("a check started during maintenance: %v", err)
+	}
+	resume(ctx, false)
+	if err := check("b"); err != nil {
+		t.Fatalf("check after maintenance: %v", err)
 	}
 }

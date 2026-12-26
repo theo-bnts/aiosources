@@ -205,6 +205,11 @@ func (s *server) runDatabaseRestore(restoreCtx context.Context, cancel context.C
 			s.policies.invalidate()
 		}
 		if restored {
+			// These described the replaced database: its API key and its download links.
+			if s.virustotal != nil {
+				s.virustotal.ClearAuthError()
+			}
+			s.bundles.clearAll()
 			s.options.Health.Refresh()
 		}
 	}()
