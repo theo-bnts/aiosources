@@ -460,6 +460,12 @@ func TestMediaInfoLanguagesShareTheReleaseNames(t *testing.T) {
 	}
 }
 
+func TestLongMediaInfoKeepsTheTextAfterAnInvalidByte(t *testing.T) {
+	if got := sanitizeMediaInfoString("Title : Caf\xe9\n" + strings.Repeat("a", maxMediaInfoInputBytes)); len(got) != maxMediaInfoInputBytes || !strings.HasPrefix(got, "Title : Caf\na") {
+		t.Fatal("one invalid byte dropped the rest of the report", len(got))
+	}
+}
+
 func TestParseMediaInfoDurationForms(t *testing.T) {
 	for raw, want := range map[string]int64{
 		"1h42min": 6120, "1h30m": 5400, "2h05m12s": 7512, "1h42": 6120, "1 h 42": 6120,

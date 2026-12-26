@@ -7,7 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 const (
@@ -254,15 +255,7 @@ func decodeMediaInfoInput(value any) (string, map[string]any) {
 }
 
 func sanitizeMediaInfoString(s string) string {
-	if len(s) > maxMediaInfoInputBytes {
-		s = s[:maxMediaInfoInputBytes]
-		for !utf8.ValidString(s) && len(s) > 0 {
-			s = s[:len(s)-1]
-		}
-	}
-	if strings.IndexByte(s, 0) >= 0 {
-		s = strings.ReplaceAll(s, "\x00", "")
-	}
+	s = strings.ReplaceAll(model.TruncateUTF8(s, maxMediaInfoInputBytes), "\x00", "")
 	if strings.TrimSpace(s) == "" {
 		return ""
 	}
