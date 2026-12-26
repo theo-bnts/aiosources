@@ -53,6 +53,8 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=MIT
+          # A cached package installation would keep outdated Alpine libraries.
+          no-cache-filters: pgtools
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Update the Docker preview channel

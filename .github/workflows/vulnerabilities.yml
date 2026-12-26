@@ -1,7 +1,7 @@
 name: Vulnerabilities
 
-# GitHub alerts cover Go modules and npm packages, not Go itself. A new advisory
-# can also affect unchanged code, hence the weekly run.
+# GitHub alerts cover Go modules and npm packages, not Go itself or the libraries
+# of the image. A new advisory can also affect unchanged code, hence the weekly run.
 on:
   push:
     branches: ['main']
@@ -40,3 +40,20 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Check Go and its modules for known vulnerabilities
         run: make vulncheck
+  # The published image does not depend on the pushed code.
+  image:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pull the stable image
+        run: |
+          set -euo pipefail
+          docker pull "ghcr.io/$GITHUB_REPOSITORY:stable"
+          docker tag "ghcr.io/$GITHUB_REPOSITORY:stable" aiosources-local:check
+      - name: Check the image for known vulnerabilities
+        run: make image-security
