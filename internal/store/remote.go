@@ -95,14 +95,16 @@ OR previous.collection_verified_at IS DISTINCT FROM (`+verifiedUpdate+`)`, args.
 		}
 	} else if mode == model.ModeFull {
 		// A rejected record is still listed by its source: keep its last version.
+		// Keep too what an Update added while this Full was on hold: a listing read
+		// before cannot tell whether it is still at the source.
 		if _, err := tx.Exec(ctx, `WITH doomed AS MATERIALIZED (
  SELECT live.ctid FROM aiosources.torrents AS live
- WHERE live.provider_id=$1 AND NOT EXISTS
+ WHERE live.provider_id=$1 AND live.first_seen_at<$4 AND NOT EXISTS
   (SELECT 1 FROM aiosources.staged_torrents AS staged WHERE staged.run_id=$2 AND staged.source_id=live.source_id AND NOT (staged.deleted AND $3))
  ORDER BY live.provider_id, live.source_id
  FOR UPDATE OF live
 )
-DELETE FROM aiosources.torrents AS live USING doomed WHERE live.ctid=doomed.ctid`, run.ProviderID, run.ID, remote); err != nil {
+DELETE FROM aiosources.torrents AS live USING doomed WHERE live.ctid=doomed.ctid`, run.ProviderID, run.ID, remote, run.CreatedAt); err != nil {
 			return postgres.Wrap("remove missing catalogue records", err)
 		}
 	} else {

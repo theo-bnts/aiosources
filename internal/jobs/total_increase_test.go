@@ -185,6 +185,52 @@ func TestFullKeepsMissingRecordsWhenTheTotalRises(t *testing.T) {
 	}
 }
 
+// Updates keep running while a manual Full is on hold, so its listing cannot
+// tell whether the records they added are still at the source.
+func TestResumedFullKeepsRecordsAddedByAnUpdate(t *testing.T) {
+	ctx, dsn, db := schedulerDatabase(t)
+	var changed atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages := map[string]listingPage{"0": {"d c", 4}, "2": {"b z", 4}}
+		if changed.Load() {
+			pages = map[string]listingPage{"0": {"e d", 4}, "2": {"b a", 4}}
+		}
+		renderListing(w, "http_json", "", pages[r.URL.Query().Get("offset")])
+	}))
+	t.Cleanup(server.Close)
+	registry, err := providers.New(t.TempDir(), connectors.Validate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = registry.Close() })
+	p := listingProvider("http_json", server.URL)
+	saveScheduledProvider(t, registry, p, "")
+	manager := New(db, registry, nil, 1)
+	fullInOnePagePasses(t, ctx, manager, db, p.ID, model.StatusSucceeded)
+
+	budget := 1
+	full, err := manager.Enqueue(ctx, model.StartRun{ProviderID: p.ID, Mode: model.ModeFull, MaxPages: &budget})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collectScheduledAttempt(t, ctx, manager, db, full.ID, model.StatusPaused)
+	changed.Store(true)
+	update, err := manager.Enqueue(ctx, model.StartRun{ProviderID: p.ID, Mode: model.ModeIncremental})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collectScheduledAttempt(t, ctx, manager, db, update.ID, model.StatusSucceeded)
+	added := publishedOccurrences(t, ctx, dsn, p.ID)["e"]
+	if _, err := manager.Resume(ctx, full.ID); err != nil {
+		t.Fatal(err)
+	}
+	collectScheduledAttempt(t, ctx, manager, db, full.ID, model.StatusSucceeded)
+	published := publishedOccurrences(t, ctx, dsn, p.ID)
+	if ids := slices.Sorted(maps.Keys(published)); !slices.Equal(ids, []string{"a", "b", "c", "d", "e"}) || published["e"] != added {
+		t.Fatalf("resumed Full lost a new record or kept a removed one: %v", ids)
+	}
+}
+
 // Each listing checks its own total, and the same record can be in both.
 func TestListingsShareRecordsAndRememberARisingTotal(t *testing.T) {
 	ctx, dsn, db := schedulerDatabase(t)
