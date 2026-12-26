@@ -129,7 +129,7 @@ func (s *serviceRuntime) openCatalog(ctx context.Context, h *operationHistory, q
 	if q.archive {
 		timeout = "inventory_seconds"
 	}
-	client, err := s.prepareOutgoingClient(ctx, q.client, timeout, false)
+	client, err := s.prepareOutgoingClient(ctx, q.client, timeout, true)
 	if err != nil {
 		return nil, err
 	}
@@ -140,51 +140,48 @@ func (s *serviceRuntime) openCatalog(ctx context.Context, h *operationHistory, q
 	if err != nil {
 		return nil, err
 	}
-	requestCtx, cancel := context.WithCancel(ctx)
 	headerTimeout := client.Timeout
-	idle := time.AfterFunc(headerTimeout, cancel)
-	idle.Stop()
 	if q.archive {
 		client.Timeout = 0
 	}
-	opened := false
-	defer func() {
-		if !opened {
-			cancel()
-		}
-	}()
 	for attempt := 1; ; attempt++ {
 		if q.wait != nil {
 			if err = q.wait(ctx); err != nil {
 				return nil, err
 			}
 		}
+		// A timeout cancels its own attempt only, so the next one can still succeed.
+		requestCtx, cancel := context.WithCancel(ctx)
 		req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, q.endpoint, nil)
 		if err != nil {
+			cancel()
 			return nil, outbound.ErrInvalidResponse
 		}
 		for name, values := range q.header {
 			req.Header[name] = values
 		}
 		req.Header.Set("User-Agent", catalogAgent)
+		var idle *time.Timer
 		if q.archive {
-			idle.Reset(headerTimeout)
+			idle = time.AfterFunc(headerTimeout, cancel)
 		}
 		started, status := time.Now(), 0
 		res, err := client.Do(req)
-		idle.Stop()
+		if idle != nil {
+			idle.Stop()
+		}
 		if res != nil {
 			status = res.StatusCode
 		}
 		recordCatalogProviderCall(ctx, requestCtx, h, q.phase, status, started, err)
 		if err == nil && status != http.StatusTooManyRequests && status < http.StatusInternalServerError {
-			opened = true
 			response := &catalogResponse{Response: res, label: q.label, kept: q.kept, ctx: requestCtx, cancel: cancel, body: res.Body}
 			if q.archive {
 				response.body = &archiveReader{reader: res.Body, timer: idle}
 			}
 			return response, nil
 		}
+		timedOut := requestCtx.Err() != nil
 		wait := time.Duration(policy["request_retry_seconds"]*(1<<(attempt-1))) * time.Second
 		retryAfter := ""
 		if err == nil {
@@ -192,13 +189,14 @@ func (s *serviceRuntime) openCatalog(ctx context.Context, h *operationHistory, q
 			wait = metadataRetryAfter(retryAfter, wait, time.Now())
 			drainAndClose(res.Body)
 		}
-		if attempt >= policy["request_attempts"] || wait > time.Minute || requestCtx.Err() != nil {
+		cancel()
+		if attempt >= policy["request_attempts"] || wait > time.Minute || ctx.Err() != nil {
 			switch {
 			case ctx.Err() != nil:
 				return nil, ctx.Err()
 			case err == nil:
 				return nil, s.catalogUnavailable(ctx, q.label+" is temporarily unavailable. "+q.kept, status, retryAfter)
-			case requestCtx.Err() != nil:
+			case timedOut:
 				return nil, &catalogError{message: q.label + " timed out while connecting. " + q.kept}
 			}
 			return nil, &catalogError{message: q.label + " could not be reached. Check network settings."}

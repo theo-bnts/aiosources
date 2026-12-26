@@ -1,9 +1,11 @@
 package aiosources
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -293,6 +295,32 @@ func TestCatalogRequestsFollowTheRetrySettings(t *testing.T) {
 	}
 	if f.requests != 2 {
 		t.Fatal("the export was not requested as often as the settings allow", f.requests)
+	}
+}
+
+func TestSilentArchivesFollowTheRetrySettings(t *testing.T) {
+	ctx, s, _ := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	setRetryPolicy(t, ctx, s, map[string]int{"request_attempts": 2, "request_retry_seconds": 1})
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts++; attempts == 1 {
+			<-r.Context().Done()
+			return
+		}
+		_, _ = w.Write(f.files["/brew"])
+	}))
+	defer server.Close()
+	s.Software.SoftwareHTTP = &http.Client{Timeout: 200 * time.Millisecond}
+	request := s.Software.softwareRequest("software_homebrew", "Homebrew Cask", server.URL)
+	request.archive = true
+	res, err := s.Software.openCatalog(ctx, nil, request)
+	if err != nil {
+		t.Fatal("a server that stayed silent once was not asked again", err)
+	}
+	defer res.close()
+	if body, err := io.ReadAll(res.body); err != nil || !bytes.Equal(body, f.files["/brew"]) {
+		t.Fatal("the second answer was cut", len(body), err)
 	}
 }
 
