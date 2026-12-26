@@ -23,6 +23,8 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags productio
     && chmod 1777 /runtime/tmp \
     && ln -s /aiosources /runtime/aiosource
 
+# Only the package entries of the copied files are kept, so that vulnerability
+# scanners see them in the final image.
 FROM alpine:3.25 AS pgtools
 RUN apk add --no-cache postgresql19-client \
     && mkdir -p /pgtools-root/usr/bin /pgtools-root/lib /pgtools-root/usr/lib \
@@ -40,6 +42,13 @@ RUN apk add --no-cache postgresql19-client \
            *) echo "Add the license notice for $lib to cmd/gennotices, then allow it here" >&2; exit 1 ;; \
          esac; \
        done \
+    && for file in $(find /pgtools-root -type f); do \
+         apk info -qW "$(realpath "${file#/pgtools-root}")" || exit 1; \
+       done > /tmp/packages \
+    && mkdir -p /pgtools-root/etc /pgtools-root/lib/apk/db \
+    && cp /etc/alpine-release /pgtools-root/etc/ \
+    && awk 'NR == FNR { copied["P:" $0]; next } $2 in copied { print; delete copied[$2] } END { for (name in copied) exit 1 }' \
+         /tmp/packages FS='\n' RS= ORS='\n\n' /lib/apk/db/installed > /pgtools-root/lib/apk/db/installed \
     && chroot /pgtools-root /usr/bin/pg_dump --version \
     && chroot /pgtools-root /usr/bin/pg_restore --version
 
