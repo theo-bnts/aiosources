@@ -347,7 +347,8 @@ func TestMusicSyncResumesPendingReplicationQueueBeforeFetchingNextPacket(t *test
 	c.MusicBrainzSecret = "mb_token_secret"
 	c.MusicBrainzOfficialOnly = true
 	c.MusicBrainzIncludeCovers = false
-	if err := s.SaveConfig(ctx, c); err != nil {
+	// SaveConfig would wake automation(), whose own update makes this one busy.
+	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Music.SyncMusic(ctx, "manual"); err != nil {
