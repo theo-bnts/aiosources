@@ -7,9 +7,9 @@ import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ErrorNotice, Loading } from '@/components/common'
 import { RevisionFormFooter } from '@/components/revision-form-footer'
+import { WholeNumberField } from '@/components/whole-number-field'
 import { storageImpactHelp } from '@/features/administration/components/storage-indexes'
 import { Disclosure } from '@/components/ui/disclosure'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 
@@ -171,50 +171,36 @@ export function StorageRetentionPanel() {
             >
               <div className="form-grid">
                 {groups.map(([key, label, storage, performance, help]) => (
-                  <div key={key} className="field">
-                    <Label
-                      htmlFor={`storage-retention-${key}`}
-                      help={storageImpactHelp(help, storage, performance)}
-                    >
-                      {label}
-                    </Label>
-                    <Input
-                      id={`storage-retention-${key}`}
-                      type="number"
-                      min={0}
-                      max={3650}
-                      step={1}
-                      value={values[key] ?? ''}
-                      placeholder={defaultRetentionDays}
-                      disabled={save.isPending}
-                      onChange={(event) => edit(key, event.target.value)}
-                    />
-                  </div>
+                  <WholeNumberField
+                    key={key}
+                    id={`storage-retention-${key}`}
+                    label={label}
+                    help={storageImpactHelp(help, storage, performance)}
+                    min={0}
+                    max={3650}
+                    optional
+                    placeholder={defaultRetentionDays}
+                    value={values[key] ?? ''}
+                    disabled={save.isPending}
+                    onChange={(value) => edit(key, value)}
+                  />
                 ))}
               </div>
-              <div className="field">
-                <Label
-                  htmlFor="storage-request-limit"
-                  help={storageImpactHelp(
-                    'Maximum retained Stremio requests, in addition to their age limit. Use 0 for no count limit. Reductions are applied progressively; cumulative request statistics are retained.',
-                    'high',
-                    'medium',
-                  )}
-                >
-                  Maximum retained Stremio requests
-                </Label>
-                <Input
-                  id="storage-request-limit"
-                  type="number"
-                  min={0}
-                  max={1000000}
-                  step={1}
-                  placeholder="10000"
-                  value={values.request_limit}
-                  disabled={save.isPending}
-                  onChange={(event) => edit('request_limit', event.target.value)}
-                />
-              </div>
+              <WholeNumberField
+                id="storage-request-limit"
+                label="Maximum retained Stremio requests"
+                help={storageImpactHelp(
+                  'Maximum retained Stremio requests, in addition to their age limit. Use 0 for no count limit. Reductions are applied progressively; cumulative request statistics are retained.',
+                  'high',
+                  'medium',
+                )}
+                min={0}
+                max={1000000}
+                placeholder="10000"
+                value={values.request_limit}
+                disabled={save.isPending}
+                onChange={(value) => edit('request_limit', value)}
+              />
               <div className="switch-row items-start">
                 <div className="min-w-0 space-y-1">
                   <Label

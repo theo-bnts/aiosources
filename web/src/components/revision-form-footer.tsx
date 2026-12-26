@@ -66,7 +66,6 @@ export function RevisionFormFooter({
   saving,
   saved,
   busy = saving || reloading,
-  showStatusAlways = true,
 }: {
   conflict: boolean
   subject: string
@@ -80,7 +79,6 @@ export function RevisionFormFooter({
   saving: boolean
   saved: boolean
   busy?: boolean
-  showStatusAlways?: boolean
 }) {
   return (
     <>
@@ -100,14 +98,12 @@ export function RevisionFormFooter({
           <FloppyDiskIcon aria-hidden="true" />
           Save
         </Button>
-        {(showStatusAlways || dirty || saving || saved) && (
-          <FormStatus
-            dirty={dirty}
-            saving={saving}
-            saved={saved}
-            message={dirty && invalid ? invalidMessage : undefined}
-          />
-        )}
+        <FormStatus
+          dirty={dirty}
+          saving={saving}
+          saved={saved}
+          message={dirty && invalid ? invalidMessage : undefined}
+        />
       </div>
     </>
   )

@@ -226,11 +226,11 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
                 reloading={review.isPending}
                 onReload={() => review.mutate()}
                 error={save.error}
-                dirty={dirty && valid}
+                dirty={dirty}
+                invalid={!valid}
                 saving={save.isPending}
                 saved={save.isSuccess}
                 busy={busy}
-                showStatusAlways={false}
               />
             </>
           )

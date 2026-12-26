@@ -25,11 +25,11 @@ import { RevisionFormFooter } from '@/components/revision-form-footer'
 import { SecretPicker } from '@/features/administration/components/secret-picker'
 import { SettingsSections } from '@/features/settings/components/settings-sections'
 import { StatisticGroup, StatisticItem } from '@/components/statistic'
+import { WholeNumberField } from '@/components/whole-number-field'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { InfoTip } from '@/components/ui/info-tip'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { MultiSelect } from '@/components/ui/multi-select'
 import { Switch } from '@/components/ui/switch'
@@ -389,33 +389,18 @@ export function VirusTotalSettingsPanel() {
     label: string,
     help: string,
   ) {
-    const id = `vt-${field.replaceAll('_', '-')}`
     const [min, max] = numberLimits[field]
-    const invalid = !validNumber(value, field)
     return (
-      <div className="field">
-        <Label htmlFor={id} help={help}>
-          {label}
-        </Label>
-        <Input
-          id={id}
-          type="number"
-          min={min}
-          max={max}
-          step={1}
-          required
-          value={value[field]}
-          disabled={save.isPending}
-          aria-invalid={invalid}
-          aria-describedby={invalid ? `${id}-help` : undefined}
-          onChange={(event) => updateScope(scope, { [field]: event.target.value })}
-        />
-        {invalid && (
-          <p className="notice notice-error notice-compact" role="alert" id={`${id}-help`}>
-            Enter a whole number between {number(min)} and {number(max)}.
-          </p>
-        )}
-      </div>
+      <WholeNumberField
+        id={`vt-${field.replaceAll('_', '-')}`}
+        label={label}
+        help={help}
+        min={min}
+        max={max}
+        value={value[field]}
+        disabled={save.isPending}
+        onChange={(next) => updateScope(scope, { [field]: next })}
+      />
     )
   }
 

@@ -66,13 +66,10 @@ test('metadata configuration persists and missing information explains disabled 
   )
   await openDisclosure(page, 'Automatic updates')
   await page.getByLabel('Identification interval (seconds)', { exact: true }).fill('4')
-  await identification.getByRole('button', { name: 'Save', exact: true }).click()
-  expect(
-    await page
-      .getByLabel('Identification interval (seconds)', { exact: true })
-      .evaluate((field) => (field as HTMLInputElement).validity.rangeUnderflow),
-  ).toBe(true)
-  await openDisclosure(page, 'Automatic updates')
+  await expect(identification.getByRole('alert')).toHaveText(
+    'Enter a whole number between 5 and 86,400.',
+  )
+  await expect(identification.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.getByLabel('Identification interval (seconds)', { exact: true }).fill('5')
   await saveSettings(identification, '/api/aiosources/config')
   expect(
@@ -348,7 +345,9 @@ test('private playback saves independently and fields have space below their lab
   await selector.selectOption('invalid_announce_url')
   await playback.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(playback.getByRole('alert')).toHaveCount(1)
-  await expect(configuration.getByRole('alert')).toHaveCount(0)
+  await expect(configuration.getByRole('alert')).toHaveText(
+    'Enter a whole number between 5 and 43,200.',
+  )
   await openDisclosure(page, 'Cache availability')
   await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1')
   await expect(playback.getByRole('alert')).toHaveCount(1)
@@ -361,7 +360,7 @@ test('private playback saves independently and fields have space below their lab
   await expect(selector).toHaveValue('')
   await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('0')
   await selector.selectOption('private_announce_url')
-  await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+  await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await saveSettings(playback, '/api/aiosources/config')
   await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('0')
   expect((await (await page.request.get('/api/aiosources')).json()).config.cache_minutes).toBe(

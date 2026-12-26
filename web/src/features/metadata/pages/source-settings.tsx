@@ -1,4 +1,4 @@
-import { ArrowClockwiseIcon, FloppyDiskIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon } from '@phosphor-icons/react'
 import { debridProviders, type DebridSecret } from '@/lib/debrid-providers'
 import { BookImportFilters } from '@/features/metadata/components/book-import-filters'
 import { SoftwareImportFilters } from '@/features/metadata/components/software-import-filters'
@@ -11,14 +11,13 @@ import { Link } from 'react-router'
 import { Loading, ErrorNotice } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { InfoTip } from '@/components/ui/info-tip'
 import { Switch } from '@/components/ui/switch'
 import { SecretPicker } from '@/features/administration/components/secret-picker'
 import { CredentialPageLink } from '@/features/connections/components/credential-page-link'
-import { FormStatus } from '@/components/form-status'
 import type { Tracker } from '@/features/metadata/lib/types'
+import { isWholeNumberString } from '@/lib/format'
 import { SharingPage } from '@/app/navigation/route-prefetch'
 import {
   type MainScope,
@@ -30,7 +29,23 @@ import {
 
 import { MetadataActions } from '../components/metadata-actions'
 import { SourceMaintenance } from '../components/source-maintenance'
-import { RevisionConflict } from '@/components/revision-form-footer'
+import { RevisionFormFooter } from '@/components/revision-form-footer'
+import { WholeNumberField } from '@/components/whole-number-field'
+
+// The range the server accepts, then the default shown in an empty field.
+const numberFields = {
+  sync_minutes: [5, 1440, 15],
+  match_seconds: [5, 86400, 30],
+  tmdb_requests_per_second: [1, 40, 35],
+  cache_minutes: [5, 43200, 4320],
+  igdb_minutes: [5, 1440, 15],
+  igdb_requests_per_second: [1, 4, 3],
+  igdb_reconcile_days: [1, 30, 7],
+  software_minutes: [15, 1440, 360],
+  openlibrary_minutes: [5, 1440, 15],
+  musicbrainz_minutes: [15, 1440, 60],
+} as const
+type NumberField = keyof typeof numberFields
 
 function Panel({
   title,
@@ -124,61 +139,21 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
       disabled={save.isPending}
     />
   )
-  const number = (
-    label: string,
-    key:
-      | 'sync_minutes'
-      | 'match_seconds'
-      | 'tmdb_requests_per_second'
-      | 'cache_minutes'
-      | 'igdb_minutes'
-      | 'igdb_requests_per_second'
-      | 'igdb_reconcile_days'
-      | 'software_minutes'
-      | 'openlibrary_minutes'
-      | 'musicbrainz_minutes',
-    min: number,
-    max: number,
-    form: FormScope = scope,
-    help?: ReactNode,
-  ) => {
-    const defaultPlaceholders: Record<typeof key, string> = {
-      sync_minutes: '15',
-      match_seconds: '30',
-      tmdb_requests_per_second: '35',
-      cache_minutes: '4320',
-      igdb_minutes: '15',
-      igdb_requests_per_second: '3',
-      igdb_reconcile_days: '7',
-      software_minutes: '360',
-      openlibrary_minutes: '15',
-      musicbrainz_minutes: '60',
-    }
-    const currentValue = formConfig(form)?.[key]
+  const number = (label: string, key: NumberField, form: FormScope = scope, help?: ReactNode) => {
+    const [min, max, defaultValue] = numberFields[key]
+    const value = formConfig(form)?.[key] ?? NaN
     return (
-      <div className="field">
-        <Label htmlFor={key} help={help}>
-          {label}
-        </Label>
-        <Input
-          id={key}
-          type="number"
-          step={1}
-          disabled={save.isPending}
-          required
-          min={min}
-          max={max}
-          placeholder={defaultPlaceholders[key]}
-          aria-invalid={
-            currentValue === undefined ||
-            !Number.isInteger(currentValue) ||
-            currentValue < min ||
-            currentValue > max
-          }
-          value={currentValue === undefined || Number.isNaN(currentValue) ? '' : currentValue}
-          onChange={(e) => update(form, { [key]: e.target.valueAsNumber })}
-        />
-      </div>
+      <WholeNumberField
+        id={key}
+        label={label}
+        help={help}
+        min={min}
+        max={max}
+        placeholder={String(defaultValue)}
+        value={Number.isNaN(value) ? '' : String(value)}
+        disabled={save.isPending}
+        onChange={(next) => update(form, { [key]: next === '' ? NaN : Number(next) })}
+      />
     )
   }
   const toggle = (
@@ -223,60 +198,39 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
 
   const resetting = status.maintenance?.status === 'running'
 
-  const invalidNumbers = (form: FormScope) => {
-    const local = drafts[form]
-    if (!local) return false
-    return Object.values(applyChanges(local.base, local.changes)).some(
-      (value) => typeof value === 'number' && Number.isNaN(value),
-    )
-  }
+  const invalidNumbers = (form: FormScope) =>
+    Object.entries(drafts[form]?.changes ?? {}).some(([key, value]) => {
+      const field = numberFields[key as NumberField]
+      return field && !isWholeNumberString(String(value), field[0], field[1])
+    })
   const submit = (form: FormScope) => {
     const local = drafts[form]
     if (local && !save.isPending && !review.isPending && !conflict(form) && !invalidNumbers(form)) {
       save.mutate({ scope: form, value: applyChanges(local.base, local.changes) })
     }
   }
+  // Import filters cannot change under a running import or reset.
+  const catalogBusy = (form: FormScope) =>
+    (form === 'software-catalog' && (Boolean(status.software?.running) || resetting)) ||
+    (form === 'book-catalog' && (Boolean(status.books?.running) || resetting)) ||
+    (form === 'music-catalog' && (Boolean(status.music?.running) || resetting))
   const footer = (form: FormScope) => (
     <>
       {review.variables === form && <ErrorNotice error={review.error} />}
-      {conflict(form) ? (
-        <RevisionConflict
-          subject="These settings"
-          reload="keep"
-          reloading={review.isPending && review.variables === form}
-          disabled={save.isPending || review.isPending}
-          onReload={() => review.mutate(form)}
-        />
-      ) : (
-        <ErrorNotice error={feedback[form]?.error} />
-      )}
-      <div className="flex flex-wrap items-center gap-4">
-        <Button
-          type="submit"
-          disabled={
-            !drafts[form] ||
-            save.isPending ||
-            review.isPending ||
-            conflict(form) ||
-            invalidNumbers(form) ||
-            (form === 'software-catalog' && (Boolean(status.software?.running) || resetting)) ||
-            (form === 'book-catalog' && (Boolean(status.books?.running) || resetting)) ||
-            (form === 'music-catalog' && (Boolean(status.music?.running) || resetting))
-          }
-          loading={save.isPending && save.variables?.scope === form}
-        >
-          <FloppyDiskIcon aria-hidden="true" />
-          Save
-        </Button>
-        <FormStatus
-          dirty={Boolean(drafts[form])}
-          saving={save.isPending && save.variables?.scope === form}
-          saved={feedback[form]?.saved}
-          message={
-            invalidNumbers(form) ? 'Enter whole numbers within the allowed ranges.' : undefined
-          }
-        />
-      </div>
+      <RevisionFormFooter
+        conflict={conflict(form)}
+        subject="These settings"
+        reload="keep"
+        reloading={review.isPending && review.variables === form}
+        onReload={() => review.mutate(form)}
+        error={feedback[form]?.error}
+        dirty={Boolean(drafts[form])}
+        invalid={invalidNumbers(form)}
+        invalidMessage="Enter whole numbers within the allowed ranges."
+        saving={save.isPending && save.variables?.scope === form}
+        saved={Boolean(feedback[form]?.saved)}
+        busy={save.isPending || review.isPending || catalogBusy(form)}
+      />
     </>
   )
   if (section === 'search') {
@@ -436,7 +390,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               <SoftwareImportFilters
                 value={formConfig('software-catalog')!}
                 onChange={(patch) => update('software-catalog', patch)}
-                busy={Boolean(status.software?.running) || resetting}
+                busy={catalogBusy('software-catalog')}
                 saving={save.isPending}
                 footer={footer('software-catalog')}
               />
@@ -453,7 +407,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               <BookImportFilters
                 value={formConfig('book-catalog')!}
                 onChange={(patch) => update('book-catalog', patch)}
-                busy={Boolean(status.books?.running) || resetting}
+                busy={catalogBusy('book-catalog')}
                 saving={save.isPending}
                 footer={footer('book-catalog')}
               />
@@ -470,7 +424,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               <MusicImportFilters
                 value={formConfig('music-catalog')!}
                 onChange={(patch) => update('music-catalog', patch)}
-                busy={Boolean(status.music?.running) || resetting}
+                busy={catalogBusy('music-catalog')}
                 saving={save.isPending}
                 footer={footer('music-catalog')}
               />
@@ -493,27 +447,17 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               }}
             >
               {section === 'videos' &&
-                number(
-                  'Information update interval (minutes)',
-                  'sync_minutes',
-                  5,
-                  1440,
-                  automaticScope,
-                )}
+                number('Information update interval (minutes)', 'sync_minutes', automaticScope)}
               {section === 'games' && (
                 <div className="form-grid">
                   {number(
                     'Game information update interval (minutes)',
                     'igdb_minutes',
-                    5,
-                    1440,
                     automaticScope,
                   )}
                   {number(
                     'Full catalog reconciliation (days)',
                     'igdb_reconcile_days',
-                    1,
-                    30,
                     automaticScope,
                     'Refresh all game details periodically to catch deleted records and changes to related information. Progress resumes after an interruption.',
                   )}
@@ -523,8 +467,6 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                 number(
                   'Software information update interval (minutes)',
                   'software_minutes',
-                  15,
-                  1440,
                   automaticScope,
                   'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and remote icon indexes (CaskFlow and WinGet) on this interval (default 360 minutes), and Wikidata icons once a day. Conditional requests skip unchanged bulk feeds.',
                 )}
@@ -532,27 +474,17 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                 number(
                   'Book information update interval (minutes)',
                   'openlibrary_minutes',
-                  5,
-                  1440,
                   automaticScope,
                 )}
               {section === 'music' &&
                 number(
                   'Music information update interval (minutes)',
                   'musicbrainz_minutes',
-                  15,
-                  1440,
                   automaticScope,
                   'With a MetaBrainz Live Data Feed token, hourly packets are checked on this interval (default 60 minutes). Without a token, AIOSources checks twice-weekly full exports at most every 6 hours.',
                 )}
               {section === 'identification' &&
-                number(
-                  'Identification interval (seconds)',
-                  'match_seconds',
-                  5,
-                  86400,
-                  automaticScope,
-                )}
+                number('Identification interval (seconds)', 'match_seconds', automaticScope)}
               {footer(automaticScope)}
             </form>
           </Disclosure>
@@ -569,8 +501,6 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                 {number(
                   'IGDB requests per second',
                   'igdb_requests_per_second',
-                  1,
-                  4,
                   'games-requests',
                   'IGDB allows up to four requests per second per application. Use a lower limit if this Twitch application is shared with other services.',
                 )}
@@ -591,8 +521,6 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                 {number(
                   'TMDB requests per second',
                   'tmdb_requests_per_second',
-                  1,
-                  40,
                   'videos-requests',
                   'Lower this rate if several applications use the same TMDB token or if TMDB regularly limits requests.',
                 )}
@@ -765,13 +693,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                   submit('cache-availability')
                 }}
               >
-                {number(
-                  'Cache validity (minutes)',
-                  'cache_minutes',
-                  5,
-                  43200,
-                  'cache-availability',
-                )}
+                {number('Cache validity (minutes)', 'cache_minutes', 'cache-availability')}
                 {toggle(
                   'Automatically recheck availability',
                   'auto_cache',

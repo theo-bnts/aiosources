@@ -21,10 +21,10 @@ import type {
 import { ErrorNotice, Loading } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { FormStatus } from '@/components/form-status'
 import { reloadChoices } from '@/components/revision-form-footer'
+import { WholeNumberField } from '@/components/whole-number-field'
 
 type NumberField = keyof typeof numberFields
 type FormValues = Record<NumberField, string> & {
@@ -176,47 +176,16 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
         const latestAvailable = Boolean(
           data && draft && data.settings.revision > draft.base.revision,
         )
-        const errors: Partial<Record<NumberField, string>> = {}
-        if (values) {
-          for (const key of numberKeys) {
-            if (!(group.keys as readonly string[]).includes(key)) continue
-            const field = numberFields[key]
-            if (!isWholeNumberString(values[key], field.min, field.max))
-              errors[key] = `Enter a whole number from ${field.min} to ${field.max}.`
-          }
-        }
-        const invalid = Object.keys(errors).length > 0
-        function numberInput(key: NumberField) {
-          const field = numberFields[key]
-          const id = `collection-${key}`
-          return (
-            <div className="field" key={key}>
-              <Label htmlFor={id} help={field.help}>
-                {field.label}
-              </Label>
-              <Input
-                id={id}
-                name={key}
-                type="number"
-                min={field.min}
-                max={field.max}
-                step={1}
-                required
-                placeholder={String(field.defaultValue)}
-                value={values![key]}
-                disabled={save.isPending}
-                aria-invalid={Boolean(errors[key])}
-                aria-describedby={errors[key] ? `${id}-error` : undefined}
-                onChange={(event) => change(scope, { [key]: event.target.value })}
-              />
-              {errors[key] && (
-                <p id={`${id}-error`} role="alert" className="notice notice-error notice-compact">
-                  {errors[key]}
-                </p>
-              )}
-            </div>
-          )
-        }
+        const scopeNumbers = numberKeys.filter((key) =>
+          (group.keys as readonly string[]).includes(key),
+        )
+        const invalid = Boolean(
+          values &&
+          scopeNumbers.some(
+            (key) =>
+              !isWholeNumberString(values[key], numberFields[key].min, numberFields[key].max),
+          ),
+        )
         return (
           <Disclosure
             key={scope}
@@ -264,9 +233,20 @@ export function ImportSettingsSections({ legacyBookmark }: { legacyBookmark: boo
                           </div>
                         ) : (
                           <div className="form-grid">
-                            {numberKeys
-                              .filter((key) => (group.keys as readonly string[]).includes(key))
-                              .map(numberInput)}
+                            {scopeNumbers.map((key) => (
+                              <WholeNumberField
+                                key={key}
+                                id={`collection-${key}`}
+                                label={numberFields[key].label}
+                                help={numberFields[key].help}
+                                min={numberFields[key].min}
+                                max={numberFields[key].max}
+                                placeholder={String(numberFields[key].defaultValue)}
+                                value={values[key]}
+                                disabled={save.isPending}
+                                onChange={(value) => change(scope, { [key]: value })}
+                              />
+                            ))}
                             {scope === 'progress' && (
                               <div className="field">
                                 <Label

@@ -12,8 +12,7 @@ import { useRevisionSave } from '@/lib/use-revision-mutation'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import { ErrorNotice, Loading } from '@/components/common'
 import { RevisionFormFooter } from '@/components/revision-form-footer'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { WholeNumberField } from '@/components/whole-number-field'
 import { Disclosure } from '@/components/ui/disclosure'
 
 type Settings = { revision: number; values: Record<string, number>; automatic_workers?: number }
@@ -109,8 +108,6 @@ export function RuntimeSettingsPanel({
               <div className="form-grid">
                 {(definition.fields as readonly RuntimeField[]).map(
                   ([key, label, min, max, defaultValue, fieldHelp]) => {
-                    const id = `runtime-${section}-${key}`
-                    const fieldInvalid = !isWholeNumberString(values[key], min, max)
                     const workerHelp =
                       section === 'identification' &&
                       key === 'workers' &&
@@ -126,50 +123,33 @@ export function RuntimeSettingsPanel({
                         fieldHelp
                       )
                     return (
-                      <div className="field" key={key}>
-                        <Label htmlFor={id} help={workerHelp}>
-                          {label}
-                        </Label>
-                        <Input
-                          id={id}
-                          name={key}
-                          type="number"
-                          min={min}
-                          max={max}
-                          step={1}
-                          required
-                          placeholder={String(defaultValue)}
-                          value={values[key] ?? ''}
-                          disabled={save.isPending}
-                          aria-invalid={fieldInvalid}
-                          aria-describedby={fieldInvalid ? `${id}-help` : undefined}
-                          onChange={(event) => {
-                            const saved = query.data!
-                            const base = draft?.base ?? saved
-                            const nextValues = { ...values, [key]: event.target.value }
-                            if (
-                              base.revision === saved.revision &&
-                              Object.entries(nextValues).every(
-                                ([k, v]) => v === String(saved.values[k]),
-                              )
-                            ) {
-                              setDraft(null)
-                            } else {
-                              setDraft({ base, values: nextValues })
-                            }
-                            save.reset()
-                          }}
-                        />
-                        {fieldInvalid && (
-                          <p
-                            className="notice notice-error notice-compact"
-                            role="alert"
-                            id={`${id}-help`}
-                          >
-                            Enter a whole number between {min} and {max}.
-                          </p>
-                        )}
-                      </div>
+                      <WholeNumberField
+                        key={key}
+                        id={`runtime-${section}-${key}`}
+                        label={label}
+                        help={workerHelp}
+                        min={min}
+                        max={max}
+                        placeholder={String(defaultValue)}
+                        value={values[key] ?? ''}
+                        disabled={save.isPending}
+                        onChange={(value) => {
+                          const saved = query.data!
+                          const base = draft?.base ?? saved
+                          const nextValues = { ...values, [key]: value }
+                          if (
+                            base.revision === saved.revision &&
+                            Object.entries(nextValues).every(
+                              ([k, v]) => v === String(saved.values[k]),
+                            )
+                          ) {
+                            setDraft(null)
+                          } else {
+                            setDraft({ base, values: nextValues })
+                          }
+                          save.reset()
+                        }}
+                      />
                     )
                   },
                 )}
