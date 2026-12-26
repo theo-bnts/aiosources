@@ -323,7 +323,7 @@ export function RunDetailPage({ remote = false }: { remote?: boolean }) {
           setSearch(next, { replace: true, preventScrollReset: true })
         }}
       >
-        <TabsList>
+        <TabsList aria-label="Run views">
           <TabsTrigger value="events">
             <PulseIcon aria-hidden="true" />
             Events

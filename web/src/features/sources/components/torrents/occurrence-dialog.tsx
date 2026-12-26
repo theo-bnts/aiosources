@@ -151,7 +151,7 @@ export function OccurrenceDialog({
                 setSearch(next, { replace: true, preventScrollReset: true })
               }}
             >
-              <TabsList>
+              <TabsList aria-label="Occurrence views">
                 {showFields && (
                   <TabsTrigger value="fields">
                     <DatabaseIcon aria-hidden="true" />

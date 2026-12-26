@@ -518,7 +518,7 @@ function ProviderForm({
           ref={fileInput}
           type="file"
           accept=".json,application/json"
-          className="sr-only"
+          hidden
           aria-label="Import a source JSON definition"
           onChange={async (event) => {
             const file = event.target.files?.[0]

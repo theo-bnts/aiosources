@@ -128,10 +128,13 @@ export function LogsPage() {
           setSearch(next, { flushSync: true })
         }}
       >
-        <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
-          <legend className="mb-2 text-sm font-medium">Log levels</legend>
+        <fieldset className="flex flex-wrap gap-x-5">
+          <legend className="text-sm font-medium">Log levels</legend>
           {activityLevels.map((item) => (
-            <label key={item} className="flex items-center gap-2 text-sm">
+            <label
+              key={item}
+              className="flex min-h-(--control-height) cursor-pointer items-center gap-2 text-sm"
+            >
               <input
                 type="checkbox"
                 name="level"
@@ -232,7 +235,7 @@ export function LogsPage() {
             <ResultCount total={logs.data.total} label="log entries" />
             {logs.data.items?.length ? (
               <div className="table-frame">
-                <Table>
+                <Table stacked>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Time / level</TableHead>
@@ -261,7 +264,7 @@ export function LogsPage() {
                           <p className="mono text-muted-foreground">{entry.kind}</p>
                           <p className="mt-1 break-words leading-6">{messageText(entry.message)}</p>
                         </TableCell>
-                        <TableCell className="align-top">
+                        <TableCell className="min-w-40 max-w-xs whitespace-normal align-top">
                           <ActivityLinks {...entry} />
                         </TableCell>
                         <TableCell className="align-top">

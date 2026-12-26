@@ -58,7 +58,9 @@ test('statuses and actions stay on screen on phones and beside long names', asyn
       INSERT INTO aiosources.stremio_requests(created_at,media_type,resource,duration_ms,outcome,matched,eligible,invalid_hash,wrong_episode,private_unavailable,file_unavailable,returned,truncated,results)
         VALUES(now(),'movie','imdb:tt1000001',1,'empty',0,0,0,0,0,0,0,false,'[]');
       INSERT INTO aiosources.torrents(provider_id,source_id,fields)
-        VALUES('long-name','one','{"title":"Example release"}')`)
+        VALUES('long-name','one','{"title":"Example release"}');
+      INSERT INTO aiosources.activity_logs(event_id,level,kind,message,provider_id,data)
+        VALUES('long-name-log','warn','run.page','Example message','long-name','{"page":1}')`)
   } finally {
     await db.end()
   }
@@ -69,6 +71,7 @@ test('statuses and actions stay on screen on phones and beside long names', asyn
     for (const [path, target] of [
       ['/runs', main.getByText('Completed', { exact: true })],
       ['/debrid/history', main.getByText('Completed', { exact: true })],
+      ['/administration/logs?q=Example+message', main.getByRole('button', { name: /^Metadata/ })],
       ['/addon/history', main.locator('[data-slot="badge"]', { hasText: 'No results' })],
       ['/administration/security/active-sessions', main.getByRole('button', { name: 'Sign out' })],
       ['/secrets', main.getByRole('button', { name: 'Replace' })],

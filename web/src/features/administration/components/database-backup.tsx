@@ -279,7 +279,7 @@ export function DatabaseBackupPanel() {
             ref={fileInput}
             type="file"
             accept=".dump,application/octet-stream"
-            className="sr-only"
+            hidden
             aria-label="Choose a PostgreSQL database backup file"
             onChange={async (event) => {
               const file = event.target.files?.[0]

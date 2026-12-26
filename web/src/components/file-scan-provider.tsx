@@ -499,12 +499,12 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
               return (
                 <div
                   key={s.id}
-                  className="flex min-w-0 items-center gap-1 rounded-full bg-chrome/94 py-1.5 pr-1.5 pl-3 text-xs text-card-foreground shadow-chrome backdrop-blur-xl"
+                  className="flex min-w-0 items-center gap-1 rounded-full bg-chrome/94 p-0.5 pl-3 text-xs text-card-foreground shadow-chrome backdrop-blur-xl"
                 >
                   <button
                     type="button"
                     onClick={() => openScan(s.id)}
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left outline-none hover:text-primary focus-visible:underline"
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch border-0 bg-transparent p-0 text-left outline-none hover:text-primary focus-visible:underline"
                   >
                     <PillIcon
                       aria-hidden="true"
@@ -521,7 +521,7 @@ export function FileScanProvider({ children }: { children: ReactNode }) {
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="size-7 min-h-0 rounded-full text-muted-foreground hover:text-foreground"
+                    className="rounded-full text-muted-foreground hover:text-foreground"
                     aria-label={`${isScanActive(s.status) ? 'Hide scan status' : 'Dismiss scan result'} for ${s.filename || 'file'}`}
                     onClick={() =>
                       setScans((prev) => {
