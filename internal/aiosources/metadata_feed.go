@@ -7,13 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -141,31 +141,19 @@ type tmdbChangeDayResult struct {
 	maxPages   int
 }
 
-var errTMDBChangePageCount = fmt.Errorf("TMDB change page count shifted: %w", outbound.ErrInvalidResponse)
+// TMDB's changes gateway caches individual pages for 24h+ and can reflect late
+// updates after UTC midnight, so recently closed UTC days legitimately serve
+// mixed total_pages until cached entries expire. Keep queuing valid IDs without
+// advancing changes_through during this settling window, and fail only if an
+// older closed day keeps shifting.
+const tmdbChangeSettlingWindow = 72 * time.Hour
 
-func (s *videoSync) changeDay(ctx context.Context, key, typ, day string, liveDay bool) (tmdbChangeDayResult, error) {
-	result, err := s.readChangeDay(ctx, key, typ, day, liveDay, "%d")
-	if !errors.Is(err, errTMDBChangePageCount) {
-		return result, err
-	}
-	// TMDB accepts zero-padded page numbers and caches them separately.
-	// Read the entire closed day again before trusting the new snapshot.
-	slog.Warn("Retrying inconsistent TMDB change pages for a closed UTC day",
-		"service", "tmdb", "operation", "changes", "media_type", typ, "day", day,
-		"first_total_pages", result.firstPages, "min_total_pages", result.minPages, "max_total_pages", result.maxPages)
-	retry, err := s.readChangeDay(ctx, key, typ, day, liveDay, "%05d")
-	if err == nil && retry.maxPages < result.maxPages {
-		return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
-	}
-	return retry, err
-}
-
-func (s *videoSync) readChangeDay(ctx context.Context, key, typ, day string, liveDay bool, pageFormat string) (tmdbChangeDayResult, error) {
+func (s *videoSync) readChangeDay(ctx context.Context, key, typ, day string, allowSkew bool) (tmdbChangeDayResult, error) {
 	result := tmdbChangeDayResult{firstPages: -1, consistent: true}
 	seenPages := map[[sha256.Size]byte]bool{}
 	seenIDs := map[string]bool{}
 	for page := 1; page <= 10000; page++ {
-		q := url.Values{"start_date": {day}, "end_date": {day}, "page": {fmt.Sprintf(pageFormat, page)}}
+		q := url.Values{"start_date": {day}, "end_date": {day}, "page": {strconv.Itoa(page)}}
 		var out struct {
 			Page    int  `json:"page"`
 			Pages   *int `json:"total_pages"`
@@ -184,20 +172,17 @@ func (s *videoSync) readChangeDay(ctx context.Context, key, typ, day string, liv
 		if result.firstPages == -1 {
 			result.firstPages, result.minPages, result.maxPages = pages, pages, pages
 		} else if pages != result.firstPages {
-			// Closed UTC days must paginate from a single consistent total_pages
-			// before advancing the checkpoint past them. The current UTC day is
-			// still mutating and its CDN edge caches can serve per-page snapshots
-			// with different total_pages; collect all valid IDs without advancing
-			// the freshness checkpoint until a consistent pass completes.
-			if pages == 0 {
+			// Older closed days must paginate from a single consistent
+			// total_pages. The current UTC day and recently closed days can
+			// serve per-page cache snapshots with different total_pages; collect
+			// all valid IDs without advancing the freshness checkpoint until a
+			// consistent pass completes.
+			if pages == 0 || !allowSkew {
 				return tmdbChangeDayResult{}, outbound.ErrInvalidResponse
 			}
 			result.consistent = false
 			result.minPages = min(result.minPages, pages)
 			result.maxPages = max(result.maxPages, pages)
-			if !liveDay {
-				return result, errTMDBChangePageCount
-			}
 		}
 		if pages == 0 {
 			if len(out.Results) != 0 {
@@ -250,29 +235,36 @@ func (s *videoSync) syncChanges(ctx context.Context, key string, start, end time
 	if endDay.Before(startDay) {
 		startDay = endDay
 	}
+	canAdvance := true
 	for day := startDay; !day.After(endDay); day = day.AddDate(0, 0, 1) {
 		liveDay := day.Equal(endDay)
+		allowSkew := liveDay || end.Before(day.AddDate(0, 0, 1).Add(tmdbChangeSettlingWindow))
 		dayStr := day.Format("2006-01-02")
 		dayConsistent := true
 		perType := [2][]string{}
 		for i, typ := range []string{"movie", "tv"} {
-			res, err := s.changeDay(ctx, key, typ, dayStr, liveDay)
+			res, err := s.readChangeDay(ctx, key, typ, dayStr, allowSkew)
 			if err != nil {
 				return checkpoint, err
 			}
 			perType[i] = res.ids
 			if !res.consistent {
 				dayConsistent = false
-				slog.Warn("TMDB change pagination shifted on the current UTC day; retaining checkpoint until pages stabilize",
-					"service", "tmdb", "operation", "changes", "media_type", typ, "day", dayStr, "first_total_pages", res.firstPages, "min_total_pages", res.minPages, "max_total_pages", res.maxPages)
-			}
-		}
-		for i, typ := range []string{"movie", "tv"} {
-			if err := s.queueMetadataIDs(ctx, typ, day, end, !liveDay, perType[i]); err != nil {
-				return checkpoint, err
+				slog.Warn("TMDB change pagination shifted; retaining checkpoint until pages stabilize",
+					"service", "tmdb", "operation", "changes", "media_type", typ, "day", dayStr, "live_day", liveDay,
+					"first_total_pages", res.firstPages, "min_total_pages", res.minPages, "max_total_pages", res.maxPages)
 			}
 		}
 		if !dayConsistent {
+			canAdvance = false
+		}
+		closed := !liveDay && canAdvance
+		for i, typ := range []string{"movie", "tv"} {
+			if err := s.queueMetadataIDs(ctx, typ, day, end, closed, perType[i]); err != nil {
+				return checkpoint, err
+			}
+		}
+		if !canAdvance {
 			continue
 		}
 		nextCheckpoint := end

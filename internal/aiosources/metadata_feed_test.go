@@ -1,6 +1,7 @@
 package aiosources
 
 import (
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"net/http"
@@ -276,21 +277,27 @@ func TestTMDBLiveDayTotalPagesShiftQueuesAllIDsWithoutAdvancingCheckpoint(t *tes
 	}
 }
 
-func TestTMDBClosedDayMovingTotalStillFailsAndPreservesPriorDays(t *testing.T) {
+func TestTMDBStaleClosedDayMovingTotalStillFailsAndPreservesPriorDays(t *testing.T) {
 	day1 := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	day2 := day1.AddDate(0, 0, 1)
-	day3 := day2.AddDate(0, 0, 1)
+	end := day2.AddDate(0, 0, 1).Add(tmdbChangeSettlingWindow)
 	for _, direction := range []string{"decrease", "increase"} {
 		t.Run(direction, func(t *testing.T) {
 			ctx, s, conn := testService(t)
-			var day3Requested atomic.Bool
+			var laterDayRequested atomic.Bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				rawPage := r.URL.Query().Get("page")
+				page, err := strconv.Atoi(rawPage)
+				if err != nil || page < 1 || strconv.Itoa(page) != rawPage {
+					t.Errorf("non-canonical TMDB change page %q", rawPage)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
 				if r.URL.Path == "/tv/changes" {
 					fmt.Fprint(w, `{"page":1,"total_pages":0,"results":[]}`)
 					return
 				}
 				day := r.URL.Query().Get("start_date")
-				page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 				switch day {
 				case day1.Format("2006-01-02"):
 					fmt.Fprintf(w, `{"page":%d,"total_pages":2,"results":[{"id":%d}]}`, page, page)
@@ -303,19 +310,19 @@ func TestTMDBClosedDayMovingTotalStillFailsAndPreservesPriorDays(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"page":%d,"total_pages":%d,"results":[{"id":%d}]}`, page, pages, page*10)
 				default:
-					day3Requested.Store(true)
+					laterDayRequested.Store(true)
 					fmt.Fprint(w, `{"page":1,"total_pages":0,"results":[]}`)
 				}
 			}))
 			defer server.Close()
 			s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
 
-			_, err := s.Videos.syncChanges(ctx, "synthetic", day1.Add(10*time.Hour), day3.Add(10*time.Hour))
+			_, err := s.Videos.syncChanges(ctx, "synthetic", day1.Add(10*time.Hour), end)
 			if !errors.Is(err, outbound.ErrInvalidResponse) {
-				t.Fatalf("closed day moving total was accepted: %v", err)
+				t.Fatalf("stale closed day moving total was accepted: %v", err)
 			}
-			if day3Requested.Load() {
-				t.Fatal("pagination proceeded past an inconsistent closed day")
+			if laterDayRequested.Load() {
+				t.Fatal("pagination proceeded past an inconsistent stale closed day")
 			}
 			state, stateErr := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
 			if stateErr != nil {
@@ -335,62 +342,189 @@ func TestTMDBClosedDayMovingTotalStillFailsAndPreservesPriorDays(t *testing.T) {
 	}
 }
 
-func TestTMDBClosedDayRetriesInconsistentChangePages(t *testing.T) {
-	day := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
-	end := day.Add(30 * time.Hour)
-	for _, tc := range []struct {
-		name  string
-		pages int
-	}{
-		{name: "complete retry", pages: 3},
-		{name: "older retry", pages: 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+func TestTMDBRecentClosedDaySkewQueuesAllDaysAndClosesOnceConsistent(t *testing.T) {
+	day1 := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	day2 := day1.AddDate(0, 0, 1)
+	day3 := day2.AddDate(0, 0, 1)
+	day4 := day3.AddDate(0, 0, 1)
+	end := day4.Add(3 * time.Hour)
+	for _, direction := range []string{"decrease", "increase"} {
+		t.Run(direction, func(t *testing.T) {
 			ctx, s, conn := testService(t)
-			var retryRequests atomic.Int32
+			var stabilized atomic.Bool
+			var day1Requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				q := r.URL.Query()
-				if r.URL.Path == "/tv/changes" || q.Get("start_date") == end.Format("2006-01-02") {
+				rawPage := r.URL.Query().Get("page")
+				page, err := strconv.Atoi(rawPage)
+				if err != nil || page < 1 || strconv.Itoa(page) != rawPage {
+					// Mirror live TMDB API validation rejecting zero-padded page numbers.
+					w.WriteHeader(http.StatusBadRequest)
+					fmt.Fprint(w, `{"success":false,"status_code":22,"status_message":"Invalid page"}`)
+					return
+				}
+				if r.URL.Path == "/tv/changes" {
 					fmt.Fprint(w, `{"page":1,"total_pages":0,"results":[]}`)
 					return
 				}
-				page, _ := strconv.Atoi(q.Get("page"))
-				switch q.Get("page") {
-				case "1", "2":
-					fmt.Fprintf(w, `{"page":%d,"total_pages":%d,"results":[{"id":%d}]}`, page, 4-page, page)
-				case "00001", "00002", "00003":
-					retryRequests.Add(1)
-					fmt.Fprintf(w, `{"page":%d,"total_pages":%d,"results":[{"id":%d}]}`, page, tc.pages, 10+page)
+				switch r.URL.Query().Get("start_date") {
+				case day1.Format("2006-01-02"):
+					day1Requests.Add(1)
+					fmt.Fprintf(w, `{"page":%d,"total_pages":2,"results":[{"id":%d}]}`, page, page)
+				case day2.Format("2006-01-02"):
+					if stabilized.Load() {
+						fmt.Fprintf(w, `{"page":%d,"total_pages":4,"results":[{"id":%d}]}`, page, page*10)
+						return
+					}
+					pages := 4
+					if direction == "decrease" && page == 2 {
+						pages = 3
+					} else if direction == "increase" && page == 1 {
+						pages = 2
+					}
+					fmt.Fprintf(w, `{"page":%d,"total_pages":%d,"results":[{"id":%d}]}`, page, pages, page*10)
+				case day3.Format("2006-01-02"):
+					fmt.Fprintf(w, `{"page":%d,"total_pages":1,"results":[{"id":300}]}`, page)
+				case day4.Format("2006-01-02"):
+					fmt.Fprintf(w, `{"page":%d,"total_pages":1,"results":[{"id":400}]}`, page)
 				default:
-					t.Errorf("unexpected change page %q", q.Get("page"))
+					t.Errorf("unexpected change day %q", r.URL.Query().Get("start_date"))
 					w.WriteHeader(http.StatusBadRequest)
 				}
 			}))
 			defer server.Close()
 			s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
 
-			_, err := s.Videos.syncChanges(ctx, "synthetic", day.Add(23*time.Hour), end)
-			state, stateErr := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
-			if stateErr != nil {
-				t.Fatal(stateErr)
+			through, err := s.Videos.syncChanges(ctx, "synthetic", day1.Add(10*time.Hour), end)
+			if err != nil {
+				t.Fatalf("recent closed day skew failed syncChanges: %v", err)
+			}
+			if !through.Equal(day2) {
+				t.Fatalf("checkpoint = %v, want %v", through, day2)
+			}
+			state, err := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
+			if err != nil || state.ChangesThrough == nil || !state.ChangesThrough.Equal(day2) {
+				t.Fatalf("stored checkpoint = %+v, want %v (%v)", state.ChangesThrough, day2, err)
 			}
 			var queued []string
-			if err := conn.QueryRow(ctx, `SELECT ARRAY(SELECT tmdb_id FROM aiosources.aio_metadata_jobs ORDER BY tmdb_id::bigint)`).Scan(&queued); err != nil {
+			if err := conn.QueryRow(ctx, `SELECT ARRAY(SELECT tmdb_id FROM aiosources.aio_metadata_jobs WHERE media_type='movie' ORDER BY tmdb_id::bigint)`).Scan(&queued); err != nil {
 				t.Fatal(err)
 			}
-			if retryRequests.Load() != int32(tc.pages) {
-				t.Fatalf("expected %d retry requests, got %d", tc.pages, retryRequests.Load())
+			wantIDs := []string{"1", "2", "10", "20", "30", "40", "300", "400"}
+			if !slices.Equal(queued, wantIDs) {
+				t.Fatalf("queued IDs = %v, want %v", queued, wantIDs)
 			}
-			if tc.pages == 2 {
-				if !errors.Is(err, outbound.ErrInvalidResponse) || state.ChangesThrough != nil || len(queued) != 0 {
-					t.Fatalf("an older snapshot advanced the checkpoint: %v, %v, %v", err, state.ChangesThrough, queued)
-				}
-				return
+			var closedDays int
+			if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_metadata_changes WHERE closed`).Scan(&closedDays); err != nil || closedDays != 0 {
+				t.Fatalf("later days were prematurely marked closed while checkpoint was held: %d %v", closedDays, err)
 			}
-			if err != nil || state.ChangesThrough == nil || !state.ChangesThrough.Equal(end) || !slices.Equal(queued, []string{"11", "12", "13"}) {
-				t.Fatalf("a complete retry did not publish its change pages: %v, %v, %v", err, state.ChangesThrough, queued)
+
+			// Re-running while day2 is still skewed must neither re-query day1
+			// nor bump job versions for already-observed IDs.
+			prevDay1 := day1Requests.Load()
+			through, err = s.Videos.syncChanges(ctx, "synthetic", *state.ChangesThrough, end.Add(15*time.Minute))
+			if err != nil || !through.Equal(day2) || day1Requests.Load() != prevDay1 {
+				t.Fatalf("skewed reread failed or re-queried settled day1: through=%v day1=%d->%d err=%v", through, prevDay1, day1Requests.Load(), err)
+			}
+			var bumped int
+			if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_metadata_jobs WHERE version>1`).Scan(&bumped); err != nil || bumped != 0 {
+				t.Fatalf("skewed reread duplicated already queued jobs: %d %v", bumped, err)
+			}
+
+			// Once TMDB cache entries expire and day2 stabilizes, day2 and day3
+			// perform their closing refresh and changes_through catches up to end.
+			stabilized.Store(true)
+			finalEnd := end.Add(30 * time.Minute)
+			through, err = s.Videos.syncChanges(ctx, "synthetic", *state.ChangesThrough, finalEnd)
+			if err != nil || !through.Equal(finalEnd) {
+				t.Fatalf("stabilized pass did not advance checkpoint: through=%v want=%v err=%v", through, finalEnd, err)
+			}
+			if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_metadata_jobs WHERE tmdb_id IN ('10','20','30','40','300') AND version=2`).Scan(&bumped); err != nil || bumped != 5 {
+				t.Fatalf("closing refresh did not run once for closed days: %d %v", bumped, err)
+			}
+			var remainingChanges int
+			if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_metadata_changes WHERE change_date<$1`, day4).Scan(&remainingChanges); err != nil || remainingChanges != 0 {
+				t.Fatalf("settled closed days were not retired from aio_metadata_changes: %d %v", remainingChanges, err)
 			}
 		})
+	}
+}
+
+func TestTMDBRecentClosedDaySkewDoesNotBlockInventoryOrFullSync(t *testing.T) {
+	ctx, s, conn := testService(t)
+	if err := s.Vault.Put(ctx, "tmdb", "synthetic-token"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.DB.AIOConfig(ctx)
+	c.TMDBSecret = "tmdb"
+	now := time.Now().UTC()
+	yesterday := utcDay(now).AddDate(0, 0, -1)
+	yesterdayStr := yesterday.Format("2006-01-02")
+	todayStr := utcDay(now).Format("2006-01-02")
+	if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET changes_through=$1,applied_through=$1,inventory_date='2026-01-01'`, yesterday); err != nil {
+		t.Fatal(err)
+	}
+	var inventoryCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, ".json.gz"):
+			inventoryCalls.Add(1)
+			g := gzip.NewWriter(w)
+			if strings.Contains(r.URL.Path, "movie_ids") {
+				fmt.Fprintln(g, `{"id":101}`)
+			} else {
+				fmt.Fprintln(g, `{"id":202}`)
+			}
+			_ = g.Close()
+		case r.URL.Path == "/movie/changes":
+			rawPage := r.URL.Query().Get("page")
+			page, err := strconv.Atoi(rawPage)
+			if err != nil || page < 1 || strconv.Itoa(page) != rawPage {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			switch r.URL.Query().Get("start_date") {
+			case yesterdayStr:
+				pages := 3
+				if page == 2 {
+					pages = 2
+				}
+				fmt.Fprintf(w, `{"page":%d,"total_pages":%d,"results":[{"id":%d}]}`, page, pages, 100+page)
+			case todayStr:
+				fmt.Fprint(w, `{"page":1,"total_pages":1,"results":[{"id":104}]}`)
+			default:
+				fmt.Fprint(w, `{"page":1,"total_pages":0,"results":[]}`)
+			}
+		case r.URL.Path == "/tv/changes":
+			fmt.Fprint(w, `{"page":1,"total_pages":0,"results":[]}`)
+		case strings.HasPrefix(r.URL.Path, "/movie/"):
+			id := strings.TrimPrefix(r.URL.Path, "/movie/")
+			fmt.Fprint(w, strings.Replace(movieDetail, `"id":101`, `"id":`+id, 1))
+		case r.URL.Path == "/tv/202":
+			fmt.Fprint(w, tvDetail)
+		default:
+			t.Errorf("unexpected TMDB path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	s.Videos.TMDBBase, s.Videos.ExportBase, s.Videos.MetadataHTTP = server.URL, server.URL, server.Client()
+
+	if err := s.Videos.Sync(ctx, c); err != nil {
+		t.Fatalf("recent closed day skew broke full sync: %v", err)
+	}
+	status, err := s.DB.AIOStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInventory := now.Add(-24 * time.Hour).Format("2006-01-02")
+	if inventoryCalls.Load() != 2 || status.InventoryDate != wantInventory {
+		t.Fatalf("inventory was blocked by recent closed day skew: calls=%d date=%q want=%q", inventoryCalls.Load(), status.InventoryDate, wantInventory)
+	}
+	if status.Pending != 0 || status.Works != 5 || status.SyncFailures != 0 || status.SyncError != "" || status.LastSync == nil {
+		t.Fatalf("unexpected sync status after recent closed day skew: %+v", status)
+	}
+	if status.ChangesThrough == nil || !status.ChangesThrough.Equal(yesterday) || status.AppliedThrough == nil || !status.AppliedThrough.Equal(yesterday) {
+		t.Fatalf("recent closed day skew prematurely advanced freshness: %+v", status)
 	}
 }
 
