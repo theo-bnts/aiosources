@@ -50,7 +50,7 @@ func BenchmarkMetadataRetrieval(b *testing.B) {
 		if err := s.DB.ResetVideoInformation(ctx); err != nil {
 			b.Fatal(err)
 		}
-		if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET inventory_date=$1,changes_through=now()`, time.Now().UTC().Add(-24*time.Hour).Format("2006-01-02")); err != nil {
+		if _, err := conn.Exec(ctx, `UPDATE aiosources.tmdb_state SET inventory_date=$1,changes_through=now()`, time.Now().UTC().Add(-24*time.Hour).Format("2006-01-02")); err != nil {
 			b.Fatal(err)
 		}
 		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id) SELECT 'movie',n::text FROM generate_series(1,100) n`); err != nil {

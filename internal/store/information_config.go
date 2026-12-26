@@ -118,7 +118,7 @@ func (s *Store) SetAIOConfigAndSecrets(ctx context.Context, c model.AIOConfig, e
 
 const videoScheduleColumns = `(SELECT count(*) FROM aiosources.aio_metadata_jobs),
  EXISTS(SELECT 1 FROM aiosources.aio_metadata_jobs WHERE next_attempt<=now()),
- last_sync,changes_through,inventory_date,sync_retry_at,sync_failures,sync_error,
+ last_sync,changes_through,inventory_date,retry_at,sync_failures,error,
  recovery_started_at,applied_through,provider_retry_at`
 const aioUpdateStatusColumns = videoScheduleColumns + `,last_match,
  (SELECT count(*) FROM aiosources.aio_cleanup WHERE NOT failed),
@@ -144,7 +144,7 @@ const aioStatusMetaQuery = `WITH video_counts AS MATERIALIZED (
 ) SELECT
 video_counts.total+(SELECT works FROM aiosources.ol_import_state WHERE singleton)+(SELECT works FROM aiosources.igdb_state WHERE singleton)+(SELECT works FROM aiosources.sw_sync_state WHERE singleton)+(SELECT works FROM aiosources.mb_state WHERE singleton),video_counts.total,
 correspondence_counts.pending,correspondence_counts.groups,correspondence_counts.members,correspondence_counts.enriched,
-` + aioUpdateStatusColumns + ` FROM aiosources.aio_state CROSS JOIN video_counts CROSS JOIN correspondence_counts`
+` + aioUpdateStatusColumns + ` FROM aiosources.aio_state CROSS JOIN aiosources.tmdb_state CROSS JOIN video_counts CROSS JOIN correspondence_counts`
 
 func videoScheduleTargets(v *model.AIOStatus) []any {
 	return []any{&v.Pending, &v.MetadataDue, &v.LastSync, &v.ChangesThrough, &v.InventoryDate, &v.SyncRetryAt, &v.SyncFailures, &v.SyncError, &v.RecoveryStartedAt, &v.AppliedThrough, &v.ProviderRetryAt}
@@ -156,7 +156,7 @@ func aioUpdateStatusTargets(v *model.AIOStatus) []any {
 
 func (s *Store) VideoSchedule(ctx context.Context) (model.AIOStatus, error) {
 	var v model.AIOStatus
-	err := s.pool.QueryRow(ctx, `SELECT `+videoScheduleColumns+` FROM aiosources.aio_state`).Scan(videoScheduleTargets(&v)...)
+	err := s.pool.QueryRow(ctx, `SELECT `+videoScheduleColumns+` FROM aiosources.tmdb_state WHERE singleton`).Scan(videoScheduleTargets(&v)...)
 	return v, postgres.Wrap("read video update schedule", err)
 }
 

@@ -69,7 +69,7 @@ func TestTMDBProviderCooldownSurvivesRestartAndManualRetry(t *testing.T) {
 				if err != nil || after.SyncFailures != before.SyncFailures || plan.Updates != "retry" || plan.NextUpdate == nil || !plan.NextUpdate.Equal(*before.ProviderRetryAt) {
 					t.Fatal("the displayed automatic schedule ignored the provider deadline", plan, err)
 				}
-				if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET provider_retry_at=now()-interval '1 minute',sync_retry_at=now()-interval '1 minute'`); err != nil {
+				if _, err := conn.Exec(ctx, `UPDATE aiosources.tmdb_state SET provider_retry_at=now()-interval '1 minute',retry_at=now()-interval '1 minute'`); err != nil {
 					t.Fatal(err)
 				}
 				blocked.Store(false)
@@ -78,5 +78,38 @@ func TestTMDBProviderCooldownSurvivesRestartAndManualRetry(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Identification keeps the shared metadata row locked for a whole batch.
+func TestTMDBFailureKeepsItsRetryWhileTorrentsAreIdentified(t *testing.T) {
+	ctx, s, conn := testService(t)
+	if err := s.Vault.Put(ctx, "tmdb", "synthetic-token"); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.DB.AIOConfig(ctx)
+	c.TMDBSecret = "tmdb"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	defer server.Close()
+	s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
+	matching, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = matching.Rollback(ctx) }()
+	if _, err = matching.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
+		t.Fatal(err)
+	}
+	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var remote *metadataError
+	if err = s.Videos.Sync(bounded, c); !errors.As(err, &remote) || remote.status != http.StatusTeapot {
+		t.Fatal("identification blocked the information update", err)
+	}
+	status, err := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
+	if err != nil || status.SyncError == "" || status.SyncRetryAt == nil || !status.SyncRetryAt.After(time.Now()) {
+		t.Fatal("the failed update lost its retry clock", status, err)
 	}
 }

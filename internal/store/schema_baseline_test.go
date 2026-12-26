@@ -96,7 +96,7 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 			"aio_match_queue":         "-'kept_version'",
 			"aio_public_access":       "-'seeders_enabled'",
 			"aio_shared_availability": "-'has_download_file'",
-			"aio_state":               "-'matching_policy'-'cache_generation'",
+			"aio_state":               "-'matching_policy'-'cache_generation'-'last_sync'-'changes_through'-'applied_through'-'inventory_date'-'recovery_started_at'-'sync_retry_at'-'provider_retry_at'-'sync_failures'-'sync_error'",
 			"igdb_state":              "-'main_games'-'dlc'-'expansions'-'sync_failures'-'provider_retry_at'",
 			"mb_state":                "-'sync_failures'-'provider_retry_at'-'dump_snapshot'-'dump_step'-'dump_tables_done'-'dump_table'-'dump_line'-'dump_schema_sequence'-'dump_replication_sequence'-'dump_timestamp'-'project_after'-'pruned_generation'",
 			"collection_state":        "-'last_full_succeeded_at'",
@@ -128,7 +128,7 @@ INSERT INTO aiosources.legacy_imports(provider_id,source_id) VALUES('fixture','p
 INSERT INTO aiosources.staged_torrents(run_id,provider_id,source_id,fields) VALUES('saved','fixture','pending','{"title":"Pending example"}');
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('fixture','published','{"title":"Example film"}');
 INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id,version,attempts,next_attempt) VALUES('movie','101',5,2,now()+interval '1 hour');
-UPDATE aiosources.aio_state SET changes_through=now()-interval '1 hour',applied_through=now()-interval '2 hours';
+UPDATE aiosources.aio_state SET last_sync='2026-01-04',changes_through='2026-01-03',applied_through='2026-01-02',inventory_date='2026-01-01',recovery_started_at='2026-01-05',sync_retry_at='2026-01-06',provider_retry_at='2026-01-07',sync_failures=3,sync_error='Synthetic failure';
 INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('01020304','hex'));`); err != nil {
 				t.Fatal(err)
 			}
@@ -145,6 +145,11 @@ INSERT INTO aiosources.secrets(name,ciphertext) VALUES('example-secret',decode('
 				if after[name] != state {
 					t.Errorf("upgrade changed protected table %s", name)
 				}
+			}
+			var kept bool
+			if err := db.pool.QueryRow(ctx, `SELECT last_sync='2026-01-04' AND changes_through='2026-01-03' AND applied_through='2026-01-02' AND inventory_date='2026-01-01'
+ AND recovery_started_at='2026-01-05' AND retry_at='2026-01-06' AND provider_retry_at='2026-01-07' AND sync_failures=3 AND error='Synthetic failure' FROM aiosources.tmdb_state`).Scan(&kept); err != nil || !kept {
+				t.Fatal("upgrade lost the TMDB progress or its retry clock", err)
 			}
 			records, err := db.Catalog.ListRaw(ctx, model.ListOptions{RunID: "saved", Query: "example film"})
 			if err != nil || records.Total != 1 || records.Items[0].SourceID != "published" {

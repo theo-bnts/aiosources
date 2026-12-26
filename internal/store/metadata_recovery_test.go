@@ -25,7 +25,7 @@ func TestInformationRecoveryRefillsBoundedJobsAndKeepsAcknowledgedProgress(t *te
 	 SELECT 'movie',n::text,'{}',now()-interval '20 days' FROM generate_series(1,$1::int) n`, limit+1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.aio_state SET changes_through=now()-interval '20 days',applied_through=now()-interval '20 days'`); err != nil {
+	if _, err = db.pool.Exec(ctx, `UPDATE aiosources.tmdb_state SET changes_through=now()-interval '20 days',applied_through=now()-interval '20 days'`); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Metadata.Videos.BeginAIOMetadataRecovery(ctx, time.Now()); err != nil {

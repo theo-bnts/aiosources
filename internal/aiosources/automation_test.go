@@ -318,7 +318,7 @@ func TestAutomaticFailuresRetryWithoutLosingProgressOrHidingErrors(t *testing.T)
 		if attempt == 3 {
 			unavailable.Store(false)
 		}
-		if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET sync_retry_at=now()-INTERVAL '1 second'`); err != nil {
+		if _, err := conn.Exec(ctx, `UPDATE aiosources.tmdb_state SET retry_at=now()-INTERVAL '1 second'`); err != nil {
 			t.Fatal(err)
 		}
 		s.wakeAutomation()

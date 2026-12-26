@@ -121,7 +121,7 @@ test('metadata automation persists schedules, retry dates and manual choices wit
   try {
     // Publish a recent completion before configuring the synthetic token, so
     // enabling automation cannot make an external metadata request.
-    await db.query('UPDATE aiosources.aio_state SET last_sync=now(),changes_through=now()')
+    await db.query('UPDATE aiosources.tmdb_state SET last_sync=now(),changes_through=now()')
     const current = await (await page.request.get('/api/aiosources')).json()
     expect(
       (
@@ -156,7 +156,7 @@ test('metadata automation persists schedules, retry dates and manual choices wit
     await page.getByLabel('Automatically update film & series information', { exact: true }).check()
     await saveSettings(form, '/api/aiosources/config')
     await db.query(
-      "UPDATE aiosources.aio_state SET sync_retry_at=now()+INTERVAL '5 minutes',sync_failures=2,sync_error='Information update failed. Committed progress is preserved.'",
+      "UPDATE aiosources.tmdb_state SET retry_at=now()+INTERVAL '5 minutes',sync_failures=2,error='Information update failed. Committed progress is preserved.'",
     )
     await page.reload()
     const retry = await (await page.request.get('/api/aiosources')).json()
@@ -190,7 +190,7 @@ test('information recovery and schedules stay consistent without asking to erase
   const db = new pg.Client({ connectionString: server.databaseURL })
   await db.connect()
   try {
-    await db.query(`UPDATE aiosources.aio_state SET last_sync=now()-interval '20 days',changes_through=now()-interval '20 days',applied_through=now()-interval '20 days';
+    await db.query(`UPDATE aiosources.tmdb_state SET last_sync=now()-interval '20 days',changes_through=now()-interval '20 days',applied_through=now()-interval '20 days';
       UPDATE aiosources.ol_import_state SET complete=TRUE,data_complete=TRUE,last_sync=now();
       UPDATE aiosources.ol_changes_state SET bootstrap_complete=TRUE,changes_through=now(),checked_at=now(),retry_at=now()+interval '1 hour';`)
     expect(

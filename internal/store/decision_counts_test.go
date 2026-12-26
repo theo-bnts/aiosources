@@ -434,10 +434,10 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='alpha';`); err != nil 
 	db.decisions.snapshot = &snap
 	db.decisions.mu.Unlock()
 
-	// Unrelated writes (aio_state, settings, inserting a new work,
+	// Unrelated writes (tmdb_state, settings, inserting a new work,
 	// non-fingerprint torrent timestamp update) must NOT invalidate the decision epoch cache.
 	if _, err := db.pool.Exec(ctx, `
-UPDATE aiosources.aio_state SET last_sync=now();
+UPDATE aiosources.tmdb_state SET last_sync=now();
 INSERT INTO aiosources.aio_works(media_type,tmdb_id,years) VALUES('movie','911',ARRAY[2025]);
 UPDATE aiosources.torrents SET last_seen_at=now() WHERE provider_id='alpha' AND source_id='m1';
 UPDATE aiosources.aio_works SET updated_at=now() WHERE tmdb_id='910';`); err != nil {

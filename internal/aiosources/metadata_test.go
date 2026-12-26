@@ -225,7 +225,7 @@ func TestFourteenDayGapRecoversWithoutErasingDataAndResumesAfterRestart(t *testi
 	}
 	c, _ := s.DB.AIOConfig(ctx)
 	c.TMDBSecret = "tmdb"
-	if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET last_sync=now()-interval '20 days',changes_through=now()-interval '20 days',applied_through=now()-interval '20 days';
+	if _, err := conn.Exec(ctx, `UPDATE aiosources.tmdb_state SET last_sync=now()-interval '20 days',changes_through=now()-interval '20 days',applied_through=now()-interval '20 days';
  UPDATE aiosources.aio_works SET updated_at=now()-interval '20 days';
  INSERT INTO aiosources.aio_works(media_type,openlibrary_id,display_title,years) VALUES('book','OL900W','Synthetic Almanac','{}');
  INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evidence_fingerprint,media_type,tmdb_id)

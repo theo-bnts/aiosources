@@ -21,7 +21,7 @@ const (
 	IdentificationRelations     = `'aio_matches','aio_match_queue','aio_match_reviews','aio_trending_snapshots','aio_trending_state','aio_release_correspondence_queue','aio_release_groups','aio_release_group_members','aio_release_correspondence_exclusions','aio_correspondence_counts','decision_epochs'`
 	CatalogInformationRelations = gameMetadataRelations + "," + softwareMetadataRelations + "," + musicMetadataRelations + "," + bookMetadataRelations + "," + sharedMetadataRelations + "," + videoInformationRelations
 	sharedMetadataRelations     = `'aio_works','aio_titles'`
-	videoInformationRelations   = `'aio_seasons','aio_episodes','aio_video_counts'`
+	videoInformationRelations   = `'tmdb_state','aio_seasons','aio_episodes','aio_video_counts'`
 	videoMetadataRelations      = videoInformationRelations + "," + CatalogQueueRelations
 	gameMetadataRelations       = `'igdb_state'`
 	softwareMetadataRelations   = `'sw_sync_state','sw_source_entries','sw_icons','sw_catalog','sw_aliases','sw_external_ids'`

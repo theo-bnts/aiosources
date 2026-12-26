@@ -67,7 +67,7 @@ func TestTMDBFeedFailureStillAppliesOneRetainedBatchWithoutAdvancingFreshness(t 
 	}
 	c, _ := s.DB.AIOConfig(ctx)
 	c.TMDBSecret = "tmdb"
-	if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET changes_through=now()-interval '1 hour',applied_through=now()-interval '1 hour',last_sync=now()-interval '1 hour'`); err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE aiosources.tmdb_state SET changes_through=now()-interval '1 hour',applied_through=now()-interval '1 hour',last_sync=now()-interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
@@ -460,7 +460,7 @@ func TestTMDBRecentClosedDaySkewDoesNotBlockInventoryOrFullSync(t *testing.T) {
 	yesterday := utcDay(now).AddDate(0, 0, -1)
 	yesterdayStr := yesterday.Format("2006-01-02")
 	todayStr := utcDay(now).Format("2006-01-02")
-	if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET changes_through=$1,applied_through=$1,inventory_date='2026-01-01'`, yesterday); err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE aiosources.tmdb_state SET changes_through=$1,applied_through=$1,inventory_date='2026-01-01'`, yesterday); err != nil {
 		t.Fatal(err)
 	}
 	var inventoryCalls atomic.Int32
@@ -549,7 +549,7 @@ func testTMDBFeedFailure(t *testing.T, failing string) {
 	}
 	c, _ := s.DB.AIOConfig(ctx)
 	c.TMDBSecret = "tmdb"
-	if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET changes_through=now()-interval '1 hour',applied_through=now()-interval '1 hour',last_sync=now()-interval '1 hour'`); err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE aiosources.tmdb_state SET changes_through=now()-interval '1 hour',applied_through=now()-interval '1 hour',last_sync=now()-interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
@@ -595,7 +595,7 @@ func TestTMDBLiveDayShiftDuringFullSyncCompletesBacklogAndRecoversOnNextPass(t *
 	ctx, s, conn := testService(t)
 	c := prepareMetadataPipeline(t, s)
 	prior := utcDay(time.Now().UTC())
-	if _, err := conn.Exec(ctx, `UPDATE aiosources.aio_state SET changes_through=$1,applied_through=$1`, prior); err != nil {
+	if _, err := conn.Exec(ctx, `UPDATE aiosources.tmdb_state SET changes_through=$1,applied_through=$1`, prior); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB.Metadata.Videos.QueueAIOMetadata(ctx, "movie", []string{"101", "102"}, true); err != nil {

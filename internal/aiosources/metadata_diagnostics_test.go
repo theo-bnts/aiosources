@@ -191,7 +191,7 @@ func TestInformationTimeoutAndStorageDiagnosticsDoNotBlameToken(t *testing.T) {
 	if err := s.Videos.Sync(ctx, c); err == nil {
 		t.Fatal("missing database table was accepted")
 	}
-	if err := conn.QueryRow(ctx, `SELECT sync_error FROM aiosources.aio_state`).Scan(&status.SyncError); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT error FROM aiosources.tmdb_state`).Scan(&status.SyncError); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(status.SyncError, "local database") || strings.Contains(status.SyncError, "token") {

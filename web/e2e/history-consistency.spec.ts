@@ -134,7 +134,7 @@ test('operation errors remain in their history and manual controls without appea
   const db = new pg.Client({ connectionString: server.databaseURL })
   await db.connect()
   try {
-    await db.query('UPDATE aiosources.aio_state SET sync_error=$1', [message])
+    await db.query('UPDATE aiosources.tmdb_state SET error=$1', [message])
     await db.query(
       `INSERT INTO aiosources.operation_runs(id,kind,service,trigger,lock_key,status,phase,error,finished_at)
       VALUES('interrupted-update','metadata','tmdb','automatic',0,'interrupted','details',$1,now())`,

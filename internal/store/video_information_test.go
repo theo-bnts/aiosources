@@ -25,7 +25,7 @@ UPDATE aiosources.ol_import_state SET works=1,authors=1,editions=1,complete=TRUE
 UPDATE aiosources.ol_changes_state SET anchor_id='100',anchor_at=now(),changes_through=now(),bootstrap_complete=TRUE;
 INSERT INTO aiosources.ol_change_jobs(id,revision,changed_at) VALUES('OL400W',2,now());
 INSERT INTO aiosources.aio_metadata_jobs(media_type,tmdb_id) VALUES('movie','101');
-UPDATE aiosources.aio_state SET provider_retry_at=now()+interval '1 hour',last_sync=now(),changes_through=now(),inventory_date='2026-01-01',sync_error='Synthetic failure';`)
+UPDATE aiosources.tmdb_state SET provider_retry_at=now()+interval '1 hour',last_sync=now(),changes_through=now(),inventory_date='2026-01-01',error='Synthetic failure';`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -33,7 +33,7 @@ async function seedInformation(page: Page, server: TestServer) {
       INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized) VALUES('OL300M',ARRAY['OL100W'],'Example Book','example book');
       UPDATE aiosources.ol_import_state SET complete=TRUE,data_complete=TRUE,position=1234,works=1,editions=1,authors=1,snapshot_at='2026-01-01T00:00:00Z',last_sync='2026-01-02';
       UPDATE aiosources.ol_changes_state SET anchor_id='100',anchor_at='2026-01-02',changes_through='2026-01-02',bootstrap_complete=TRUE;
-      UPDATE aiosources.aio_state SET last_sync='2026-01-02',changes_through='2026-01-02',applied_through='2026-01-02',inventory_date='2026-01-01';
+      UPDATE aiosources.tmdb_state SET last_sync='2026-01-02',changes_through='2026-01-02',applied_through='2026-01-02',inventory_date='2026-01-01';
       INSERT INTO aiosources.operation_runs(id,kind,service,trigger,lock_key,status,processed,finished_at) VALUES
       ('video-update','metadata','tmdb','manual',0,'succeeded',2,now()),
       ('book-update','metadata','openlibrary','manual',0,'succeeded',1,now()),

@@ -341,7 +341,7 @@ test('matching counters open real filtered diagnostics, explain decisions and us
   await db.connect()
   try {
     await db.query(`INSERT INTO aiosources.aio_works(media_type,tmdb_id,imdb_id,display_title,years) VALUES('movie','1','tt1234567','Example Film',ARRAY[2021]);
-UPDATE aiosources.aio_state SET last_sync='2026-01-02T03:04:00Z';
+UPDATE aiosources.tmdb_state SET last_sync='2026-01-02T03:04:00Z';
 INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
 ('diagnostic-source','matched','{"title":"Identified release","download_url":"https://source.example/private-path"}'),
 ('diagnostic-source','ambiguous','{"title":"Ambiguous release"}'),

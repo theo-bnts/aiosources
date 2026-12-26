@@ -13,7 +13,7 @@ func TestInformationStatisticsDoNotWaitForTorrentDecisions(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_works(media_type,tmdb_id,openlibrary_id,years)
 VALUES('movie','101','',ARRAY[2024]),('tv','202','',ARRAY[2025]),('book',NULL,'OL300W',ARRAY[2023]);
 UPDATE aiosources.ol_import_state SET works=1;
-UPDATE aiosources.aio_state SET last_sync='2026-01-02',applied_through='2026-01-01',inventory_date='2026-01-01';`); err != nil {
+UPDATE aiosources.tmdb_state SET last_sync='2026-01-02',applied_through='2026-01-01',inventory_date='2026-01-01';`); err != nil {
 		t.Fatal(err)
 	}
 	full, err := db.AIOStatus(ctx)

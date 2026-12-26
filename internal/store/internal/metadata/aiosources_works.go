@@ -234,13 +234,13 @@ func (s *Videos) deleteAIOWork(ctx context.Context, typ, id string, job *AIOJob)
 	return postgres.Wrap("publish metadata removal", tx.Commit(ctx))
 }
 func (s *Videos) AIOInventoryDate(ctx context.Context, date string) error {
-	_, err := s.worker.Exec(ctx, `UPDATE aiosources.aio_state SET inventory_date=$1`, date)
+	_, err := s.worker.Exec(ctx, `UPDATE aiosources.tmdb_state SET inventory_date=$1 WHERE singleton`, date)
 	return postgres.Wrap("save inventory checkpoint", err)
 }
 func (s *Videos) AIOChangesThrough(ctx context.Context, at time.Time) error {
 	// An older day can be retired once the discovery checkpoint has passed it.
 	_, err := s.worker.Exec(ctx, `WITH checkpoint AS (
- UPDATE aiosources.aio_state SET changes_through=$1 RETURNING changes_through
+ UPDATE aiosources.tmdb_state SET changes_through=$1 WHERE singleton RETURNING changes_through
 )
  DELETE FROM aiosources.aio_metadata_changes c USING checkpoint
  WHERE c.change_date<(checkpoint.changes_through AT TIME ZONE 'UTC')::date`, at)
