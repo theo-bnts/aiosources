@@ -490,48 +490,31 @@ func TestNewRunUsesFixedFallbacksAndPreservesExplicitOverrides(t *testing.T) {
 	}
 }
 
-func TestSourcePageLimitsRemainFrozenAndAllowExplicitUnlimited(t *testing.T) {
-	for _, mode := range []model.RunMode{model.ModeFull, model.ModePreview} {
-		t.Run(string(mode), func(t *testing.T) {
-			var requests atomic.Int32
+// The page budget of a schedule only fits runs that a next tick continues.
+func TestManualRunsIgnoreThePageBudgetOfTheSchedule(t *testing.T) {
+	const pages = model.DefaultPreviewPages + 1
+	for _, test := range []struct {
+		name  string
+		mode  model.RunMode
+		pages *int
+		want  int
+	}{
+		{"full", model.ModeFull, nil, pages},
+		{"update", model.ModeIncremental, nil, pages},
+		{"preview", model.ModePreview, nil, model.DefaultPreviewPages},
+		{"unlimited preview", model.ModePreview, new(0), pages},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			ctx, db, manager, provider := policyManager(t, func(w http.ResponseWriter, r *http.Request) {
-				requests.Add(1)
-				_, _ = fmt.Fprintf(w, `{"items":[{"id":"native-%s","title":"Release"}],"total":3}`, r.URL.Query().Get("offset"))
+				_, _ = fmt.Fprintf(w, `{"items":[{"id":"native-%s","title":"Release"}],"total":%d}`, r.URL.Query().Get("offset"), pages)
 			}, func(p *model.Provider) { p.Schedule.MaxPages = 1 })
-			frozen, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: mode})
+			run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: test.mode, MaxPages: test.pages})
 			if err != nil {
 				t.Fatal(err)
 			}
-			doc, err := manager.registry.Get(provider.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			provider.Schedule.MaxPages = 2
-			saveScheduledProvider(t, manager.registry, provider, doc.Revision)
-			wantStatus, wantRequests := model.StatusPaused, int32(1)
-			if mode == model.ModePreview {
-				wantStatus, wantRequests = model.StatusSucceeded, int32(model.DefaultPreviewPages)
-			}
-			finished := collectScheduledAttempt(t, ctx, manager, db, frozen.ID, wantStatus)
-			if requests.Load() != wantRequests || finished.Pages != int(wantRequests) {
-				t.Fatalf("settings edit changed an existing attempt's page boundary: requests=%d run=%+v", requests.Load(), finished)
-			}
-			if mode == model.ModeFull {
-				if finished.PauseReason != model.PauseBudget {
-					t.Fatalf("page limit did not retain a budget pause: %+v", finished)
-				}
-				if _, err := manager.Cancel(ctx, frozen.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-			zero := 0
-			unlimited, err := manager.Enqueue(ctx, model.StartRun{ProviderID: provider.ID, Mode: mode, MaxPages: &zero, MaxDurationSeconds: &zero})
-			if err != nil {
-				t.Fatal(err)
-			}
-			finished = collectScheduledAttempt(t, ctx, manager, db, unlimited.ID, model.StatusSucceeded)
-			if requests.Load() != wantRequests+3 || finished.DistinctRecords != 3 || finished.Pages != 3 {
-				t.Fatalf("explicit zero inherited a page limit instead of completing: %+v requests=%d", finished, requests.Load())
+			finished := collectScheduledAttempt(t, ctx, manager, db, run.ID, model.StatusSucceeded)
+			if finished.Pages != test.want || finished.DistinctRecords != int64(test.want) {
+				t.Fatalf("manual run stopped at another page boundary: %+v", finished)
 			}
 		})
 	}

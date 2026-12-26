@@ -197,7 +197,7 @@ export function SourceScheduleSettings() {
             label="Page budget per tick"
             integer
             placeholder="0"
-            help="0 = unlimited. A budget-limited scheduled run continues on the next tick. Source details fetched after an import are not limited."
+            help="0 = unlimited. A budget-limited scheduled run continues on the next tick. Manual imports and source details fetched after an import are not limited."
           />
           <JSONField
             path={['schedule', 'known_pages']}

@@ -78,11 +78,6 @@ export function CollectDialog({
     supportsMetadata(definition.data?.provider) &&
     definition.data?.provider.traversal?.metadata_after_incremental === true
   const defaultKnownPages = definition.data?.provider.schedule?.known_pages ?? 0
-  const defaultPages = definitionReady
-    ? mode === 'preview'
-      ? 3
-      : (definition.data?.provider.schedule?.max_pages ?? 0)
-    : undefined
   const invalidPages = maxPages !== '' && !isWholeNumberString(maxPages, 0, 10000)
   const invalidKnownPages =
     !remote &&
@@ -281,20 +276,13 @@ export function CollectDialog({
               <div className="field">
                 <Label
                   htmlFor="collect-budget"
-                  helpLabel="Page budget per attempt"
                   help={
-                    <>
-                      Empty = {remote ? 'remote catalog' : 'source'} limit
-                      {defaultPages === undefined
-                        ? ''
-                        : ` (${defaultPages === 0 ? 'unlimited' : `${defaultPages} pages`})`}
-                      . 0 explicitly selects unlimited. Imports pause when their budget is reached,
-                      never as a false success.
-                    </>
+                    mode === 'preview'
+                      ? 'Empty = 3 pages. 0 = unlimited.'
+                      : 'Empty or 0 = unlimited. An import that reaches its budget pauses until you resume it, never as a false success.'
                   }
                 >
                   Page budget per attempt
-                  {definition.isPending && <Spinner label="Loading source limit" />}
                 </Label>
                 <Input
                   id="collect-budget"
@@ -303,7 +291,7 @@ export function CollectDialog({
                   max={10000}
                   step={1}
                   value={maxPages}
-                  placeholder={defaultPages === undefined ? undefined : String(defaultPages)}
+                  placeholder={mode === 'preview' ? '3' : '0'}
                   aria-invalid={invalidPages}
                   aria-describedby={invalidPages ? 'collect-budget-error' : undefined}
                   disabled={mutation.isPending}
@@ -316,7 +304,7 @@ export function CollectDialog({
                     role="alert"
                     className="notice notice-error notice-compact"
                   >
-                    Enter a whole number from 0 to 10000, or leave empty to use the source limit.
+                    Enter a whole number from 0 to 10000, or leave empty to use the default.
                   </p>
                 )}
               </div>

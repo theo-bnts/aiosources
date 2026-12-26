@@ -263,12 +263,6 @@ func (m *Manager) Enqueue(ctx context.Context, req model.StartRun) (model.Run, e
 		if req.KnownPages != nil {
 			config.Schedule.KnownPages = *req.KnownPages
 		}
-		if mode != model.ModePreview && req.MaxPages == nil {
-			maxPages = config.Schedule.MaxPages
-			if maxPages < 0 || maxPages > 10000 {
-				return fmt.Errorf("%w: source max_pages must be between 0 and 10000", model.ErrInvalid)
-			}
-		}
 		input := model.Run{
 			ProviderID: config.ID, ProviderName: config.Name, Mode: mode,
 			Status: model.StatusQueued, MaxPages: maxPages, Revision: doc.Revision, Config: config, Policy: &policy,

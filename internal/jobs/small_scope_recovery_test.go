@@ -44,7 +44,7 @@ func TestFullSmallScopeRecoverySurvivesRestartAndPublishesEveryNativeIdentity(t 
 	}, IDRecovery: &model.JSONIDRecovery{First: 1, DiscoveryQuery: map[string]any{"order": "desc"}, ResolveURL: "/resolve/{id}", ResolvePattern: "^[a-f]{4}$", DetailURL: "/detail/{value}", Mapping: p.Mapping}}
 	saveScheduledProvider(t, registry, p, "")
 	manager := New(db, registry, nil, 1)
-	run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: p.ID, Mode: model.ModeFull})
+	run, err := manager.Enqueue(ctx, model.StartRun{ProviderID: p.ID, Mode: model.ModeFull, MaxPages: new(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
