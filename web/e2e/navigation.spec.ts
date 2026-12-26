@@ -251,8 +251,13 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   // The bar names the open page: nothing else does on a phone.
   const logo = header.getByText('Stremio', { exact: true }).first()
   const collapsedLogoBox = (await logo.boundingBox())!
-  // Logo sits on the right side of the collapsed mobile header and stays anchored when unfolded.
-  expect(collapsedLogoBox.x).toBeGreaterThan(collapsedHeaderBox.x + collapsedHeaderBox.width / 3)
+  // Logo and page title sit on the left with the expand chevron on the right, staying anchored when unfolded.
+  expect(collapsedLogoBox.x).toBeLessThan(collapsedHeaderBox.x + collapsedHeaderBox.width / 3)
+  const chevron = header.locator('button[aria-controls="mobile-navigation-panel"] > svg')
+  const collapsedChevronBox = (await chevron.boundingBox())!
+  expect(collapsedChevronBox.x).toBeGreaterThan(
+    collapsedHeaderBox.x + (collapsedHeaderBox.width * 2) / 3,
+  )
   await logo.click()
   await expect(page.getByRole('dialog', { name: 'Main navigation', exact: true })).toBeVisible()
   const expandedHeaderBox = (await header.boundingBox())!
@@ -262,10 +267,31 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   expect(Math.abs(expandedLogoBox.y - collapsedLogoBox.y)).toBeLessThanOrEqual(0.5)
   expect(Math.abs(expandedLogoBox.width - collapsedLogoBox.width)).toBeLessThanOrEqual(0.5)
   expect(Math.abs(expandedLogoBox.height - collapsedLogoBox.height)).toBeLessThanOrEqual(0.5)
+  // The header chevron aligns along the right edge with the section chevrons below it.
+  const nav = page.getByRole('navigation', { name: 'Main navigation', exact: true })
+  const sectionChevron = nav
+    .getByRole('button', { name: 'Sources', exact: true })
+    .locator('svg')
+    .last()
+  await expect
+    .poll(async () => {
+      const [headerChevronBox, sectionChevronBox, navScrollbar] = await Promise.all([
+        chevron.boundingBox(),
+        sectionChevron.boundingBox(),
+        nav.evaluate((element) => element.getBoundingClientRect().width - element.clientWidth),
+      ])
+      if (!headerChevronBox || !sectionChevronBox) return Number.POSITIVE_INFINITY
+      return Math.abs(
+        headerChevronBox.x +
+          headerChevronBox.width -
+          (sectionChevronBox.x + sectionChevronBox.width + navScrollbar),
+      )
+    })
+    .toBeLessThanOrEqual(0.5)
   // Clicking the anchored logo folds the menu back up.
   await logo.click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  // Opening via burger button and clicking beside the menu also folds it back up.
+  // Opening via the header button and clicking beside the menu also folds it back up.
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Main navigation', exact: true })).toBeVisible()
   await page.mouse.click(350, 400)

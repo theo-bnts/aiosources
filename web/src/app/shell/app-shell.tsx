@@ -1,11 +1,10 @@
 import { useDocumentTitle } from '@/lib/document-title'
 import {
+  CaretDownIcon,
   DatabaseIcon,
-  ListIcon,
   ShieldCheckIcon,
   SignInIcon,
   SignOutIcon,
-  XIcon,
 } from '@phosphor-icons/react'
 import {
   SettingsSearch,
@@ -459,30 +458,19 @@ export function AppShell({
                 else openMobileNav()
               }}
               className={cn(
-                'flex h-16 w-full shrink-0 items-center justify-between gap-3 pr-5 pl-3 text-left transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-[2px] focus-visible:ring-inset focus-visible:ring-ring/60',
+                'group flex h-16 w-full shrink-0 items-center justify-between gap-3 pr-6 pl-5 text-left transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-[2px] focus-visible:ring-inset focus-visible:ring-ring/60',
                 mobileOpen ? 'rounded-t-2xl' : 'rounded-2xl',
               )}
             >
-              <span
-                aria-hidden="true"
-                className="relative flex size-11 shrink-0 items-center justify-center rounded-2xl text-foreground"
-              >
-                <ListIcon
-                  size={20}
-                  className={cn(
-                    'absolute transition-[transform,opacity] duration-200 ease-out',
-                    mobileOpen ? 'scale-75 rotate-90 opacity-0' : 'scale-100 rotate-0 opacity-100',
-                  )}
-                />
-                <XIcon
-                  size={20}
-                  className={cn(
-                    'absolute transition-[transform,opacity] duration-200 ease-out',
-                    mobileOpen ? 'scale-100 rotate-0 opacity-100' : 'scale-75 -rotate-90 opacity-0',
-                  )}
-                />
-              </span>
               <span className="flex min-w-0 items-center gap-3">{branding(pageName)}</span>
+              <CaretDownIcon
+                size={18}
+                aria-hidden="true"
+                className={cn(
+                  'shrink-0 text-muted-foreground transition-[transform,color] duration-200 ease-out motion-reduce:transition-none group-hover:text-foreground',
+                  mobileOpen && 'rotate-180 text-foreground',
+                )}
+              />
             </button>
             <div
               id="mobile-navigation-panel"
