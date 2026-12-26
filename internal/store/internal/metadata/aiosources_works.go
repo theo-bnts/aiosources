@@ -94,23 +94,7 @@ func (s *Videos) QueueAIOInventory(ctx context.Context, typ string, ids []string
 }
 func (s *Videos) ReconcileAIOInventory(ctx context.Context, date string) error {
 	for {
-		// An export is a dated snapshot, not the current catalog. Keep works
-		// refreshed since its UTC day began; a subsequent export can reconcile them.
-		rows, err := s.worker.Query(ctx, `SELECT media_type,tmdb_id FROM aiosources.aio_works w WHERE w.media_type IN ('movie','tv') AND w.updated_at < ($1::text::date::timestamp AT TIME ZONE 'UTC') AND NOT EXISTS(SELECT 1 FROM aiosources.aio_inventory i WHERE i.media_type=w.media_type AND i.tmdb_id=w.tmdb_id AND i.export_date=$1) LIMIT 100`, date)
-		if err != nil {
-			return postgres.Wrap("reconcile metadata inventory", err)
-		}
-		jobs := []AIOJob{}
-		for rows.Next() {
-			var j AIOJob
-			if err = rows.Scan(&j.Type, &j.ID); err != nil {
-				rows.Close()
-				return err
-			}
-			jobs = append(jobs, j)
-		}
-		err = rows.Err()
-		rows.Close()
+		jobs, err := s.worksMissingFromInventory(ctx, date)
 		if err != nil {
 			return err
 		}
@@ -125,6 +109,32 @@ func (s *Videos) ReconcileAIOInventory(ctx context.Context, date string) error {
 	}
 	_, err := s.worker.Exec(ctx, `DELETE FROM aiosources.aio_inventory WHERE export_date<>$1`, date)
 	return postgres.Wrap("finish inventory reconciliation", err)
+}
+
+func (s *Videos) worksMissingFromInventory(ctx context.Context, date string) (jobs []AIOJob, err error) {
+	err = postgres.WithTx(ctx, s.worker, "inventory reconciliation", func(tx pgx.Tx) error {
+		// Prevent parallel gather hash tables from exhausting small container /dev/shm.
+		if _, err := tx.Exec(ctx, `SET LOCAL max_parallel_workers_per_gather = 0`); err != nil {
+			return postgres.Wrap("configure inventory reconciliation parallelism", err)
+		}
+		// An export is a dated snapshot, not the current catalog. Keep works
+		// refreshed since its UTC day began; a subsequent export can reconcile them.
+		// The date stays out of the join: statistics may not know a new day yet, and
+		// PostgreSQL would then compare every work with the whole inventory.
+		rows, err := tx.Query(ctx, `SELECT w.media_type,w.tmdb_id FROM aiosources.aio_works w
+ LEFT JOIN aiosources.aio_inventory i ON i.media_type=w.media_type AND i.tmdb_id=w.tmdb_id
+ WHERE w.media_type IN ('movie','tv') AND w.updated_at < ($1::text::date::timestamp AT TIME ZONE 'UTC')
+ AND i.export_date IS DISTINCT FROM $1 LIMIT 100`, date)
+		if err != nil {
+			return postgres.Wrap("reconcile metadata inventory", err)
+		}
+		jobs, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (j AIOJob, err error) {
+			err = row.Scan(&j.Type, &j.ID)
+			return j, err
+		})
+		return postgres.Wrap("reconcile metadata inventory", err)
+	})
+	return jobs, err
 }
 
 type AIOJob struct {

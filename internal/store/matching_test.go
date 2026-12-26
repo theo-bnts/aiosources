@@ -131,7 +131,7 @@ func TestAIOInventoryDoesNotErasePostSnapshotMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(context.Background())
-	for _, id := range []string{"1", "2", "3"} {
+	for _, id := range []string{"1", "2", "3", "4"} {
 		if err = s.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: id, Titles: []string{"Title"}}, []string{"title"}); err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +139,12 @@ func TestAIOInventoryDoesNotErasePostSnapshotMetadata(t *testing.T) {
 	if _, err = conn.Exec(ctx, `UPDATE aiosources.aio_works SET updated_at=now()-interval '3 days' WHERE tmdb_id<>'3'`); err != nil {
 		t.Fatal(err)
 	}
-	date := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	yesterday := time.Now().UTC().AddDate(0, 0, -1)
+	date := yesterday.Format("2006-01-02")
+	// The previous export still listed 4; the new one does not.
+	if err = s.Metadata.Videos.QueueAIOInventory(ctx, "movie", []string{"2", "4"}, yesterday.AddDate(0, 0, -1).Format("2006-01-02")); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.Metadata.Videos.QueueAIOInventory(ctx, "movie", []string{"2", "2"}, date); err != nil {
 		t.Fatal(err)
 	}
