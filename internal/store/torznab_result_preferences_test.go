@@ -40,6 +40,22 @@ func TestTorznabCapCountsVisibleRowsBeforePagination(t *testing.T) {
 			t.Fatalf("cap %d offset %d: %+v %v", tc.cap, tc.offset, got, err)
 		}
 	}
+	// Episodes are matched row by row: reading stops with the last visible one.
+	season, matched := 1, 0
+	q := model.TorznabQuery{
+		Mode: "search", Limit: 1, Offset: 1, Season: &season,
+		SearchFilters: model.SearchFilters{Query: "Example"},
+		ResultPreferences: model.ResultPreferences{
+			MaxResults: 2, Sorting: []model.ResultSort{{Field: "size", Direction: "asc"}},
+		},
+	}
+	got, err := db.PublicTorznabCatalog(ctx, q, nil, nil, policy, func(model.AIORecord) bool {
+		matched++
+		return true
+	})
+	if err != nil || got.Total != 2 || len(got.Items) != 1 || got.Items[0].Title != "Example.2" || matched != 2 {
+		t.Fatalf("capped episode search matched %d rows: %+v %v", matched, got, err)
+	}
 }
 
 func TestTorznabSavedSortingCapAndIndependentTimeouts(t *testing.T) {

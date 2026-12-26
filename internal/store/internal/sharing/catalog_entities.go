@@ -3,6 +3,7 @@ package sharing
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,15 +77,15 @@ ORDER BY c.changed_tx,c.kind||':'||c.identity LIMIT $8`, state.AuxLow, state.Aux
 	if more {
 		entries = entries[:limit]
 	}
-	metaKeys := make([]string, 0, len(entries))
+	mediaTypes, tmdbIDs := make([]string, 0, len(entries)), make([]string, 0, len(entries))
 	for _, e := range entries {
-		if e.kind == "metadata" {
-			metaKeys = append(metaKeys, e.key)
+		if mediaType, tmdbID, ok := strings.Cut(e.key, ":"); ok && e.kind == "metadata" {
+			mediaTypes, tmdbIDs = append(mediaTypes, mediaType), append(tmdbIDs, tmdbID)
 		}
 	}
-	worksByKey := make(map[string]model.CatalogMetadata, len(metaKeys))
-	if len(metaKeys) > 0 {
-		workRows, err := tx.Query(ctx, `SELECT `+metadata.WorkColumns+`,w.updated_at FROM aiosources.aio_works w WHERE (w.media_type||':'||w.tmdb_id)=ANY($1::text[]) AND w.catalog_import_source=''`, metaKeys)
+	worksByKey := make(map[string]model.CatalogMetadata, len(tmdbIDs))
+	if len(tmdbIDs) > 0 {
+		workRows, err := tx.Query(ctx, `SELECT `+metadata.WorkColumns+`,w.updated_at FROM aiosources.aio_works w WHERE (w.media_type,w.tmdb_id) IN(SELECT * FROM unnest($1::text[],$2::text[])) AND w.catalog_import_source=''`, mediaTypes, tmdbIDs)
 		if err != nil {
 			return false, postgres.Wrap("read shared metadata works", err)
 		}

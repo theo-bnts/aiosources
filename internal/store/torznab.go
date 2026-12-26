@@ -482,6 +482,10 @@ func scanTorznabPage(ctx context.Context, tx pgx.Tx, query string, args []any, q
 	}
 	defer rows.Close()
 	for rows.Next() {
+		if filtered && q.MaxResults > 0 && result.Total >= int64(q.MaxResults) {
+			// No later match can join this page or change its capped total.
+			break
+		}
 		var item model.TorznabRecord
 		var propAudio, propSubs []string
 		var origLang, imdb, tmdb, tvdb string
