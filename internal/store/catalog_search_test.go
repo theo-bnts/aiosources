@@ -453,6 +453,37 @@ WHERE t.provider_id='fixture' AND t.source_id=$2`, w.tmdb, sourceID); err != nil
 	}
 }
 
+func TestBookSearchRanksWordStartsBeforePartsOfWords(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	// The accidental match is closer in length, so only the word starts put it second.
+	if _, err := db.pool.Exec(ctx, `
+ INSERT INTO aiosources.aio_works(media_type,openlibrary_id,display_title,book_normalized,years) VALUES
+ ('book','OL1W','Mill of the Synthetic Clouds','mill of the synthetic clouds','{2020}'),('book','OL2W','Windmill Clouds','windmill clouds','{2020}'),
+ ('book','OL3W','First Work','first work','{2020}'),('book','OL4W','Second Work','second work','{2020}'),('book','OL5W','Cloudstewardry','cloudstewardry','{2020}');
+ INSERT INTO aiosources.ol_authors(id,name,normalized) VALUES('OL1A','Ward Example','ward example');
+ UPDATE aiosources.aio_works SET book_data='{"author_keys":["OL1A"]}' WHERE openlibrary_id='OL1W';
+ INSERT INTO aiosources.ol_editions(id,work_keys,title,normalized) VALUES
+ ('OL3M','{OL3W}','Lamp of the Synthetic Rivers','lamp of the synthetic rivers'),('OL4M','{OL4W}','Headlamp Rivers','headlamp rivers');
+ INSERT INTO aiosources.torrents(provider_id,source_id,fields) SELECT 'source',openlibrary_id,'{"title":"Sample"}' FROM aiosources.aio_works;
+ INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,work_id,revision,status,reason)
+ SELECT t.provider_id,t.source_id,t.fields_fingerprint,w.id,w.revision,'matched','fixture' FROM aiosources.torrents t JOIN aiosources.aio_works w ON w.openlibrary_id=t.source_id;
+ DELETE FROM aiosources.aio_match_queue;`); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]string{"mill clouds": "OL1W", "lamp rivers": "OL3W", "clouds ward": "OL1W"} {
+		works, err := db.AIOReviewCandidates(ctx, query, query, "book")
+		if err != nil || len(works) != 2 || works[0].OpenLibrary != want {
+			t.Errorf("review of %q: %+v %v", query, works, err)
+		}
+		for _, unavailable := range []bool{false, true} {
+			page, err := db.Catalog.CatalogTitles(ctx, model.ListOptions{Query: query}, query, model.CatalogSearchFilters{Type: "book", IncludeUnavailable: unavailable})
+			if err != nil || len(page.Items) != 2 || page.Items[0].OpenLibrary != want {
+				t.Errorf("%q with unavailable=%v: %+v %v", query, unavailable, page.Items, err)
+			}
+		}
+	}
+}
+
 func TestMusicSearchKeepsArtistAliasAndLabelRanking(t *testing.T) {
 	ctx, db := sharingDatabase(t)
 	if _, err := db.pool.Exec(ctx, `

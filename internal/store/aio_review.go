@@ -119,13 +119,14 @@ func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind
 	if matching == "" {
 		matching = "FALSE"
 	}
+	args, wordStarts := catalog.WordStartFilter(normalized, args)
 	bookExtras := ""
 	if kind == "" || slices.Contains(model.SelectionValues(kind), "book") {
-		bookExtras = catalog.BookCatalogCandidates("$1", "$2", matching, anchor)
+		bookExtras = catalog.BookCatalogCandidates("$1", "$2", matching, anchor, wordStarts)
 	}
 	softwareExtras := ""
 	if kind == "" || slices.Contains(model.SelectionValues(kind), "software") {
-		softwareExtras = catalog.SoftwareCatalogCandidates("$1", "$2", matching)
+		softwareExtras = catalog.SoftwareCatalogCandidates("$1", "$2", matching, wordStarts)
 	}
 	musicExtras := ""
 	if kind == "" || slices.Contains(model.SelectionValues(kind), "music") {
@@ -137,7 +138,7 @@ func (s *Store) AIOReviewCandidates(ctx context.Context, query, normalized, kind
 	columns := strings.Replace(metadata.WorkColumns, "w.display_title", catalog.TitleLabel("$5", alias), 1)
 	rows, err := s.pool.Query(ctx, `WITH candidates AS (
  `+catalog.WorkIdentifierCandidates("$1", query)+`
- UNION ALL SELECT work_id,`+catalog.TitlePrecisionSQL("normalized", "$2", "")+`,public.similarity($2,normalized) FROM aiosources.aio_titles WHERE `+matching+bookExtras+softwareExtras+musicExtras+`
+ UNION ALL SELECT work_id,`+catalog.TitlePrecisionSQL("normalized", "$2", wordStarts)+`,public.similarity($2,normalized) FROM aiosources.aio_titles WHERE `+matching+bookExtras+softwareExtras+musicExtras+`
 ), ranked AS(SELECT id,max(precision) AS precision,max(relevance) AS relevance FROM candidates GROUP BY id)
  SELECT `+columns+` FROM (
  SELECT w.id,c.precision,c.relevance FROM ranked c JOIN aiosources.aio_works w ON w.id=c.id

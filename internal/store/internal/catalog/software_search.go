@@ -14,11 +14,7 @@ catalog_software_aliases AS MATERIALIZED(
 catalog_software_vendors AS MATERIALIZED(
  SELECT w.id AS work_id,c.vendor_norm AS normalized FROM catalog_software_works w JOIN aiosources.sw_catalog c ON c.software_key=w.software_key WHERE c.vendor_norm<>'')`
 
-func catalogSoftwareCandidates(queryArg, normalizedArg, matching string, extraWordStarts ...string) string {
-	wordStarts := ""
-	if len(extraWordStarts) > 0 {
-		wordStarts = extraWordStarts[0]
-	}
+func catalogSoftwareCandidates(queryArg, normalizedArg, matching, wordStarts string) string {
 	resolved := `(SELECT aiosources.sw_resolve_key(` + queryArg + `))`
 	return `
  UNION ALL SELECT id,9,1::real FROM catalog_software_works WHERE software_key=` + resolved + `
@@ -30,11 +26,7 @@ func catalogSoftwareCandidates(queryArg, normalizedArg, matching string, extraWo
 // SoftwareCatalogCandidates returns SQL UNION clauses allowing AIOReviewCandidates
 // and index-first catalog searches to find software works by software_key,
 // WinGet ID, Homebrew Cask token, NVD CPE, alias or vendor in addition to product titles.
-func SoftwareCatalogCandidates(queryArg, normalizedArg, matching string, extraWordStarts ...string) string {
-	wordStarts := ""
-	if len(extraWordStarts) > 0 {
-		wordStarts = extraWordStarts[0]
-	}
+func SoftwareCatalogCandidates(queryArg, normalizedArg, matching, wordStarts string) string {
 	aliasMatch := strings.ReplaceAll(matching, "normalized", "a.normalized")
 	vendorMatch := strings.ReplaceAll(matching, "normalized", "c.vendor_norm")
 	resolved := `(SELECT aiosources.sw_resolve_key(` + queryArg + `))`

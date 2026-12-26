@@ -54,11 +54,7 @@ catalog_book_authors AS MATERIALIZED(
  authors AS MATERIALIZED(SELECT id,normalized FROM aiosources.ol_authors WHERE id=ANY(ARRAY(SELECT DISTINCT id FROM keys)))
  SELECT DISTINCT k.work_id,a.id,a.normalized FROM keys k JOIN authors a ON a.id=k.id)`
 
-func BookCandidates(query, normalized, matching, anchor string, extraWordStarts ...string) string {
-	wordStarts := ""
-	if len(extraWordStarts) > 0 {
-		wordStarts = extraWordStarts[0]
-	}
+func BookCandidates(query, normalized, matching, anchor, wordStarts string) string {
 	workMatching := strings.ReplaceAll(matching, "normalized ", "book_normalized ")
 	// This input is identical for every candidate. An InitPlan resolves it once,
 	// instead of repeating the recursive lookup for each locally known edition.
@@ -73,7 +69,7 @@ func BookCandidates(query, normalized, matching, anchor string, extraWordStarts 
 	if anchor != "" {
 		// Preserve combined title/author ranking and the same longest-word
 		// anchor used by full-catalog review, without a global edition scan.
-		sql += ` UNION ALL SELECT id,3,public.similarity(` + normalized + `,normalized) FROM (
+		sql += ` UNION ALL SELECT id,` + combinedBookPrecision(normalized, wordStarts) + `,public.similarity(` + normalized + `,normalized) FROM (
  WITH author_works AS MATERIALIZED(
  SELECT DISTINCT work_id AS id FROM catalog_book_authors WHERE normalized LIKE ` + anchor + ` ESCAPE '\'),
  aliases AS MATERIALIZED(

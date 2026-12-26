@@ -122,14 +122,10 @@ func BookTitleSearchSQL(query string, bind func(any) string) string {
 // ISBN and author indexes. No search sends titles to a metadata API.
 // Resolve author keys before checking the media type. Combining those two
 // predicates can make PostgreSQL read the index of every book for one author.
-func BookCatalogCandidates(query, normalized, matching string, anchors ...string) string {
+func BookCatalogCandidates(query, normalized, matching, anchor, wordStarts string) string {
 	combined := ""
-	wordStarts := ""
-	if len(anchors) > 0 && anchors[0] != "" {
-		combined = bookCombinedCandidates(normalized, matching, anchors[0])
-	}
-	if len(anchors) > 1 {
-		wordStarts = anchors[1]
+	if anchor != "" {
+		combined = bookCombinedCandidates(normalized, matching, anchor, wordStarts)
 	}
 	identity := `(SELECT aiosources.ol_resolve(` + query + `))`
 	sql := ` UNION ALL SELECT id,` + TitlePrecisionSQL("book_normalized", normalized, wordStarts) + `,public.similarity(` + normalized + `,book_normalized) FROM aiosources.aio_works WHERE media_type='book' AND ` + strings.ReplaceAll(matching, "normalized ", "book_normalized ") + `
@@ -144,11 +140,17 @@ func BookCatalogCandidates(query, normalized, matching string, anchors ...string
 	return sql
 }
 
+// A title joined to its authors contains the title alone, so it follows the same
+// ranks: parts of words stay last, and nothing reaches the ranks of a full title.
+func combinedBookPrecision(normalized, wordStarts string) string {
+	return `least(` + TitlePrecisionSQL("normalized", normalized, wordStarts) + `,3)`
+}
+
 // Anchor the combined search on its longest word before joining authors and
 // editions. Every word may occur in a title or author without concatenating
 // or scanning the complete bibliographic catalog.
-func bookCombinedCandidates(normalized, matching, anchor string) string {
-	return ` UNION ALL SELECT id,3 AS precision,public.similarity(` + normalized + `,normalized) FROM (
+func bookCombinedCandidates(normalized, matching, anchor, wordStarts string) string {
+	return ` UNION ALL SELECT id,` + combinedBookPrecision(normalized, wordStarts) + ` AS precision,public.similarity(` + normalized + `,normalized) FROM (
  WITH author_keys AS MATERIALIZED(SELECT ARRAY(SELECT unnest(aiosources.ol_aliases(id)) FROM aiosources.ol_authors WHERE normalized LIKE ` + anchor + ` ESCAPE '\') AS ids),
  author_works AS MATERIALIZED(SELECT id,openlibrary_id,book_normalized FROM aiosources.aio_works w WHERE media_type='book' AND (book_data->'author_keys') ?| (SELECT ids FROM author_keys)),
  aliases AS (

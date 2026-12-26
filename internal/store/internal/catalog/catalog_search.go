@@ -158,7 +158,7 @@ func WordFilter(normalized string, args []any) ([]any, string, string) {
 	return args, strings.Join(terms, " AND "), anchor
 }
 
-func catalogWordStartFilter(normalized string, args []any) ([]any, string) {
+func WordStartFilter(normalized string, args []any) ([]any, string) {
 	words := searchWords(normalized)
 	if len(words) < 2 {
 		return args, ""
@@ -435,7 +435,7 @@ func availableCatalogCandidates(identity, normalized string, media []string, loc
 	if wordPattern == "" {
 		wordPattern = fmt.Sprintf("$%d", len(args))
 	}
-	args, wordStarts := catalogWordStartFilter(normalized, args)
+	args, wordStarts := WordStartFilter(normalized, args)
 	includeBooks := len(media) == 0 || slices.Contains(media, "book")
 	includeSoftware := len(media) == 0 || slices.Contains(media, "software")
 	includeMusic := len(media) == 0 || slices.Contains(media, "music")
@@ -528,18 +528,18 @@ func allCatalogCandidates(identity, normalized string, media []string) catalogTi
 		matching = "normalized = $3"
 	} else {
 		args, matching, anchor = WordFilter(normalized, args)
-		args, wordStarts = catalogWordStartFilter(normalized, args)
+		args, wordStarts = WordStartFilter(normalized, args)
 	}
 	includeBooks := len(media) == 0 || slices.Contains(media, "book")
 	includeSoftware := len(media) == 0 || slices.Contains(media, "software")
 	includeMusic := len(media) == 0 || slices.Contains(media, "music")
 	bookExtras := ""
 	if includeBooks {
-		bookExtras = BookCatalogCandidates("$1", "$3", matching, anchor)
+		bookExtras = BookCatalogCandidates("$1", "$3", matching, anchor, wordStarts)
 	}
 	softwareExtras := ""
 	if includeSoftware {
-		softwareExtras = SoftwareCatalogCandidates("$1", "$3", matching)
+		softwareExtras = SoftwareCatalogCandidates("$1", "$3", matching, wordStarts)
 	}
 	musicExtras := ""
 	if includeMusic {
