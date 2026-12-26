@@ -24,7 +24,7 @@ func TestPrivateInstallationPoliciesSupportSavedSourceSetsAndBlockPlaybackBypass
 	}
 	token := "s1." + grant.Share.ID + "." + grant.Password
 	p, err := service.Access.PrivatePreferences(ctx, token)
-	if err != nil || len(p.Sources) != len(sources) || !model.ValidPlaybackPreferences(p) || ValidStreamPreferences(p) {
+	if err != nil || len(p.Sources) != len(sources) || !model.ValidPlaybackPreferences(p) || model.ValidStreamPreferences(p) {
 		t.Fatal("saved policy was limited by URL filter size", err)
 	}
 	if _, err = service.Player.PlaybackWithPreferences(ctx, "torbox", "alpha", "one", "movie", "tt1234567", p); !errors.Is(err, model.ErrInvalid) {

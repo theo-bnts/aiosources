@@ -44,7 +44,7 @@ func (s *installations) CreateTrustedConnectionWithCredentials(ctx context.Conte
 	if feature != "credentials" && !user.Allows(feature) {
 		return "", outbound.ErrAuth
 	}
-	if audience == "" || !ValidStreamPreferences(prefs) || !ValidPublicTorznabOptions(tz) || !store.ValidPublicCatalogOptions(catalog) {
+	if audience == "" || !model.ValidStreamPreferences(prefs) || !ValidPublicTorznabOptions(tz) || !store.ValidPublicCatalogOptions(catalog) {
 		return "", model.ErrInvalid
 	}
 	if feature == "catalog" {
@@ -144,7 +144,7 @@ func (s *installations) TrustedVisitorWithCredentials(ctx context.Context, grant
 	if !user.Allows(feature) {
 		return nil, outbound.ErrAuth
 	}
-	if !ValidStreamPreferences(prefs) {
+	if !model.ValidStreamPreferences(prefs) {
 		return nil, model.ErrInvalid
 	}
 	copy := grant

@@ -136,7 +136,7 @@ func (s *installations) personalCredentials(ctx context.Context, access model.Pu
 	if len(visitor.Services) > 0 && !validPublicKeys(visitor.Services) {
 		return model.ErrInvalid
 	}
-	return s.validatePublicAnnounces(ctx, access, visitor.Announces)
+	return s.validatePublicAnnounces(ctx, visitor.Announces)
 }
 
 // Retain only personal announces still permitted by live source definitions.

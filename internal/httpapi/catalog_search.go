@@ -216,7 +216,7 @@ func catalogReleaseInput(w http.ResponseWriter, r *http.Request) (model.ListOpti
 		}
 		preferences.ResponseSeconds = n
 	}
-	if !aiosources.ValidCatalogPreferences(preferences) {
+	if !model.ValidCatalogPreferences(preferences) {
 		respondError(w, model.ErrInvalid)
 		return opts, selection, filters, false
 	}
@@ -324,7 +324,7 @@ func catalogLanguage(r *http.Request) string {
 	if value == "" {
 		value = strings.Split(strings.Split(r.Header.Get("Accept-Language"), ",")[0], ";")[0]
 	}
-	if lang := aiosources.NormalizeLanguage(value); lang != "" {
+	if lang := model.NormalizeLanguage(value); lang != "" {
 		return lang
 	}
 	return "en"

@@ -8,6 +8,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 // HomebrewStats summarizes a streamed Homebrew Cask JSON import.
@@ -112,10 +114,6 @@ func StreamHomebrewCasks(ctx context.Context, r io.Reader, batchSize int, emit f
 		}
 		slices.Sort(langs)
 
-		desc := strings.TrimSpace(cask.Desc)
-		if len(desc) > 1000 {
-			desc = desc[:1000]
-		}
 		version := strings.TrimSpace(cask.Version)
 		if version == "latest" {
 			version = ""
@@ -130,7 +128,7 @@ func StreamHomebrewCasks(ctx context.Context, r io.Reader, batchSize int, emit f
 			Part:          "a",
 			Name:          primaryName,
 			ProductNorm:   Normalize(primaryName),
-			Description:   desc,
+			Description:   model.TruncateUTF8(strings.TrimSpace(cask.Desc), 1000),
 			LatestVersion: version,
 			HomepageKey:   CanonicalHomepageKey(cask.Homepage),
 			Platforms:     platforms,

@@ -4,9 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -110,10 +109,8 @@ func NewError(code, retryAfter string) *Error {
 	}
 	if code == "rate_limit" || code == "provider_unavailable" || code == "timeout" {
 		e.RetryAfter = 60
-		if seconds, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil {
-			e.RetryAfter = min(max(seconds, 1), 3600)
-		} else if date, err := http.ParseTime(retryAfter); err == nil {
-			e.RetryAfter = min(max(int(time.Until(date).Seconds())+1, 1), 3600)
+		if delay, ok := outbound.RetryAfter(retryAfter, time.Now()); ok {
+			e.RetryAfter = int(math.Ceil(min(max(delay, time.Second), time.Hour).Seconds()))
 		}
 	}
 	return e

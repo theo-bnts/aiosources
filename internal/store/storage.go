@@ -67,16 +67,9 @@ func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.Storag
 	if historyChanged {
 		// Changing publication_history advances torrent_history_metadata, so
 		// fence in-flight torrent publications in global lock order (5 -> 3).
-		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID); err != nil {
-			return postgres.Wrap("lock data selection", err)
-		}
-	}
-	if err = tx.QueryRow(ctx, `SELECT (options->>'publication_history')::boolean<>$1 FROM aiosources.storage_settings WHERE singleton FOR UPDATE`, opts.PublicationHistory).Scan(&historyChanged); err != nil {
-		return postgres.Wrap("read previous history selection", err)
-	}
-	if historyChanged {
-		if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1,$2)`, postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID); err != nil {
-			return postgres.Wrap("lock data selection", err)
+		// The revision below refuses a choice that changed since this read.
+		if err = postgres.LockCatalogPublication(ctx, tx, "lock data selection"); err != nil {
+			return err
 		}
 	}
 	result, err := tx.Exec(ctx, `UPDATE aiosources.storage_settings SET mode=$1,options=$3,revision=revision+1 WHERE singleton AND revision=$2`, mode, settings.Revision, encoded)

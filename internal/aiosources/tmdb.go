@@ -182,7 +182,7 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 		}
 		ratings := map[string]rating{}
 		for _, poster := range d.Images.Posters {
-			lang := NormalizeLanguage(poster.Language)
+			lang := model.NormalizeLanguage(poster.Language)
 			if lang == "" || model.CoverURL(typ, poster.Path, 0) == "" {
 				continue
 			}
@@ -211,7 +211,7 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 	}
 	w.LocalizedTitles = map[string]string{"en": primary}
 	w.OriginalLanguage = release.NormalizeOriginalLanguage(d.OriginalLanguage)
-	if lang := NormalizeLanguage(d.OriginalLanguage); lang != "" && release.Normalize(original) != "" {
+	if lang := model.NormalizeLanguage(d.OriginalLanguage); lang != "" && release.Normalize(original) != "" {
 		w.LocalizedTitles[lang] = original
 	}
 	titles := []string{primary, original}
@@ -223,7 +223,7 @@ func decodeWork(typ, id string, b []byte) (model.AIOWork, error) {
 	}
 	for _, a := range d.Translations.Items {
 		titles = append(titles, a.Data.Title, a.Data.Name)
-		if lang := NormalizeLanguage(a.Language); lang != "" {
+		if lang := model.NormalizeLanguage(a.Language); lang != "" {
 			title := a.Data.Title
 			if typ == "tv" {
 				title = a.Data.Name

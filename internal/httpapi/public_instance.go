@@ -271,7 +271,7 @@ func (s *server) publicInstallHandler(stremio bool) http.HandlerFunc {
 		defer release()
 		ctx, cancel := context.WithTimeout(outbound.WithActor(r.Context(), model.NetworkActor{Role: model.NetworkAudiencePublic}), 20*time.Second)
 		defer cancel()
-		if !aiosources.ValidStreamPreferences(input.Preferences) {
+		if !model.ValidStreamPreferences(input.Preferences) {
 			respondError(w, model.ErrInvalid)
 			return
 		}

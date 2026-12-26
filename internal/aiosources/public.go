@@ -148,7 +148,7 @@ func validPublicAnnounces(announces map[string]string) bool {
 	return true
 }
 
-func (s *installations) validatePublicAnnounces(ctx context.Context, access model.PublicAccess, announces map[string]string) error {
+func (s *installations) validatePublicAnnounces(ctx context.Context, announces map[string]string) error {
 	if len(announces) == 0 {
 		return nil
 	}
@@ -267,7 +267,7 @@ func (s *installations) createPublicInstallation(ctx context.Context, audience s
 	if missingKeys || len(keys) > 0 && !validPublicKeys(keys) || audience == "" {
 		return "", model.ErrInvalid
 	}
-	if err = s.validatePublicAnnounces(ctx, access, announces); err != nil {
+	if err = s.validatePublicAnnounces(ctx, announces); err != nil {
 		return "", err
 	}
 	if !access.UseInstanceDebrid && len(keys) > 0 {
@@ -288,7 +288,7 @@ func (s *installations) createPublicInstallation(ctx context.Context, audience s
 	if stremio && (!latest.StremioEnabled || latest.StremioGeneration != access.StremioGeneration) || !stremio && !latestAllowsCredentials {
 		return "", model.ErrNotFound
 	}
-	if err = s.validatePublicAnnounces(ctx, latest, announces); err != nil {
+	if err = s.validatePublicAnnounces(ctx, announces); err != nil {
 		return "", err
 	}
 	if access.UseInstanceDebrid {

@@ -180,7 +180,7 @@ func (s *alertService) validateAlertFilters(ctx context.Context, filters *model.
 	}
 	if filters.LanguageMode != "" {
 		prefs := model.StreamPreferences{Language: filters.Language, Mode: filters.LanguageMode}
-		if !ValidStreamPreferences(prefs) {
+		if !model.ValidStreamPreferences(prefs) {
 			return model.NewValidationError("Select a valid language filter")
 		}
 	}

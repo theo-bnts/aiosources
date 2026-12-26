@@ -12,15 +12,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/release"
 )
 
-func NormalizeLanguage(value string) string { return model.NormalizeLanguage(value) }
-func ValidStreamPreferences(value model.StreamPreferences) bool {
-	return model.ValidStreamPreferences(value)
-}
-
-func ValidCatalogPreferences(value model.StreamPreferences) bool {
-	return model.ValidCatalogPreferences(value)
-}
-
 // Preferences travel with the installed URL: an intermediary's browser or
 // server locale cannot change the user's selected playback languages.
 func InstallationPreferences(token string) (string, model.StreamPreferences, error) {
@@ -41,7 +32,7 @@ func InstallationPreferences(token string) (string, model.StreamPreferences, err
 			return "", p, model.ErrInvalid
 		}
 	}
-	if parts[0] == "" || !ValidStreamPreferences(p) || p.Mode == "" {
+	if parts[0] == "" || !model.ValidStreamPreferences(p) || p.Mode == "" {
 		return "", p, model.ErrInvalid
 	}
 	return parts[0], p, nil
@@ -73,7 +64,7 @@ func uncachedAccessibleSources(c model.AIOConfig, announces map[string]string) [
 }
 
 func WithInstallationPreferences(token string, p model.StreamPreferences) (string, error) {
-	if !ValidStreamPreferences(p) {
+	if !model.ValidStreamPreferences(p) {
 		return "", model.ErrInvalid
 	}
 	advanced := len(p.Sources) > 0 || len(p.Services) > 0 || len(p.Types) > 0 || p.CachedOnly || p.SkipCacheCheck || p.HideErrors || !p.ResultPreferences.Empty()

@@ -8,9 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 // send counts one API request. Any answer other than a refusal ends a series of them.
@@ -99,8 +100,8 @@ func (m *Manager) classifyHTTPError(ctx context.Context, status int, retryAfter 
 		until := now.Add(65 * time.Second)
 		code = "rate_limited"
 		message = "VirusTotal rate limit reached. Try again shortly."
-		if secs, err := strconv.Atoi(strings.TrimSpace(retryAfter)); err == nil && secs > 0 {
-			until = now.Add(time.Duration(min(secs, 86400)) * time.Second)
+		if delay, ok := outbound.RetryAfter(retryAfter, now); ok && delay > 0 {
+			until = now.Add(min(delay, 24*time.Hour))
 		}
 		switch m.exhaustedPeriod(saveCtx, now, lower) {
 		case "month":

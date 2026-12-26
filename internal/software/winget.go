@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 const maxWinGetManifestBytes = 256 * 1024
@@ -161,14 +163,6 @@ func (p *wingetPkgState) finalize() (SourceEntry, bool) {
 	if version == "" {
 		version = p.bestVersion
 	}
-	desc := strings.TrimSpace(chosen.ShortDescription)
-	if len(desc) > 1000 {
-		desc = desc[:1000]
-	}
-	lic := strings.TrimSpace(chosen.License)
-	if len(lic) > 128 {
-		lic = lic[:128]
-	}
 
 	return sanitizeSourceEntry(SourceEntry{
 		Source:        "winget",
@@ -178,8 +172,8 @@ func (p *wingetPkgState) finalize() (SourceEntry, bool) {
 		Vendor:        vendor,
 		VendorNorm:    VendorNorm(vendor),
 		ProductNorm:   ProductNorm(name, vendor),
-		Description:   desc,
-		License:       lic,
+		Description:   model.TruncateUTF8(strings.TrimSpace(chosen.ShortDescription), 1000),
+		License:       model.TruncateUTF8(strings.TrimSpace(chosen.License), 128),
 		LatestVersion: version,
 		HomepageKey:   CanonicalHomepageKey(chosen.PackageURL),
 		Platforms:     []string{"windows"},
