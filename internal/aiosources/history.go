@@ -53,8 +53,13 @@ func (h *operationHistory) finish(ctx context.Context, err error) {
 		}
 		switch h.run.Kind {
 		case "metadata":
-			h.run.Error = metadataDiagnostic(h.run.Phase, err).Message()
+			diagnostic := metadataDiagnostic(h.run.Phase, err)
+			h.run.Error = diagnostic.Message()
 			switch h.run.Service {
+			case "tmdb":
+				if diagnostic.FailureCode == "storage" {
+					h.run.Error += operationStorageDetail(err)
+				}
 			case "igdb":
 				h.run.Error = "Game information update failed. Saved progress is preserved." + operationStorageDetail(err)
 			case "software":

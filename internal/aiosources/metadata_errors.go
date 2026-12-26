@@ -3,6 +3,7 @@ package aiosources
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"time"
 
@@ -80,9 +81,10 @@ func metadataDiagnostic(operation string, err error) model.ServiceDiagnostic {
 	return d
 }
 
+// metadataStorageError keeps the cause, so the update history can name its SQLSTATE.
 func metadataStorageError(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
-	return errMetadataStorage
+	return fmt.Errorf("%w: %w", errMetadataStorage, err)
 }

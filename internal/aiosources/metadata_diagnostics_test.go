@@ -197,6 +197,10 @@ func TestInformationTimeoutAndStorageDiagnosticsDoNotBlameToken(t *testing.T) {
 	if !strings.Contains(status.SyncError, "local database") || strings.Contains(status.SyncError, "token") {
 		t.Fatalf("database failure incorrectly blamed TMDB: %s", status.SyncError)
 	}
+	var failure string
+	if err := conn.QueryRow(ctx, `SELECT error FROM aiosources.operation_runs WHERE service='tmdb' ORDER BY created_at DESC LIMIT 1`).Scan(&failure); err != nil || !strings.HasSuffix(failure, "(SQLSTATE 42P01).") {
+		t.Fatalf("update history lost the database failure code: %q %v", failure, err)
+	}
 	var incidents int
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM aiosources.activity_logs WHERE service='tmdb' AND kind='aiosources.incident'`).Scan(&incidents); err != nil || incidents != 0 {
 		t.Fatalf("local database failure incorrectly opened a TMDB incident: %d %v", incidents, err)
