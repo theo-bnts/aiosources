@@ -114,6 +114,7 @@ const phases: Record<string, string> = {
   software_homebrew: 'Importing Homebrew Casks',
   software_winget_icons: 'Importing Microsoft WinGet icons',
   software_caskflow_icons: 'Importing CaskFlow icons',
+  software_wikidata_icons: 'Importing Wikidata icons',
   // Kept for the history of versions up to 2.6.
   software_icons: 'Importing software icons index',
   software_merging: 'Merging software sources',

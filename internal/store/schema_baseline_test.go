@@ -104,7 +104,7 @@ func baselineTableState(t *testing.T, ctx context.Context, db *Store) map[string
 			"pages":                   "-'body'-'payload_id'-'payload_retained'-'require_unique_ids'-'reset_staging'",
 			"raw_records":             "-'raw'-'payload_id'-'payload_retained'",
 			"runs":                    "-'metadata_parent_run_id'",
-			"sw_sync_state":           "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'-'sync_failures'-'provider_retry_at'-'merge_generation'-'project_after'",
+			"sw_sync_state":           "-'winget_icons_indexed'-'caskflow_icons_indexed'-'winget_icons_etag'-'winget_icons_synced_at'-'caskflow_icons_etag'-'caskflow_icons_synced_at'-'wikidata_icons_indexed'-'wikidata_icons_synced_at'-'sync_failures'-'provider_retry_at'-'merge_generation'-'project_after'",
 		}[name]+` AS j FROM `+pgx.Identifier{applicationSchema, name}.Sanitize()+` t WHERE NOT ('`+name+`'='runtime_settings' AND to_jsonb(t)->>'section'='stremio')) items`).Scan(&data); err != nil {
 			t.Fatal(err)
 		}

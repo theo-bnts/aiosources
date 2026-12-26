@@ -27,19 +27,25 @@ const (
 	// alielsokary/CaskFlow icons branch (MIT).
 	IconProviderCaskFlow = "caskflow"
 
+	// IconProviderWikidata identifies Wikidata items (CC0) and their Wikimedia
+	// Commons image, limited to the images that require no attribution.
+	IconProviderWikidata = "wikidata"
+
 	maxCaskFlowIndexBytes = 32 << 20  // 32 MiB JSON guard
 	maxWinGetIndexDBBytes = 512 << 20 // 512 MiB decompressed SQLite guard
 	maxWinGetPathDepth    = 16
 )
 
 // IconEntry stores lightweight remote icon availability metadata (zero image
-// bytes). For WinGet, IconRef may be empty while SourceHash records that a
-// package's latest merged manifest hash has already been inspected.
+// bytes). For WinGet and Wikidata, IconRef may be empty while SourceHash records
+// that the latest version of the entry has already been inspected.
 type IconEntry struct {
-	Provider   string // "winget" or "caskflow"
-	ExternalID string // lowercase WinGet PackageIdentifier or Homebrew Cask token
-	IconRef    string // "winget:<sha256>.<ext>", "caskflow:<token>", or ""
-	SourceHash string // WinGet manifest SHA-256 hex or CaskFlow Git blob SHA-1 hex
+	Provider   string   // "winget", "caskflow" or "wikidata"
+	ExternalID string   // lowercase WinGet PackageIdentifier, Homebrew Cask token or Wikidata item
+	IconRef    string   // "winget:<sha256>.<ext>", "caskflow:<token>", "wikidata:<thumbnail>", or ""
+	SourceHash string   // WinGet manifest SHA-256 hex, CaskFlow Git blob SHA-1 hex or Wikidata image list
+	Name       string   // Wikidata only: its items have no package identifier
+	Aliases    []string // Wikidata only
 }
 
 // WinGetIndexManifest describes the latest compiled manifest location for one

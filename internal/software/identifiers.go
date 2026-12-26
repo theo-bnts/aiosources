@@ -18,6 +18,7 @@ var (
 	wingetIconRefRE   = regexp.MustCompile(`^winget:([0-9a-f]{64}\.(?:ico|png|jpe?g))$`)
 	wingetIconPathRE  = regexp.MustCompile(`^/icons/([0-9a-f]{64}\.(?:ico|png|jpe?g))$`)
 	caskflowIconRefRE = regexp.MustCompile(`^caskflow:([a-z0-9][a-z0-9@+._-]{0,127})$`)
+	wikidataIconRefRE = regexp.MustCompile(`^wikidata:[0-9a-f]/[0-9a-f]{2}/[^/?#\s]+/250px-[^/?#\s]+$`)
 	wingetIDRE        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\.[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
 	homebrewCaskRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9@+._-]{0,127}$`)
 	cpeTokenRE        = regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]{0,127}$`)
@@ -89,7 +90,11 @@ func CanonicalSoftwareKey(raw string) string {
 // ValidIconRef validates a provider-namespaced software icon reference
 // ("winget:<sha256>.<ext>" or "caskflow:<cask-token>").
 func ValidIconRef(raw string) string {
-	s := strings.ToLower(strings.TrimSpace(raw))
+	s := strings.TrimSpace(raw)
+	if wikidataIconRefRE.MatchString(s) && !strings.Contains(s, "..") {
+		return s
+	}
+	s = strings.ToLower(s)
 	if wingetIconRefRE.MatchString(s) {
 		return s
 	}

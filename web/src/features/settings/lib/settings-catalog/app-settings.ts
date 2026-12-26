@@ -151,7 +151,7 @@ export function buildAppSettings(): Setting[] {
       route: routes.metadata.catalogs.software.settings,
       group: 'Metadata / Catalogs / Software / Settings',
       keywords:
-        'NVD CPE NIST WinGet Microsoft Homebrew Cask CaskFlow icons software applications logiciels metadata',
+        'NVD CPE NIST WinGet Microsoft Homebrew Cask CaskFlow Wikidata Wikimedia icons software applications logiciels metadata',
     },
     [
       [
@@ -187,7 +187,7 @@ export function buildAppSettings(): Setting[] {
       [
         'metadata.software-icons',
         'Include software icons index',
-        'WinGet CaskFlow icons PNG ICO remote artwork catalog filters',
+        'WinGet CaskFlow Wikidata Wikimedia Commons icons PNG ICO remote artwork catalog filters',
       ],
       [
         'metadata.software-platforms',

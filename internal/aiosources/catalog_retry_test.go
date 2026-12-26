@@ -58,6 +58,9 @@ func newCatalogFixture(t *testing.T, ctx context.Context, s *Service) *catalogFi
 		"/caskflow":          []byte(`{"version":1,"hashes":{"synthetic-paint":"` + strings.Repeat("a", 40) + `"}}`),
 		"/cache/source.msix": icons,
 	}
+	for path, body := range syntheticWikidata {
+		f.files[path] = []byte(body)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -109,6 +112,7 @@ func newCatalogFixture(t *testing.T, ctx context.Context, s *Service) *catalogFi
 	s.Software.SoftwareWinGetCacheBase = server.URL + "/cache"
 	s.Software.SoftwareHomebrewURL = server.URL + "/brew"
 	s.Software.SoftwareCaskFlowIconsURL = server.URL + "/caskflow"
+	useSyntheticWikidata(s, server.URL)
 	s.Software.SoftwareHTTP = server.Client()
 	s.Music.MusicExportBase, s.Music.MusicHTTP = server.URL+"/fullexport", server.Client()
 	s.Games.IGDBBase, s.Games.IGDBTokenURL, s.Games.GameHTTP = server.URL, server.URL+"/token", server.Client()
@@ -157,7 +161,10 @@ func TestUnavailableIconIndexesDoNotBlockSoftware(t *testing.T) {
 		path   string
 		status int
 		icons  int64
-	}{{"/caskflow", http.StatusNotFound, 1}, {"/cache/source.msix", http.StatusServiceUnavailable, 1}} {
+	}{
+		{"/caskflow", http.StatusNotFound, 2}, {"/cache/source.msix", http.StatusServiceUnavailable, 2},
+		{"/wikidata/query", http.StatusTooManyRequests, 2}, {"/commons/api", http.StatusServiceUnavailable, 2}, {"/wikidata/api", http.StatusForbidden, 2},
+	} {
 		t.Run(failing.path, func(t *testing.T) {
 			ctx, s, conn := testService(t)
 			f := newCatalogFixture(t, ctx, s)
@@ -177,7 +184,7 @@ func TestUnavailableIconIndexesDoNotBlockSoftware(t *testing.T) {
 				t.Fatal(err)
 			}
 			status, err = s.DB.Metadata.Software.SoftwareStatus(ctx)
-			if err != nil || status.Icons != 2 || f.count(failing.path) != 1 || f.count("/nvd/dump") != 1 || f.count("/winget") != 1 || f.count("/brew") != 1 {
+			if err != nil || status.Icons != 3 || f.count(failing.path) != 1 || f.count("/nvd/dump") != 1 || f.count("/winget") != 1 || f.count("/brew") != 1 {
 				t.Fatalf("the returning index was not read alone: %+v %v %v", status, f.downloads, err)
 			}
 			if kind := softwareActivity(t, ctx, conn); kind != "software.sync_completed" {
@@ -185,6 +192,67 @@ func TestUnavailableIconIndexesDoNotBlockSoftware(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWikidataIconsFollowTheirItems(t *testing.T) {
+	ctx, s, conn := testService(t)
+	f := newCatalogFixture(t, ctx, s)
+	serve := func(items, images string) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.files["/wikidata/query"] = []byte(`{"results":{"bindings":[` + items + `]}}`)
+		f.files["/commons/api"] = []byte(`{"query":{"pages":[` + images + `]}}`)
+	}
+	item := func(id, rank, file string) string {
+		return fmt.Sprintf(`{"item":{"value":"http://www.wikidata.org/entity/%s"},"rank":{"value":"%s"},"file":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/%s"}}`, id, rank, file)
+	}
+	check := func(poster string, indexed int64, requests int, kind string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, `UPDATE aiosources.sw_sync_state SET wikidata_icons_synced_at=wikidata_icons_synced_at-interval '25 hours' WHERE singleton`); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := conn.QueryRow(ctx, `SELECT poster_path FROM aiosources.aio_works WHERE software_key='cpe:a:example:pixelweave'`).Scan(&got); err != nil || got != poster {
+			t.Fatalf("poster = %q, want %q (%v)", got, poster, err)
+		}
+		status, err := s.DB.Metadata.Software.SoftwareStatus(ctx)
+		if err != nil || status.WikidataIconsIndexed != indexed || f.count("/commons/api") != requests {
+			t.Fatalf("unexpected icons after %d image requests: %+v %v", f.count("/commons/api"), status, err)
+		}
+		if got := softwareActivity(t, ctx, conn); got != kind {
+			t.Fatal("unexpected activity", got)
+		}
+	}
+
+	// The logo is preferred only when the icon cannot be used.
+	banner, icon := syntheticCommonsImage("Banner.svg", 400, 100, "false"), syntheticCommonsImage("Pixelweave icon.svg", 48, 48, "false")
+	both := item("Q1", "2", "Banner.svg") + "," + item("Q1", "3", "Pixelweave%20icon.svg") + "," + item("Q2", "3", "Credited.svg")
+	serve(both, banner+","+icon+","+syntheticCommonsImage("Credited.svg", 48, 48, "true"))
+	check(syntheticWikidataIcon, 1, 1, "software.sync_completed")
+	check(syntheticWikidataIcon, 1, 1, "software.sync_completed")
+
+	// A refused answer has a success status too. The known icon is kept.
+	serve(item("Q1", "3", "Pixelweave%20icon.svg"), icon)
+	f.mu.Lock()
+	names := f.files["/wikidata/api"]
+	f.files["/wikidata/api"] = []byte(`{"error":{"code":"readonly"}}`)
+	f.mu.Unlock()
+	check(syntheticWikidataIcon, 1, 2, "software.icons_unavailable")
+	f.mu.Lock()
+	f.files["/wikidata/api"] = names
+	f.mu.Unlock()
+	check(syntheticWikidataIcon, 1, 3, "software.sync_completed")
+
+	// The new image of the item asks for a credit, then the item disappears.
+	serve(item("Q1", "2", "Credited.svg"), syntheticCommonsImage("Credited.svg", 48, 48, "true"))
+	check("", 0, 4, "software.sync_completed")
+	serve(item("Q1", "2", "Pixelweave%20icon.svg"), icon)
+	check(syntheticWikidataIcon, 1, 5, "software.sync_completed")
+	serve(item("Q3", "2", "Banner.svg"), banner)
+	check("", 0, 6, "software.sync_completed")
 }
 
 func TestSoftwareFailureOnlyRepeatsTheMissingSource(t *testing.T) {

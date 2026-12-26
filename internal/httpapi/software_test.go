@@ -41,7 +41,7 @@ func TestSoftwareTorznabCapsCSPAndStremioExclusion(t *testing.T) {
 		}
 	}
 
-	// CSP header allows Microsoft WinGet and CaskFlow remote icons and no longer allows jsDelivr.
+	// CSP header allows Microsoft WinGet, CaskFlow and Wikimedia Commons remote icons and no longer allows jsDelivr.
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +51,7 @@ func TestSoftwareTorznabCapsCSPAndStremioExclusion(t *testing.T) {
 	for _, want := range []string{
 		"https://cdn.winget.microsoft.com/icons/",
 		"https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/",
+		"https://thumb.wikimedia.org/wikipedia/commons/thumb/",
 	} {
 		if !strings.Contains(csp, want) {
 			t.Fatalf("CSP missing %s: %s", want, csp)

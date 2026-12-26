@@ -60,7 +60,7 @@ type mergeCluster struct {
 
 // MergeCatalog deterministically deduplicates source entries across Microsoft
 // WinGet, Homebrew Cask and NIST NVD CPE, applies ImportSelection filters, and
-// attaches optional CaskFlow and WinGet icon references by exact package ID.
+// attaches optional CaskFlow, WinGet and Wikidata icon references.
 func MergeCatalog(entries []SourceEntry, icons []IconEntry, sel ImportSelection) ([]MergedSoftware, MergeStats) {
 	selectedPlatforms, ok := ImportPlatforms(sel.Platforms)
 	if !ok {
@@ -155,30 +155,9 @@ func MergeCatalog(entries []SourceEntry, icons []IconEntry, sel ImportSelection)
 		registerCluster(match, e)
 	}
 
-	// Build exact, provider-scoped icon lookup indexes when IncludeIcons is enabled.
-	caskflowByToken := make(map[string]string)
-	wingetByID := make(map[string]string)
-	if sel.IncludeIcons && len(icons) > 0 {
-		for _, ic := range icons {
-			ref := ValidIconRef(ic.IconRef)
-			if ref == "" {
-				continue
-			}
-			extID := strings.ToLower(strings.TrimSpace(ic.ExternalID))
-			if extID == "" {
-				continue
-			}
-			switch ic.Provider {
-			case IconProviderCaskFlow:
-				if strings.HasPrefix(ref, IconProviderCaskFlow+":") {
-					caskflowByToken[extID] = ref
-				}
-			case IconProviderWinGet:
-				if strings.HasPrefix(ref, IconProviderWinGet+":") {
-					wingetByID[extID] = ref
-				}
-			}
-		}
+	var iconRefs map[*mergeCluster]string
+	if sel.IncludeIcons {
+		iconRefs = matchIcons(clusters, icons)
 	}
 
 	out := make([]MergedSoftware, 0, len(clusters))
@@ -210,12 +189,9 @@ func MergeCatalog(entries []SourceEntry, icons []IconEntry, sel ImportSelection)
 		}
 		seenKeys[key] = struct{}{}
 
-		iconRef := ""
-		if sel.IncludeIcons && (len(caskflowByToken) > 0 || len(wingetByID) > 0) {
-			iconRef = matchIconRef(c, caskflowByToken, wingetByID)
-			if iconRef != "" {
-				stats.IconsMatched++
-			}
+		iconRef := iconRefs[c]
+		if iconRef != "" {
+			stats.IconsMatched++
 		}
 
 		slices.Sort(c.platforms)
@@ -556,28 +532,4 @@ func buildClusterAliases(c *mergeCluster) []string {
 		}
 	}
 	return out
-}
-
-func matchIconRef(c *mergeCluster, caskflowByToken, wingetByID map[string]string) string {
-	// 1. Prefer CaskFlow (uniform 256x256 image/png extracted from macOS .app
-	// bundles) on exact Homebrew Cask token match, falling back to the base
-	// token for channel variants (e.g. "firefox@esr" -> "firefox").
-	if c.homebrewCask != "" {
-		if ref, ok := caskflowByToken[c.homebrewCask]; ok {
-			return ref
-		}
-		if base, _, hasVariant := strings.Cut(c.homebrewCask, "@"); hasVariant && base != "" {
-			if ref, ok := caskflowByToken[base]; ok {
-				return ref
-			}
-		}
-	}
-	// 2. Fall back to Microsoft WinGet official CDN icons on exact lowercase
-	// PackageIdentifier match.
-	if c.wingetID != "" {
-		if ref, ok := wingetByID[strings.ToLower(c.wingetID)]; ok {
-			return ref
-		}
-	}
-	return ""
 }

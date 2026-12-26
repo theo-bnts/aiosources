@@ -24,8 +24,17 @@ func TestSoftwareCoverURLStrictValidation(t *testing.T) {
 			t.Fatalf("unexpected valid WinGet %s icon URL: got %q want %q", ext, got, want)
 		}
 	}
+	if got := CoverURL("software", "wikidata:a/ab/Pixelweave_%282026%29.svg/250px-Pixelweave_%282026%29.svg.png", 0); got != "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Pixelweave_%282026%29.svg/250px-Pixelweave_%282026%29.svg.png" {
+		t.Fatalf("unexpected valid Wikimedia Commons icon URL: %q", got)
+	}
 	for _, bad := range []string{
 		"",
+		"wikidata:Q1",
+		"wikidata:a/ab/Icon.svg",
+		"wikidata:a/ab/Icon.svg/250px-Icon.svg.png?download",
+		"wikidata:a/ab/../250px-Icon.svg.png",
+		"wikidata:a/ab/Icon.svg/more/250px-Icon.svg.png",
+		"wikidata:https://evil.example/a/ab/Icon.svg/250px-Icon.svg.png",
 		"vlc", // legacy unprefixed selfh.st ref must be rejected
 		"selfhst:vlc",
 		"https://evil.example/icon.png",
@@ -72,6 +81,7 @@ func TestSoftwareSecretReferencesAndProviderCalls(t *testing.T) {
 		"software_homebrew",
 		"software_winget_icons",
 		"software_caskflow_icons",
+		"software_wikidata_icons",
 	} {
 		if !(ProviderCall{Phase: phase, HTTPStatus: 200, DurationMS: 12}).Valid() {
 			t.Fatalf("expected provider call phase %q to be valid", phase)

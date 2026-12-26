@@ -100,6 +100,8 @@ func TestIdentifiersAndCPEParsing(t *testing.T) {
 	if ValidIconRef("caskflow:visual-studio-code") != "caskflow:visual-studio-code" ||
 		ValidIconRef("winget:"+strings.Repeat("a", 64)+".ico") != "winget:"+strings.Repeat("a", 64)+".ico" ||
 		ValidIconRef("visual-studio-code") != "" ||
+		ValidIconRef("wikidata:a/ab/Icon.svg/250px-Icon.svg.png") != "wikidata:a/ab/Icon.svg/250px-Icon.svg.png" ||
+		ValidIconRef("wikidata:a/ab/../250px-Icon.svg.png") != "" ||
 		ValidIconRef("caskflow:../etc/passwd") != "" {
 		t.Fatal("unexpected ValidIconRef validation behavior")
 	}

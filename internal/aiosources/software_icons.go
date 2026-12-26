@@ -1,6 +1,7 @@
 package aiosources
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -99,7 +100,7 @@ func (s *softwareSync) syncSoftwareWinGetIcons(ctx context.Context, h *operation
 		anyIconChanged = changed
 		indexSkipped = 0
 	} else if indexSkipped > 0 {
-		if err = s.DB.Metadata.Software.SaveSoftwareIconBatch(ctx, gen, nil, 0, indexSkipped); err != nil {
+		if err = s.DB.Metadata.Software.SaveSoftwareIconBatch(ctx, software.IconProviderWinGet, gen, nil, 0, indexSkipped); err != nil {
 			return false, err
 		}
 	}
@@ -268,7 +269,8 @@ func (s *softwareSync) scanWinGetManifestIcons(
 					entry: software.IconEntry{
 						Provider:   software.IconProviderWinGet,
 						ExternalID: m.PackageID,
-						IconRef:    iconRef,
+						// The icon of a new version is often published after its manifest.
+						IconRef:    cmp.Or(iconRef, prev.IconRef),
 						SourceHash: m.ManifestHash,
 					},
 					hasEntry:    true,
@@ -316,7 +318,7 @@ func (s *softwareSync) scanWinGetManifestIcons(
 			}
 			anyChanged = true
 		}
-		if err := s.DB.Metadata.Software.SaveSoftwareIconBatch(ctx, gen, batch, batchRead, batchSkipped); err != nil {
+		if err := s.DB.Metadata.Software.SaveSoftwareIconBatch(ctx, software.IconProviderWinGet, gen, batch, batchRead, batchSkipped); err != nil {
 			return err
 		}
 		h.run.Processed += batchRead

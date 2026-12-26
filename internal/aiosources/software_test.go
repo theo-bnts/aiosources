@@ -211,6 +211,28 @@ func buildSoftwareTarGz(t *testing.T, files map[string]string) ([]byte, string) 
 	return gzBuf.Bytes(), hex.EncodeToString(tarSum[:])
 }
 
+// syntheticWikidata is one free image of the software that only NVD describes.
+var syntheticWikidata = map[string]string{
+	"/wikidata/query": `{"results":{"bindings":[{"item":{"value":"http://www.wikidata.org/entity/Q1"},"rank":{"value":"2"},"file":{"value":"http://commons.wikimedia.org/wiki/Special:FilePath/Pixelweave%20icon.svg"}}]}}`,
+	"/commons/api":    `{"query":{"pages":[` + syntheticCommonsImage("Pixelweave icon.svg", 48, 48, "false") + `]}}`,
+	"/wikidata/api":   `{"entities":{"Q1":{"labels":{"en":{"value":"Pixelweave"}},"aliases":{"en":[{"value":"Example Pixelweave"}]}}}}`,
+}
+
+const syntheticWikidataIcon = "wikidata:a/ab/Pixelweave_icon.svg/250px-Pixelweave_icon.svg.png"
+
+func syntheticCommonsImage(name string, width, height int, attribution string) string {
+	path := strings.ReplaceAll(name, " ", "_")
+	return fmt.Sprintf(`{"title":"File:%s","imageinfo":[{"width":%d,"height":%d,"mime":"image/svg+xml","thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/%s/250px-%s.png?utm_source=example","extmetadata":{"AttributionRequired":{"value":"%s"}}}]}`,
+		name, width, height, path, path, attribution)
+}
+
+func useSyntheticWikidata(s *Service, base string) {
+	s.Software.SoftwareWikidataQueryURL = base + "/wikidata/query"
+	s.Software.SoftwareWikidataURL = base + "/wikidata/api"
+	s.Software.SoftwareCommonsURL = base + "/commons/api"
+	s.Software.wikimediaRate.setRate(1_000_000)
+}
+
 func TestTrustedSoftwareExportRedirectValidation(t *testing.T) {
 	for _, allowed := range []string{
 		"https://nvd.nist.gov/feeds/json/cpe/2.0/nvdcpe-2.0.tar.gz",
@@ -218,6 +240,9 @@ func TestTrustedSoftwareExportRedirectValidation(t *testing.T) {
 		"https://codeload.github.com/microsoft/winget-pkgs/tar.gz/refs/heads/master",
 		"https://cdn.winget.microsoft.com/cache/source.msix",
 		"https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/icons.json",
+		softwareWikidataQueryURL,
+		softwareWikidataURL,
+		softwareCommonsURL,
 		"https://formulae.brew.sh/api/cask.json",
 	} {
 		u, _ := url.Parse(allowed)
@@ -356,6 +381,10 @@ func TestSoftwareFullSyncIncrementalLongPauseFallbackAndReset(t *testing.T) {
 			// Brand-new version whose icon has not been extracted yet.
 			fmt.Fprint(w, "PackageIdentifier: 7zip.7zip\nPackageVersion: 26.07\n")
 		default:
+			if body, ok := syntheticWikidata[r.URL.Path]; ok {
+				_, _ = w.Write([]byte(body))
+				return
+			}
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
@@ -369,6 +398,7 @@ func TestSoftwareFullSyncIncrementalLongPauseFallbackAndReset(t *testing.T) {
 	s.Software.SoftwareWinGetCacheBase = upstream.URL + "/cache"
 	s.Software.SoftwareHomebrewURL = upstream.URL + "/cask.json"
 	s.Software.SoftwareCaskFlowIconsURL = upstream.URL + "/caskflow.json"
+	useSyntheticWikidata(s, upstream.URL)
 	s.Software.SoftwareHTTP = upstream.Client()
 
 	if err := s.Vault.Put(ctx, "software_nvd_key", "synthetic-nvd-key"); err != nil {
@@ -388,13 +418,13 @@ func TestSoftwareFullSyncIncrementalLongPauseFallbackAndReset(t *testing.T) {
 		t.Fatalf("configured NVD secret could be deleted: %v", err)
 	}
 
-	// 1. Initial sync downloads NVD dump + WinGet + Homebrew + CaskFlow + WinGet icon index.
+	// 1. Initial sync downloads NVD dump + WinGet + Homebrew + CaskFlow, WinGet and Wikidata icon indexes.
 	if err := s.Software.SyncSoftware(ctx, "manual"); err != nil {
 		t.Fatalf("initial software sync failed: %v", err)
 	}
 	st, err := s.DB.Metadata.Software.SoftwareStatus(ctx)
-	if err != nil || !st.Complete || st.Works != 2 || st.Icons != 2 || st.IconsIndexed != 3 ||
-		st.WinGetIconsIndexed != 2 || st.CaskFlowIconsIndexed != 1 || st.WinGetEntries != 2 || st.HomebrewEntries != 1 {
+	if err != nil || !st.Complete || st.Works != 2 || st.Icons != 2 || st.IconsIndexed != 4 ||
+		st.WinGetIconsIndexed != 2 || st.CaskFlowIconsIndexed != 1 || st.WikidataIconsIndexed != 1 || st.WinGetEntries != 2 || st.HomebrewEntries != 1 {
 		t.Fatalf("unexpected software status after initial sync: %+v %v", st, err)
 	}
 	var vlcPoster, sevenZipPoster string
@@ -456,7 +486,7 @@ func TestSoftwareFullSyncIncrementalLongPauseFallbackAndReset(t *testing.T) {
 		t.Fatalf("expected 4 works (VLC + 7-Zip + Ubuntu Linux + incremental Pixelweave) with IncludeOS=true, got %+v", st)
 	}
 
-	// 5. Disabling SoftwareIncludeIcons clears both icon providers and strips poster_path.
+	// 5. Disabling SoftwareIncludeIcons clears every icon provider and strips poster_path.
 	c, _ = s.DB.AIOConfig(ctx)
 	c.SoftwareIncludeIcons = false
 	if err := s.SaveConfig(ctx, c); err != nil {
@@ -466,7 +496,7 @@ func TestSoftwareFullSyncIncrementalLongPauseFallbackAndReset(t *testing.T) {
 		t.Fatalf("software sync after disabling icons failed: %v", err)
 	}
 	st, _ = s.DB.Metadata.Software.SoftwareStatus(ctx)
-	if st.Icons != 0 || st.IconsIndexed != 0 || st.WinGetIconsIndexed != 0 || st.CaskFlowIconsIndexed != 0 {
+	if st.Icons != 0 || st.IconsIndexed != 0 || st.WinGetIconsIndexed != 0 || st.CaskFlowIconsIndexed != 0 || st.WikidataIconsIndexed != 0 || st.WikidataIconsSyncedAt != nil {
 		t.Fatalf("expected all icon counters cleared when SoftwareIncludeIcons=false, got %+v", st)
 	}
 
@@ -561,6 +591,10 @@ func TestSoftwareOperationHistoryDiagnosticsUpToDateAndFailures(t *testing.T) {
 		case "/cache/manifests/v/VideoLAN/VLC/3.0.21/16cd":
 			fmt.Fprintf(w, "PackageIdentifier: VideoLAN.VLC\nIcons:\n- IconFileType: ico\n  IconUrl: https://cdn.winget.microsoft.com/icons/%s.ico\n", wgVLCSHA)
 		default:
+			if body, ok := syntheticWikidata[r.URL.Path]; ok {
+				_, _ = w.Write([]byte(body))
+				return
+			}
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
@@ -574,6 +608,7 @@ func TestSoftwareOperationHistoryDiagnosticsUpToDateAndFailures(t *testing.T) {
 	s.Software.SoftwareWinGetCacheBase = upstream.URL + "/cache"
 	s.Software.SoftwareHomebrewURL = upstream.URL + "/brew"
 	s.Software.SoftwareCaskFlowIconsURL = upstream.URL + "/caskflow"
+	useSyntheticWikidata(s, upstream.URL)
 	s.Software.SoftwareHTTP = upstream.Client()
 
 	if err := s.Vault.Put(ctx, "sw_history_key", "secret-nvd-key-must-never-leak"); err != nil {
@@ -597,7 +632,7 @@ func TestSoftwareOperationHistoryDiagnosticsUpToDateAndFailures(t *testing.T) {
 	}
 	initial := runs.Items[0]
 	if initial.Status != "succeeded" || initial.Phase != "completed" || initial.Processed == 0 ||
-		initial.Results["nvd_checked"] != 1 || initial.Results["full_import"] != 1 || initial.Results["sources_synced"] != 5 {
+		initial.Results["nvd_checked"] != 1 || initial.Results["full_import"] != 1 || initial.Results["sources_synced"] != 6 {
 		t.Fatalf("unexpected initial software history run: %+v", initial)
 	}
 	if _, legacy := initial.Results["snapshot_checked"]; legacy {
@@ -613,7 +648,7 @@ func TestSoftwareOperationHistoryDiagnosticsUpToDateAndFailures(t *testing.T) {
 			seenHTTP[ev.Phase] = ev.HTTPStatus
 		}
 	}
-	for _, wantPhase := range []string{"software_nvd_meta", "software_nvd_dump", "software_winget", "software_homebrew", "software_caskflow_icons", "software_winget_icons"} {
+	for _, wantPhase := range []string{"software_nvd_meta", "software_nvd_dump", "software_winget", "software_homebrew", "software_caskflow_icons", "software_winget_icons", "software_wikidata_icons"} {
 		if seenHTTP[wantPhase] != http.StatusOK {
 			t.Fatalf("missing HTTP 200 provider event for %s: %+v", wantPhase, seenHTTP)
 		}
@@ -811,6 +846,10 @@ func TestBuildWinGetManifestURLAndTransient404Preservation(t *testing.T) {
 			}
 			fmt.Fprintf(w, "Icons:\n- IconUrl: https://cdn.winget.microsoft.com/icons/%s.png\n", iconV2)
 		default:
+			if body, ok := syntheticWikidata[r.URL.Path]; ok {
+				_, _ = w.Write([]byte(body))
+				return
+			}
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
@@ -821,6 +860,7 @@ func TestBuildWinGetManifestURLAndTransient404Preservation(t *testing.T) {
 	s.Software.SoftwareWinGetCacheBase = upstream.URL + "/cache"
 	s.Software.SoftwareHomebrewURL = upstream.URL + "/cask.json"
 	s.Software.SoftwareCaskFlowIconsURL = upstream.URL + "/caskflow.json"
+	useSyntheticWikidata(s, upstream.URL)
 	s.Software.SoftwareHTTP = upstream.Client()
 
 	c, _ := s.DB.AIOConfig(ctx)

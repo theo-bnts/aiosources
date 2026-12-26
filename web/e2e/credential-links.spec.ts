@@ -61,6 +61,8 @@ test('About credits follow the metadata navigation order', async ({ page }) => {
     'https://github.com/microsoft/winget-pkgs',
     'https://brew.sh',
     'https://github.com/alielsokary/CaskFlow',
+    'https://www.wikidata.org',
+    'https://commons.wikimedia.org',
     'https://musicbrainz.org',
     'https://coverartarchive.org',
     'https://openlibrary.org',

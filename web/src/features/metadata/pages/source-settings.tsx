@@ -341,7 +341,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
               section === 'games'
                 ? 'IGDB supplies game titles, platforms and cover references. Use a confidential Twitch application; no OAuth redirect or browser sign-in is required. Images stay remote.'
                 : section === 'software'
-                  ? 'Software combines local bulk catalogs from NIST NVD CPE 2.0 (US Gov Public Domain), Microsoft WinGet (MIT) and Homebrew Cask (BSD-2-Clause), plus optional remote icon metadata from Microsoft WinGet and CaskFlow (MIT). No external requests are made per torrent or per search. Adding an optional free NVD API key accelerates incremental NVD updates from 5 to 50 requests per 30 seconds.'
+                  ? 'Software combines local bulk catalogs from NIST NVD CPE 2.0 (US Gov Public Domain), Microsoft WinGet (MIT) and Homebrew Cask (BSD-2-Clause), plus optional remote icon metadata from CaskFlow (MIT), Microsoft WinGet and Wikidata (CC0). No external requests are made per torrent or per search. Adding an optional free NVD API key accelerates incremental NVD updates from 5 to 50 requests per 30 seconds.'
                   : section === 'books'
                     ? 'Open Library supplies book and audiobook information without an API key. The first import can take hours; later updates follow recent changes. Cover images stay remote.'
                     : section === 'music'
@@ -526,7 +526,7 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                   15,
                   1440,
                   automaticScope,
-                  'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and remote icon indexes (WinGet and CaskFlow) on this interval (default 360 minutes). Conditional requests skip unchanged bulk feeds.',
+                  'Checks NVD CPE incremental changes, WinGet, Homebrew Cask and remote icon indexes (CaskFlow and WinGet) on this interval (default 360 minutes), and Wikidata icons once a day. Conditional requests skip unchanged bulk feeds.',
                 )}
               {section === 'books' &&
                 number(

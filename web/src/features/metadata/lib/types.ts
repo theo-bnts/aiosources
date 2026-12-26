@@ -103,6 +103,7 @@ export type SoftwareStatus = {
   icons_indexed: number
   winget_icons_indexed: number
   caskflow_icons_indexed: number
+  wikidata_icons_indexed: number
   imported: number
   position: number
   filtered: number
@@ -115,6 +116,7 @@ export type SoftwareStatus = {
   icons_synced_at: string | null
   winget_icons_synced_at: string | null
   caskflow_icons_synced_at: string | null
+  wikidata_icons_synced_at: string | null
   last_import: string | null
   last_sync: string | null
   next_update: string | null

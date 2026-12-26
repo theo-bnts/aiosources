@@ -147,6 +147,7 @@ test('recurring categories follow the same palette independently of the theme', 
     categoricalPalette.slice(0, 3),
   )
   assert.equal(softwareSourceColors.caskflow, softwareSourceColors.homebrew)
+  assert.equal(softwareSourceColors.wikidata, categoricalPalette[3])
   assert.equal(storageCategoryColor('other'), chartColors.neutral)
   assert.equal(storageCategoryColor('overhead'), chartColors.neutral)
   assert.equal(storageCategoryColor('sources'), categoricalPalette[0])

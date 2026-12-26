@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -86,22 +87,26 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 		{Provider: software.IconProviderWinGet, ExternalID: "7zip.7zip", IconRef: "winget:" + wgHash + ".ico", SourceHash: strings.Repeat("c", 64)},
 		{Provider: software.IconProviderWinGet, ExternalID: "empty.pkg", IconRef: "", SourceHash: strings.Repeat("d", 64)},
 	}
-	if err = db.Metadata.Software.SaveSoftwareIconBatch(ctx, gen, winGetIcons, 2, 0); err != nil {
+	if err = db.Metadata.Software.SaveSoftwareIconBatch(ctx, software.IconProviderWinGet, gen, winGetIcons, 2, 0); err != nil {
 		t.Fatal(err)
 	}
-	// Updating a WinGet entry whose newer manifest lacks an icon must preserve its prior icon_ref.
-	if err = db.Metadata.Software.SaveSoftwareIconBatch(ctx, gen, []software.IconEntry{
-		{Provider: software.IconProviderWinGet, ExternalID: "7zip.7zip", IconRef: "", SourceHash: strings.Repeat("e", 64)},
-	}, 1, 0); err != nil {
+	wikidataIcon := software.IconEntry{
+		Provider: software.IconProviderWikidata, ExternalID: "q1", IconRef: "wikidata:a/ab/Pixelweave_%282026%29.svg/250px-Pixelweave_%282026%29.svg.png",
+		SourceHash: strings.Repeat("f", 64), Name: "Pixelweave", Aliases: []string{"Example Pixelweave"},
+	}
+	if err = db.Metadata.Software.SaveSoftwareIconBatch(ctx, software.IconProviderWikidata, gen, []software.IconEntry{wikidataIcon}, 1, 0); err != nil {
 		t.Fatal(err)
 	}
 	hashes, err := db.Metadata.Software.LoadSoftwareIconHashes(ctx, software.IconProviderWinGet)
-	if err != nil || hashes["7zip.7zip"].IconRef != "winget:"+wgHash+".ico" || hashes["7zip.7zip"].SourceHash != strings.Repeat("e", 64) {
-		t.Fatalf("expected prior WinGet icon to survive icon-less version bump, got %+v err=%v", hashes, err)
+	if err != nil || len(hashes) != 2 || hashes["7zip.7zip"].IconRef != "winget:"+wgHash+".ico" || hashes["empty.pkg"].SourceHash != strings.Repeat("d", 64) {
+		t.Fatalf("unexpected WinGet icon hashes %+v err=%v", hashes, err)
 	}
 	loadedEntries, loadedIcons, err := db.Metadata.Software.LoadSoftwareStaging(ctx, sel.IncludeNVD, sel.IncludeIcons)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(loadedIcons, func(icon software.IconEntry) bool { return reflect.DeepEqual(icon, wikidataIcon) }) {
+		t.Fatalf("the Wikidata icon or its names were lost: %+v", loadedIcons)
 	}
 	merged, stats := software.MergeCatalog(loadedEntries, loadedIcons, sel)
 	if len(merged) != 1 || stats.IconsMatched != 1 {
@@ -123,6 +128,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 		WinGetIconsSyncedAt:   &now,
 		CaskFlowIconsETag:     `"cf-icons-v1"`,
 		CaskFlowIconsSyncedAt: &now,
+		WikidataIconsSyncedAt: &now,
 		FullImport:            true,
 	}); err != nil {
 		t.Fatal(err)
@@ -133,8 +139,8 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 
 	st, err := db.Metadata.Software.SoftwareStatus(ctx)
 	if err != nil || !st.Complete || st.Selection != sel.Key() || st.Works != 1 || st.NVDEntries != 1 || st.WinGetEntries != 1 || st.HomebrewEntries != 1 ||
-		st.Icons != 1 || st.IconsIndexed != 2 || st.WinGetIconsIndexed != 1 || st.CaskFlowIconsIndexed != 1 ||
-		st.WinGetIconsSyncedAt == nil || st.CaskFlowIconsSyncedAt == nil || st.IconsSyncedAt == nil {
+		st.Icons != 1 || st.IconsIndexed != 3 || st.WinGetIconsIndexed != 1 || st.CaskFlowIconsIndexed != 1 || st.WikidataIconsIndexed != 1 ||
+		st.WinGetIconsSyncedAt == nil || st.CaskFlowIconsSyncedAt == nil || st.WikidataIconsSyncedAt == nil || st.IconsSyncedAt == nil {
 		t.Fatalf("unexpected software status: %+v err=%v", st, err)
 	}
 

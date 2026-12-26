@@ -107,6 +107,7 @@ func New(db *store.Store, v *vault.Vault, sources *providers.Registry) (*Service
 	s.Games.IGDBBase, s.Games.IGDBTokenURL = "https://api.igdb.com/v4", "https://id.twitch.tv/oauth2/token"
 	s.Games.GameHTTP = &http.Client{Transport: s.Network.Transport("metadata:igdb", outbound.HTTPTransport()), CheckRedirect: outbound.NoRedirect}
 	s.Games.gameRate.setRate(3)
+	s.Software.wikimediaRate.setRate(softwareWikimediaRate)
 	s.Software.SoftwareHTTP = &http.Client{Transport: s.Network.Transport("metadata:software", outbound.HTTPTransport()), CheckRedirect: trustedSoftwareExport}
 	s.Books.bookRate.setRate(1)
 	s.Books.BookHTTP = &http.Client{Transport: s.Network.Transport("metadata:openlibrary", outbound.HTTPTransport()), CheckRedirect: trustedBookExport}

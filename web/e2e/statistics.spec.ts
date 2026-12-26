@@ -124,7 +124,7 @@ test('catalog bars show record totals separately from icon and cover coverage', 
   try {
     await db.query(`
       UPDATE aiosources.sw_sync_state SET works=75,icons=60,nvd_entries=90,winget_entries=9,homebrew_entries=1,
-        icons_indexed=80,winget_icons_indexed=60,caskflow_icons_indexed=20;
+        icons_indexed=80,winget_icons_indexed=52,caskflow_icons_indexed=20,wikidata_icons_indexed=8;
       UPDATE aiosources.igdb_state SET works=100,main_games=70,dlc=15,expansions=10;
       UPDATE aiosources.mb_state SET works=20,releases=50,artists=24,labels=6,covers=15;
     `)
@@ -150,9 +150,10 @@ test('catalog bars show record totals separately from icon and cover coverage', 
 
   await openDisclosure(page, 'Import details')
   const indexed = page.getByRole('group', { name: 'Indexed icons by source' })
-  await expectBarColors(indexed, 'lavender', 'mint')
-  await expect(indexed.getByRole('img', { name: 'WinGet: 60 (75%)' })).toBeVisible()
+  await expectBarColors(indexed, 'lavender', 'mint', 'peach')
+  await expect(indexed.getByRole('img', { name: 'WinGet: 52 (65%)' })).toBeVisible()
   await expect(indexed.getByRole('img', { name: 'CaskFlow: 20 (25%)' })).toBeVisible()
+  await expect(indexed.getByRole('img', { name: 'Wikidata: 8 (10%)' })).toBeVisible()
   await expect(indexed.getByText('WinGet', { exact: true })).toBeVisible()
 
   await page.goto('/metadata/catalogs/games/statistics')

@@ -145,6 +145,7 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
     icons_indexed: 7500,
     winget_icons_indexed: 3000,
     caskflow_icons_indexed: 4500,
+    wikidata_icons_indexed: 0,
     imported: 33,
     position: 33,
     filtered: 5,
@@ -156,6 +157,7 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
     icons_synced_at: '2026-11-14T02:00:00Z',
     winget_icons_synced_at: '2026-11-14T02:00:00Z',
     caskflow_icons_synced_at: '2026-11-14T02:00:00Z',
+    wikidata_icons_synced_at: '2026-11-14T02:00:00Z',
     last_import: '2026-11-14T01:00:00Z',
     last_sync: '2026-11-14T02:00:00Z',
     next_update: null,
@@ -195,6 +197,10 @@ test('software freshness distinguishes phases, recovery, errors and disabled aut
   assert.equal(
     softwareSyncLabel({ ...base, running: true, phase: 'winget_icons' }),
     'Importing WinGet icons',
+  )
+  assert.equal(
+    softwareSyncLabel({ ...base, running: true, phase: 'wikidata_icons' }),
+    'Importing Wikidata icons',
   )
   assert.equal(
     softwareSyncLabel({ ...base, running: true, phase: 'recovery' }),

@@ -16,6 +16,7 @@ export const softwareSourceColors = {
   winget: categoricalPalette[1],
   homebrew: categoricalPalette[2],
   caskflow: categoricalPalette[2],
+  wikidata: categoricalPalette[3],
 } as const
 
 // The order here is independent of the current ranking by size or count.

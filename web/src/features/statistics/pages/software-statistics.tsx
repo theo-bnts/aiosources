@@ -165,6 +165,13 @@ export function SoftwareStatisticsPage() {
                   color: softwareSourceColors.caskflow,
                   detail: `of ${number(software.icons_indexed)} indexed icons`,
                 },
+                {
+                  id: 'wikidata',
+                  label: 'Wikidata',
+                  value: software.wikidata_icons_indexed,
+                  color: softwareSourceColors.wikidata,
+                  detail: `of ${number(software.icons_indexed)} indexed icons`,
+                },
               ]}
             />
           )}

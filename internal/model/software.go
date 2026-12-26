@@ -8,8 +8,8 @@ import (
 
 // SoftwareInformation stores compact canonical software catalog metadata
 // aggregated from NIST NVD CPE, Microsoft WinGet, Homebrew Cask and optional
-// WinGet and CaskFlow icon references. Remote image bytes are never downloaded
-// or stored.
+// CaskFlow, WinGet and Wikidata icon references. Remote image bytes are never
+// downloaded or stored.
 type SoftwareInformation struct {
 	Vendor        string   `json:"vendor,omitempty"`
 	Description   string   `json:"description,omitempty"`
@@ -43,8 +43,8 @@ type SoftwareHints struct {
 }
 
 // SoftwareStatus reports local Software catalog synchronization progress across
-// NVD CPE, Microsoft WinGet, Homebrew Cask and remote icon indexes (WinGet,
-// CaskFlow).
+// NVD CPE, Microsoft WinGet, Homebrew Cask and remote icon indexes (CaskFlow,
+// WinGet, Wikidata).
 type SoftwareStatus struct {
 	Selection             string     `json:"-"`
 	Generation            int64      `json:"-"`
@@ -60,6 +60,7 @@ type SoftwareStatus struct {
 	IconsIndexed          int64      `json:"icons_indexed"`
 	WinGetIconsIndexed    int64      `json:"winget_icons_indexed"`
 	CaskFlowIconsIndexed  int64      `json:"caskflow_icons_indexed"`
+	WikidataIconsIndexed  int64      `json:"wikidata_icons_indexed"`
 	Imported              int64      `json:"imported"`
 	Position              int64      `json:"position"`
 	Filtered              int64      `json:"filtered"`
@@ -79,6 +80,7 @@ type SoftwareStatus struct {
 	WinGetIconsSyncedAt   *time.Time `json:"winget_icons_synced_at"`
 	CaskFlowIconsETag     string     `json:"-"`
 	CaskFlowIconsSyncedAt *time.Time `json:"caskflow_icons_synced_at"`
+	WikidataIconsSyncedAt *time.Time `json:"wikidata_icons_synced_at"`
 	LastImport            *time.Time `json:"last_import"`
 	LastSync              *time.Time `json:"last_sync"`
 	NextUpdate            *time.Time `json:"next_update"`

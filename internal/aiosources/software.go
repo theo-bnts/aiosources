@@ -23,6 +23,10 @@ type softwareSync struct {
 	SoftwareWinGetCacheBase  string
 	SoftwareHomebrewURL      string
 	SoftwareCaskFlowIconsURL string
+	SoftwareWikidataQueryURL string
+	SoftwareWikidataURL      string
+	SoftwareCommonsURL       string
+	wikimediaRate            metadataRequestLimiter
 }
 
 const (
@@ -34,6 +38,9 @@ const (
 	softwareWinGetCacheBase     = "https://cdn.winget.microsoft.com/cache"
 	softwareHomebrewURL         = "https://formulae.brew.sh/api/cask.json"
 	softwareCaskFlowIconsURL    = "https://raw.githubusercontent.com/alielsokary/CaskFlow/icons/icons.json"
+	softwareWikidataQueryURL    = "https://query.wikidata.org/sparql"
+	softwareWikidataURL         = "https://www.wikidata.org/w/api.php"
+	softwareCommonsURL          = "https://commons.wikimedia.org/w/api.php"
 	softwareNVDPaceNoKey        = 6200 * time.Millisecond // NIST limit: 5 requests per 30s without API key
 	softwareNVDPaceWithKey      = 650 * time.Millisecond  // NIST limit: 50 requests per 30s with API key
 	softwareNVDPageSize         = 2000
@@ -49,6 +56,9 @@ func trustedSoftwareExport(r *http.Request, via []*http.Request) error {
 			host == "codeload.github.com" ||
 			host == "cdn.winget.microsoft.com" ||
 			host == "raw.githubusercontent.com" ||
+			host == "query.wikidata.org" ||
+			host == "www.wikidata.org" ||
+			host == "commons.wikimedia.org" ||
 			host == "formulae.brew.sh") {
 		return errors.New("untrusted software export redirect")
 	}
@@ -133,10 +143,32 @@ func (s *softwareSync) softwareCaskFlowIconsEndpoint() string {
 	return softwareCaskFlowIconsURL
 }
 
+func (s *softwareSync) softwareWikidataQueryEndpoint() string {
+	if s.SoftwareWikidataQueryURL != "" {
+		return s.SoftwareWikidataQueryURL
+	}
+	return softwareWikidataQueryURL
+}
+
+func (s *softwareSync) softwareWikidataEndpoint() string {
+	if s.SoftwareWikidataURL != "" {
+		return s.SoftwareWikidataURL
+	}
+	return softwareWikidataURL
+}
+
+func (s *softwareSync) softwareCommonsEndpoint() string {
+	if s.SoftwareCommonsURL != "" {
+		return s.SoftwareCommonsURL
+	}
+	return softwareCommonsURL
+}
+
 func (s *softwareSync) softwareRedirect() func(*http.Request, []*http.Request) error {
 	if s.SoftwareNVDMetaURL != "" || s.SoftwareNVDDumpURL != "" || s.SoftwareNVDAPIBase != "" ||
 		s.SoftwareWinGetURL != "" || s.SoftwareWinGetIndexURL != "" || s.SoftwareWinGetCacheBase != "" ||
-		s.SoftwareHomebrewURL != "" || s.SoftwareCaskFlowIconsURL != "" {
+		s.SoftwareHomebrewURL != "" || s.SoftwareCaskFlowIconsURL != "" ||
+		s.SoftwareWikidataQueryURL != "" || s.SoftwareWikidataURL != "" || s.SoftwareCommonsURL != "" {
 		return nil
 	}
 	return trustedSoftwareExport
@@ -270,10 +302,11 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 		}
 	}
 
-	// 4. Optional lightweight remote icon indexes: CaskFlow (256x256 PNG) and
-	// Microsoft WinGet (official CDN icon references). Zero image bytes stored.
+	// 4. Optional lightweight remote icon indexes: CaskFlow (256x256 PNG),
+	// Microsoft WinGet (official CDN icon references) and Wikidata (Wikimedia
+	// Commons images). Zero image bytes stored.
 	if c.SoftwareIncludeIcons {
-		for _, sync := range []softwareSourceSync{s.syncSoftwareCaskFlowIcons, s.syncSoftwareWinGetIcons} {
+		for _, sync := range []softwareSourceSync{s.syncSoftwareCaskFlowIcons, s.syncSoftwareWinGetIcons, s.syncSoftwareWikidataIcons} {
 			updated, err := sync(ctx, h, state, gen, markImporting)
 			var unavailable *catalogError
 			if errors.As(err, &unavailable) {
@@ -290,8 +323,8 @@ func (s *softwareSync) SyncSoftware(ctx context.Context, trigger string) (syncEr
 				sourcesUpdated++
 			}
 		}
-	} else if state.IconsIndexed > 0 || state.WinGetIconsIndexed > 0 || state.CaskFlowIconsIndexed > 0 ||
-		state.Icons > 0 || state.WinGetIconsSyncedAt != nil || state.CaskFlowIconsSyncedAt != nil ||
+	} else if state.IconsIndexed > 0 || state.WinGetIconsIndexed > 0 || state.CaskFlowIconsIndexed > 0 || state.WikidataIconsIndexed > 0 ||
+		state.Icons > 0 || state.WinGetIconsSyncedAt != nil || state.CaskFlowIconsSyncedAt != nil || state.WikidataIconsSyncedAt != nil ||
 		state.WinGetIconsETag != "" || state.CaskFlowIconsETag != "" {
 		if err = markImporting(); err != nil {
 			return err

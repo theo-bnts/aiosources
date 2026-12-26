@@ -215,8 +215,8 @@ export function AboutDialog({
                 className="data-link"
               >
                 Homebrew
-              </a>{' '}
-              and{' '}
+              </a>
+              ,{' '}
               <a
                 href="https://github.com/alielsokary/CaskFlow"
                 target="_blank"
@@ -225,7 +225,25 @@ export function AboutDialog({
               >
                 CaskFlow
               </a>{' '}
-              (MIT).
+              (MIT),{' '}
+              <a
+                href="https://www.wikidata.org"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="data-link"
+              >
+                Wikidata
+              </a>{' '}
+              (CC0) and{' '}
+              <a
+                href="https://commons.wikimedia.org"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="data-link"
+              >
+                Wikimedia Commons
+              </a>
+              .
             </p>
             <p className="text-xs leading-5 text-muted-foreground">
               This product uses the NVD API but is not endorsed or certified by the NVD.
