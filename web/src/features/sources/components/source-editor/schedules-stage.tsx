@@ -180,6 +180,7 @@ export function SourceScheduleSettings() {
       <OptionalSection title="Collection policy">
         <DurationSelect
           label="Rebuild whole source periodically"
+          help="Updates never remove torrents deleted from the source. A rebuild does."
           value={fullEvery}
           placeholder="168h"
           emptyLabel="Disabled"

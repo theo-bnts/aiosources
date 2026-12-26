@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 
 export function DurationSelect({
   label,
+  help,
   value,
   onChange,
   emptyLabel = 'Not set',
@@ -18,6 +19,7 @@ export function DurationSelect({
   placeholder = '1h30m',
 }: {
   label: string
+  help?: string
   value: string
   onChange: (value: string) => void
   emptyLabel?: string
@@ -35,8 +37,11 @@ export function DurationSelect({
         htmlFor={id}
         help={
           <>
-            Use a supported duration, such as 90m or 1h30m. Existing custom values are preserved
-            exactly.
+            {help && <p>{help}</p>}
+            <p>
+              Use a supported duration, such as 90m or 1h30m. Existing custom values are preserved
+              exactly.
+            </p>
           </>
         }
       >

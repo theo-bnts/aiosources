@@ -194,7 +194,7 @@ export function CollectDialog({
                   <p>
                     {remote
                       ? 'Preview inspects a sample without adding torrents to the catalog. Sync changes imports changes; the first sync downloads the complete catalog. Full sync replaces this remote catalog’s local copy only after successful completion. Other sources are preserved.'
-                      : 'Preview inspects a sample without adding torrents to the catalog. Update imports new torrents; the first import builds a complete catalog. (Re)build builds or replaces this source’s published catalog only after successful completion. Other sources are preserved.'}
+                      : 'Preview inspects a sample without adding torrents to the catalog. Update imports new torrents without removing those deleted from the source; the first import builds a complete catalog. (Re)build builds or replaces this source’s published catalog only after successful completion. Other sources are preserved.'}
                   </p>
                   {(mode === 'incremental' || mode === 'full') && fetchesDetails && (
                     <p>
