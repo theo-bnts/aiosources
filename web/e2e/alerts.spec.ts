@@ -69,6 +69,8 @@ test('a release alert opened from a title is the own one of the person signed in
   const search = '/browse/search?q=Example%20Voyage&unavailable=true'
   const dialog = page.getByRole('dialog')
   const minimum = dialog.getByLabel('Minimum size', { exact: true })
+  const maximum = dialog.getByLabel('Maximum size', { exact: true })
+  const save = dialog.getByRole('button', { name: 'Save', exact: true })
   const poster = (name: string) =>
     page
       .locator('[data-slot="catalog-card"]')
@@ -91,7 +93,7 @@ test('a release alert opened from a title is the own one of the person signed in
   await poster('Example Voyage Series').click()
   await expect(dialog.getByLabel('Season', { exact: true })).toHaveValue('2')
   await expect(dialog.getByLabel('Episode', { exact: true })).toHaveValue('1')
-  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
+  await expect(save).toBeDisabled()
   await expect(dialog.getByRole('button', { name: 'Remove', exact: true })).toBeVisible()
   await dialog.getByLabel('Season', { exact: true }).fill('1')
   await expect(dialog.getByRole('button', { name: 'Create alert', exact: true })).toBeVisible()
@@ -134,9 +136,81 @@ test('a release alert opened from a title is the own one of the person signed in
   const refreshed = page.waitForResponse((response) => response.url().includes('/api/alerts?'))
   await page.clock.runFor(30_001)
   await refreshed
+  await expect(save).toBeDisabled()
+  await maximum.fill('8 GB')
   const saved = page.waitForResponse((response) => response.request().method() === 'PUT')
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await save.click()
   expect((await saved).status()).toBe(409)
   expect((await alert(own.id)).filters).toEqual({ min_size: 5_000_000_000 })
+
+  // Reloading adopts the other change and keeps what was typed here.
+  await expect(dialog).toContainText('This alert changed elsewhere.')
+  await expect(save).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Reload and keep my changes', exact: true }).click()
+  await expect(minimum).toHaveValue('5 GB')
+  await expect(maximum).toHaveValue('8 GB')
+  await save.click()
+  await expect(dialog).toBeHidden()
+  expect((await alert(own.id)).filters).toEqual({
+    min_size: 5_000_000_000,
+    max_size: 8_000_000_000,
+  })
   expect([await alert('reader-1'), await alert('reader-2')]).toEqual(readerAlerts)
+})
+
+test('a trusted user without instance debrid accounts can only turn off cached results', async ({
+  page,
+  server,
+  browser,
+}) => {
+  await page.goto('/administration/users')
+  const reader = { email: 'reader@mail.example', password: 'synthetic reader password' }
+  const created = await page.request.post('/api/trusted-users', {
+    headers: await mutationHeaders(page),
+    data: { ...reader, enabled: true, alerts_enabled: true, use_instance_debrid: false },
+  })
+  expect(created.status()).toBe(201)
+  const user = await created.json()
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`
+        INSERT INTO aiosources.aio_works(media_type,tmdb_id,display_title,years)
+          VALUES('movie','101','Example Voyage','{2024}');
+        INSERT INTO aiosources.notification_channels(id,name,type,allow_trusted)
+          VALUES('alerts','Example channel','ntfy',true)`)
+    await db.query(
+      `INSERT INTO aiosources.release_alerts(id,owner_type,owner_id,work_id,media_type,channel_id,filters)
+          SELECT 'reader','trusted',$1,id,media_type,'alerts','{"cached_only":true}' FROM aiosources.aio_works`,
+      [user.id],
+    )
+  } finally {
+    await db.end()
+  }
+  const context = await browser.newContext({ baseURL: server.origin })
+  try {
+    const login = await context.request.post('/api/trusted/login', {
+      headers: { Origin: server.origin },
+      data: reader,
+    })
+    expect(login.ok()).toBe(true)
+    const visitor = await context.newPage()
+    await visitor.goto('/trusted/connections/alerts')
+    const dialog = visitor.getByRole('dialog')
+    const cached = dialog.getByRole('switch', { name: 'Cached results only', exact: true })
+    const card = visitor.locator('[data-slot="catalog-card"]')
+    await card.click()
+    await expect(dialog.getByRole('status')).toContainText('This alert is paused')
+    await openDisclosure(dialog, 'Release filters')
+    await cached.uncheck()
+    await expect(dialog.getByRole('status')).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await card.click()
+    await openDisclosure(dialog, 'Release filters')
+    await expect(dialog.getByLabel('Minimum size', { exact: true })).toBeVisible()
+    await expect(cached).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
 })

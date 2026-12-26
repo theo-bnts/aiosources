@@ -199,6 +199,15 @@ func (s *alertService) validateAlertFilters(ctx context.Context, filters *model.
 			}
 		}
 	}
+	if grant != nil && filters.CachedOnly {
+		user, err := s.DB.TrustedUser(ctx, *grant)
+		if err != nil {
+			return trustedAccessError(err)
+		}
+		if !user.UseInstanceDebrid {
+			return model.NewValidationError("Cached results require access to the instance debrid accounts")
+		}
+	}
 	return nil
 }
 
@@ -308,7 +317,9 @@ func (s *alertService) evaluateReleaseAlert(ctx context.Context, alert model.Rel
 			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 		}
 		owner, ok := trustedByID[alert.OwnerID]
-		if !ok || !owner.Enabled || !owner.AlertsEnabled {
+		// Cached results are checked with the instance debrid accounts, whose access
+		// can be removed after the alert was created.
+		if !ok || !owner.Enabled || !owner.AlertsEnabled || (alert.Filters.CachedOnly && !owner.UseInstanceDebrid) {
 			return s.DB.DeferReleaseAlert(ctx, alert.ID, alert.Revision, time.Now().Add(10*time.Minute), "", nil)
 		}
 		sources, err := s.access.TrustedSources(ctx, model.TrustedGrant{UserID: owner.ID, Generation: owner.Generation})
@@ -409,7 +420,8 @@ func (s *alertService) evaluateReleaseAlert(ctx context.Context, alert model.Rel
 					continue
 				}
 				if obs, ok := states[rec.Hash]; ok && obs.Cached {
-					if _, found := release.SelectFile(obs.Files, resource); found || len(obs.Files) == 0 {
+					// Without a file list, a cached season does not prove that it has the episode.
+					if _, found := release.SelectFile(obs.Files, resource); found || (len(obs.Files) == 0 && resource.Episode == nil) {
 						cached = true
 						break
 					}

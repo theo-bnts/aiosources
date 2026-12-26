@@ -408,7 +408,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                       onOpenChange={setEpisodeAlertOpen}
                       target={episodeAlertTarget}
                       trusted={Boolean(visitor?.trusted)}
-                      trustedSources={visitor?.info.sources}
+                      trustedInfo={visitor?.info}
                       ownAlerts={alerts}
                     />
                   )}

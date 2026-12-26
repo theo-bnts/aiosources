@@ -32,7 +32,7 @@ Under **Connections → Alerts**, subscribe to release availability notification
 
 - **Lifetime:** An alert follows its title when two catalog entries are merged. It is deleted with the title when that information is reset or excluded by a catalog filter.
 - **Notification channels:** Supports **Discord, ntfy, Gotify, Telegram, Slack, and custom webhooks**, with optional outgoing proxy routing.
-- **Trusted user access:** Administrators choose which notification channels are available to trusted users.
+- **Trusted user access:** Administrators choose which notification channels are available to trusted users. Waiting for cached results also requires access to the instance debrid accounts; without it, the alert stays paused.
 
 ## Common troubleshooting
 

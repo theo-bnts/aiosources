@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -429,5 +430,133 @@ func TestTrustedUserAlertPermissionsChannelIsolationAndCleanup(t *testing.T) {
 	remaining, err := f.db.ListReleaseAlerts(f.ctx, "", "", "en")
 	if err != nil || len(remaining) != 1 || remaining[0].ID != adminAlert.ID {
 		t.Fatalf("expected only admin alert after trusted user deletion, got %+v err=%v", remaining, err)
+	}
+}
+
+func TestCachedOnlyAlertsNeedInstanceDebridAndTheEpisodeFile(t *testing.T) {
+	f, addon, conn := addonAPI(t)
+	var deliveries, checks atomic.Int32
+	var files atomic.Value
+	files.Store(`[]`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hash := r.URL.Query().Get("hash")
+		if hash == "" {
+			deliveries.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		checks.Add(1)
+		fmt.Fprintf(w, `{"success":true,"data":{%q:{"hash":%q,"name":"Example","size":100,"files":%s}}}`, hash, hash, files.Load())
+	}))
+	defer srv.Close()
+	addon.Alerts.SetNotificationOptions(notifications.Options{Client: srv.Client(), AllowAnyDiscord: true})
+	addon.Providers.TBBase, addon.Providers.Client = srv.URL, srv.Client()
+
+	put := func(name, value string) {
+		if res := f.request("PUT", "/api/secrets/"+name, fmt.Sprintf(`{"value":%q,"revision":0}`, value), true, ""); res.Code != 204 {
+			t.Fatalf("put secret: %d %s", res.Code, res.Body.String())
+		}
+	}
+	source, _ := json.Marshal(map[string]string{"json": `{"version":1,"id":"src-a","name":"Example source","adapter":"json","url":"https://source.example/api","enabled":false}`})
+	if res := f.request("PUT", "/api/providers/src-a", string(source), true, ""); res.Code != 200 {
+		t.Fatalf("save source: %d %s", res.Code, res.Body.String())
+	}
+	put("hook", srv.URL+"/api/webhooks/1/shared")
+	put("torbox", "synthetic-key")
+	config, err := f.db.AIOConfig(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.TorBoxSecret = "torbox"
+	if err := addon.SaveConfig(f.ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	var ch model.NotificationChannel
+	created := f.request("POST", "/api/notifications/channels", `{"name":"Example","type":"discord","enabled":true,"allow_trusted":true,"secret_ref":"hook"}`, true, "")
+	if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &ch) != nil {
+		t.Fatalf("create channel: %d %s", created.Code, created.Body.String())
+	}
+	process := func() {
+		t.Helper()
+		if _, err := conn.Exec(f.ctx, `UPDATE aiosources.release_alerts SET next_attempt=now()`); err != nil {
+			t.Fatal(err)
+		}
+		if err := addon.Alerts.ProcessReleaseAlerts(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Only an account allowed to use the instance debrid accounts can wait for cached results.
+	movie := insertTestWork(t, f, conn, "movie", "92001", "Example Voyage", 2028)
+	const account = `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true,"alerts_enabled":true,"use_instance_debrid":%t,"revision":%d}`
+	var user model.TrustedUser
+	saveUser := func(method, path string, allowed bool) {
+		t.Helper()
+		res := f.request(method, path, fmt.Sprintf(account, allowed, user.Revision), true, "")
+		if res.Code >= 300 || json.Unmarshal(res.Body.Bytes(), &user) != nil {
+			t.Fatalf("save trusted user: %d %s", res.Code, res.Body.String())
+		}
+	}
+	login := func() *http.Cookie {
+		t.Helper()
+		res := trustedRequest(f, nil, "POST", "/api/trusted/login", `{"email":"reader@mail.example","password":"synthetic trusted password"}`)
+		for _, cookie := range res.Result().Cookies() {
+			if cookie.Name == trustedSessionCookie {
+				return cookie
+			}
+		}
+		t.Fatalf("trusted login: %d", res.Code)
+		return nil
+	}
+	alert := func(work int64, episode string, cached bool, revision int64) string {
+		return fmt.Sprintf(`{"work_id":%d%s,"channel_id":%q,"filters":{"cached_only":%t},"revision":%d}`, work, episode, ch.ID, cached, revision)
+	}
+	saveUser("POST", "/api/trusted-users", false)
+	cookie := login()
+	if got := trustedRequest(f, cookie, "POST", "/api/trusted/alerts", alert(movie, "", true, 0)); got.Code != 422 || !strings.Contains(got.Body.String(), "instance debrid accounts") {
+		t.Fatalf("cached-only alert without debrid access: %d %s", got.Code, got.Body.String())
+	}
+	var own model.ReleaseAlert
+	if got := trustedRequest(f, cookie, "POST", "/api/trusted/alerts", alert(movie, "", false, 0)); got.Code != 201 || json.Unmarshal(got.Body.Bytes(), &own) != nil {
+		t.Fatalf("create alert: %d %s", got.Code, got.Body.String())
+	}
+	if got := trustedRequest(f, cookie, "PUT", "/api/trusted/alerts/"+own.ID, alert(movie, "", true, own.Revision)); got.Code != 422 {
+		t.Fatalf("cached-only update without debrid access: %d %s", got.Code, got.Body.String())
+	}
+
+	// An access removed later stops the checks until it is given back.
+	saveUser("PUT", "/api/trusted-users/"+user.ID, true)
+	if got := trustedRequest(f, login(), "PUT", "/api/trusted/alerts/"+own.ID, alert(movie, "", true, own.Revision)); got.Code != 200 {
+		t.Fatalf("cached-only update with debrid access: %d %s", got.Code, got.Body.String())
+	}
+	saveUser("PUT", "/api/trusted-users/"+user.ID, false)
+	insertMatchedTorrent(t, f, conn, "src-a", "4001", "Example.Voyage.2028.1080p", 2<<30, movie, nil)
+	process()
+	if checks.Load() != 0 || deliveries.Load() != 0 {
+		t.Fatalf("alert used debrid accounts its owner cannot use: checks=%d deliveries=%d", checks.Load(), deliveries.Load())
+	}
+	saveUser("PUT", "/api/trusted-users/"+user.ID, true)
+	process()
+	if checks.Load() == 0 || deliveries.Load() != 1 {
+		t.Fatalf("alert with debrid access: checks=%d deliveries=%d", checks.Load(), deliveries.Load())
+	}
+
+	// A cached season without a file list does not prove that it has the episode.
+	series := insertTestWork(t, f, conn, "tv", "92002", "Example Chronicle", 2028)
+	if got := f.request("POST", "/api/alerts", alert(series, `,"season":1,"episode":2`, true, 0), true, ""); got.Code != 201 {
+		t.Fatalf("create episode alert: %d %s", got.Code, got.Body.String())
+	}
+	insertMatchedTorrent(t, f, conn, "src-a", "4002", "Example.Chronicle.S01.1080p", 2<<30, series, nil)
+	process()
+	if deliveries.Load() != 1 {
+		t.Fatal("alert announced an episode that no file confirms")
+	}
+	files.Store(`[{"id":0,"name":"Example.Chronicle.S01E02.mkv","size":100}]`)
+	if err := f.db.Availability.ResetAIOCache(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	process()
+	if deliveries.Load() != 2 {
+		t.Fatal("alert missed a confirmed episode")
 	}
 }

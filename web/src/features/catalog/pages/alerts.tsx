@@ -226,7 +226,7 @@ export function ActiveAlertsPage({
         }}
         target={editing}
         trusted={trusted}
-        trustedSources={trustedInfo?.sources}
+        trustedInfo={trustedInfo}
       />
     </div>
   )

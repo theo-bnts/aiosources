@@ -5,7 +5,7 @@ import { useId, useMemo, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 
-import { api, queryClient } from '@/lib/api'
+import { api, ApiError, isConflictError, queryClient } from '@/lib/api'
 import { catalogCardSubtitle, catalogCardSummary } from '@/lib/catalog-cards'
 import type { CatalogTitle } from '@/features/catalog/lib/catalog-search-types'
 import {
@@ -24,10 +24,14 @@ import {
   type ReleaseAlertFilters,
 } from '@/lib/alerts'
 import { useNotification } from '@/lib/notifications'
+import { rebaseDraft } from '@/lib/rebase-draft'
+import type { Items } from '@/lib/types'
+import type { PublicInfo } from '@/features/connections/lib/public-types'
 import { routes } from '@/app/navigation/routes'
 import { CatalogCover } from '@/features/catalog/components/catalog-cover'
 import { ConfirmAction, ErrorNotice, Loading } from '@/components/common'
 import { LanguageFilter } from '@/components/language-filter'
+import { RevisionConflict } from '@/components/revision-form-footer'
 import { SourceMultiSelect } from '@/components/source-multi-select'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,13 +60,40 @@ export type ReleaseAlertTarget =
       alert: ReleaseAlert
     }
 
-function initialLanguagePrefs(filters?: ReleaseAlertFilters): LanguagePreferences {
-  if (!filters?.language_mode || filters.language_mode === 'all') {
-    return { language: '', mode: 'all' }
-  }
+// Sizes stay as typed until the alert is saved.
+type AlertDraft = {
+  channelID: string
+  sources: string[]
+  language: LanguagePreferences
+  minSize: string
+  maxSize: string
+  cachedOnly: boolean
+}
+
+function alertDraft(alert?: ReleaseAlert): AlertDraft {
+  const filters = alert?.filters
+  const mode = filters?.language_mode || 'all'
   return {
-    language: filters.language ?? '',
-    mode: filters.language_mode,
+    channelID: alert?.channel_id ?? '',
+    sources: filters?.providers ?? [],
+    language: { language: mode === 'all' ? '' : (filters?.language ?? ''), mode },
+    minSize: formatAlertSize(filters?.min_size),
+    maxSize: formatAlertSize(filters?.max_size),
+    cachedOnly: Boolean(filters?.cached_only),
+  }
+}
+
+function draftFilters(draft: AlertDraft): ReleaseAlertFilters {
+  const minimum = parseAlertSizeInput(draft.minSize).bytes
+  const maximum = parseAlertSizeInput(draft.maxSize).bytes
+  return {
+    ...(draft.sources.length ? { providers: [...draft.sources].sort() } : {}),
+    ...(draft.language.mode !== 'all'
+      ? { language: resolvedLanguage(draft.language), language_mode: draft.language.mode }
+      : {}),
+    ...(minimum ? { min_size: minimum } : {}),
+    ...(maximum ? { max_size: maximum } : {}),
+    ...(draft.cachedOnly ? { cached_only: true } : {}),
   }
 }
 
@@ -71,14 +102,14 @@ export function ReleaseAlertDialog({
   onOpenChange,
   target,
   trusted = false,
-  trustedSources,
+  trustedInfo,
   ownAlerts = [],
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   target: ReleaseAlertTarget | null
   trusted?: boolean
-  trustedSources?: { id: string; name: string }[]
+  trustedInfo?: PublicInfo
   ownAlerts?: ReleaseAlert[]
 }) {
   if (!open || !target) return null
@@ -91,7 +122,7 @@ export function ReleaseAlertDialog({
       key={sessionKey}
       target={target}
       trusted={trusted}
-      trustedSources={trustedSources}
+      trustedInfo={trustedInfo}
       ownAlerts={ownAlerts}
       onClose={() => onOpenChange(false)}
     />
@@ -101,13 +132,13 @@ export function ReleaseAlertDialog({
 function ReleaseAlertForm({
   target,
   trusted,
-  trustedSources,
+  trustedInfo,
   ownAlerts,
   onClose,
 }: {
   target: ReleaseAlertTarget
   trusted: boolean
-  trustedSources?: { id: string; name: string }[]
+  trustedInfo?: PublicInfo
   ownAlerts: ReleaseAlert[]
   onClose: () => void
 }) {
@@ -118,6 +149,8 @@ function ReleaseAlertForm({
     ? QUERY_KEYS.trustedNotificationChannels
     : QUERY_KEYS.notificationChannels
   const alertsKey = trusted ? QUERY_KEYS.trustedAlerts : QUERY_KEYS.alerts
+  const alertsPath = trusted ? '/trusted/alerts' : '/alerts'
+  const languageQuery = `?language=${encodeURIComponent(browserLanguage())}`
 
   const channelsQuery = useNotificationChannels({ trusted })
 
@@ -136,9 +169,9 @@ function ReleaseAlertForm({
   const sourceOptions = useMemo(
     () =>
       trusted
-        ? (trustedSources ?? []).map((s) => ({ value: s.id, label: s.name }))
+        ? (trustedInfo?.sources ?? []).map((s) => ({ value: s.id, label: s.name }))
         : (sourcesQuery.data?.items ?? []).map((s) => ({ value: s.id, label: s.name || s.id })),
-    [trusted, trustedSources, sourcesQuery.data],
+    [trusted, trustedInfo?.sources, sourcesQuery.data],
   )
 
   // The alert as the form shows it. A newer list never replaces it: saving over
@@ -155,22 +188,7 @@ function ReleaseAlertForm({
 
   const [seasonText, setSeasonText] = useState(String(initialSeason))
   const [episodeText, setEpisodeText] = useState(String(initialEpisode))
-  const [channelID, setChannelID] = useState(initialAlert?.channel_id ?? '')
-  const [selectedSources, setSelectedSources] = useState<string[]>(
-    initialAlert?.filters?.providers ?? [],
-  )
-  const [languagePrefs, setLanguagePrefs] = useState<LanguagePreferences>(() =>
-    initialLanguagePrefs(initialAlert?.filters),
-  )
-  const [minSizeText, setMinSizeText] = useState(() =>
-    formatAlertSize(initialAlert?.filters?.min_size),
-  )
-  const [maxSizeText, setMaxSizeText] = useState(() =>
-    formatAlertSize(initialAlert?.filters?.max_size),
-  )
-  const [cachedOnly, setCachedOnly] = useState(() => Boolean(initialAlert?.filters?.cached_only))
-  const [filtersEdited, setFiltersEdited] = useState(false)
-  const [validationError, setValidationError] = useState<string | null>(null)
+  const [draft, setDraft] = useState(() => alertDraft(initialAlert))
 
   const mediaType = target.mode === 'edit' ? target.alert.media_type : target.work.type
   const isTV = mediaType === 'tv'
@@ -178,7 +196,30 @@ function ReleaseAlertForm({
   const parsedSeason = /^\d+$/.test(seasonText.trim()) ? Number(seasonText.trim()) : NaN
   const parsedEpisode = /^\d+$/.test(episodeText.trim()) ? Number(episodeText.trim()) : NaN
 
-  const effectiveChannelID = channelID || defaultChannelID
+  const effectiveChannelID = draft.channelID || defaultChannelID
+  const minError = parseAlertSizeInput(draft.minSize).error
+  const maxError = parseAlertSizeInput(draft.maxSize).error
+  const filters = draftFilters(draft)
+  const sizeOrderError =
+    filters.min_size && filters.max_size && filters.min_size > filters.max_size
+      ? 'Minimum size must not exceed maximum size.'
+      : undefined
+
+  // What saving would send, compared with the alert being edited.
+  const savedDraft = alertDraft(editingAlert)
+  const changed =
+    Boolean(minError || maxError) ||
+    effectiveChannelID !== (savedDraft.channelID || defaultChannelID) ||
+    JSON.stringify(filters) !== JSON.stringify(draftFilters(savedDraft))
+  const dirty =
+    changed ||
+    (isTV &&
+      target.mode === 'create' &&
+      (seasonText !== String(initialSeason) || episodeText !== String(initialEpisode)))
+
+  // Cached results are checked with the instance's debrid accounts only: a
+  // personal key never leaves the browser of its owner.
+  const cachedAllowed = !trusted || Boolean(trustedInfo?.use_instance_debrid)
 
   function syncEpisodeTarget(nextSeasonText: string, nextEpisodeText: string) {
     if (target.mode !== 'create') return
@@ -186,41 +227,9 @@ function ReleaseAlertForm({
     const nextEpisode = /^\d+$/.test(nextEpisodeText.trim()) ? Number(nextEpisodeText.trim()) : NaN
     const matched = findAlert(ownAlerts, target.work, nextSeason, nextEpisode)
     setEditingAlert(matched)
-    if (filtersEdited) return
-    setChannelID(matched?.channel_id ?? '')
-    setSelectedSources(matched?.filters?.providers ?? [])
-    setLanguagePrefs(initialLanguagePrefs(matched?.filters))
-    setMinSizeText(formatAlertSize(matched?.filters?.min_size))
-    setMaxSizeText(formatAlertSize(matched?.filters?.max_size))
-    setCachedOnly(Boolean(matched?.filters?.cached_only))
+    saveMutation.reset()
+    if (!changed) setDraft(alertDraft(matched))
   }
-
-  const minParsed = parseAlertSizeInput(minSizeText)
-  const maxParsed = parseAlertSizeInput(maxSizeText)
-  const sizeOrderError =
-    !minParsed.error &&
-    !maxParsed.error &&
-    minParsed.bytes !== undefined &&
-    maxParsed.bytes !== undefined &&
-    minParsed.bytes > maxParsed.bytes
-      ? 'Minimum size must not exceed maximum size.'
-      : null
-
-  const draftFilters: ReleaseAlertFilters = {
-    ...(selectedSources.length ? { providers: selectedSources } : {}),
-    ...(languagePrefs.mode !== 'all'
-      ? { language: resolvedLanguage(languagePrefs), language_mode: languagePrefs.mode }
-      : {}),
-    ...(minParsed.bytes ? { min_size: minParsed.bytes } : {}),
-    ...(maxParsed.bytes ? { max_size: maxParsed.bytes } : {}),
-    ...(cachedOnly ? { cached_only: true } : {}),
-  }
-  const hasFilters = hasActiveAlertFilters(draftFilters)
-  const dirty =
-    filtersEdited ||
-    (isTV &&
-      target.mode === 'create' &&
-      (seasonText !== String(initialSeason) || episodeText !== String(initialEpisode)))
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -234,33 +243,30 @@ function ReleaseAlertForm({
           throw new Error('Enter a valid episode number (1–9999).')
         }
       }
-      if (minParsed.error) throw new Error(minParsed.error)
-      if (maxParsed.error) throw new Error(maxParsed.error)
-      if (sizeOrderError) throw new Error(sizeOrderError)
+      const sizeError = minError ?? maxError ?? sizeOrderError
+      if (sizeError) throw new Error(sizeError)
 
-      const base = trusted ? '/trusted/alerts' : '/alerts'
-      const lang = encodeURIComponent(browserLanguage())
       if (editingAlert) {
         return api<ReleaseAlert>(
-          `${base}/${encodeURIComponent(editingAlert.id)}?language=${lang}`,
+          `${alertsPath}/${encodeURIComponent(editingAlert.id)}${languageQuery}`,
           {
             method: 'PUT',
             body: JSON.stringify({
               channel_id: activeChannel,
-              filters: draftFilters,
+              filters,
               revision: editingAlert.revision,
             }),
           },
         )
       }
       const workID = target.mode === 'create' ? target.work.id : target.alert.work_id
-      return api<ReleaseAlert>(`${base}?language=${lang}`, {
+      return api<ReleaseAlert>(`${alertsPath}${languageQuery}`, {
         method: 'POST',
         body: JSON.stringify({
           work_id: workID,
           ...(isTV ? { season: parsedSeason, episode: parsedEpisode } : {}),
           channel_id: activeChannel,
-          filters: draftFilters,
+          filters,
         }),
       })
     },
@@ -272,10 +278,29 @@ function ReleaseAlertForm({
     },
   })
 
+  const conflict = Boolean(editingAlert) && isConflictError(saveMutation.error)
+  const reload = useMutation({
+    mutationFn: async () => {
+      const { items } = await api<Items<ReleaseAlert>>(`${alertsPath}${languageQuery}`)
+      const latest = items?.find((alert) => alert.id === editingAlert?.id)
+      if (!latest) throw new ApiError(404, 'This alert no longer exists.')
+      return latest
+    },
+    onSuccess: (latest) => {
+      setDraft((current) => rebaseDraft(current, savedDraft, alertDraft(latest)))
+      setEditingAlert(latest)
+      saveMutation.reset()
+    },
+  })
+
+  function edit(patch: Partial<AlertDraft>) {
+    setDraft((current) => ({ ...current, ...patch }))
+    if (!conflict) saveMutation.reset()
+  }
+
   const deleteMutation = useMutation({
     mutationFn: async (alert: ReleaseAlert) => {
-      const base = trusted ? '/trusted/alerts' : '/alerts'
-      await api<void>(`${base}/${encodeURIComponent(alert.id)}`, {
+      await api<void>(`${alertsPath}/${encodeURIComponent(alert.id)}`, {
         method: 'DELETE',
         body: JSON.stringify({ revision: alert.revision }),
       })
@@ -312,7 +337,7 @@ function ReleaseAlertForm({
   const unavailableNotice = target.mode === 'create' && Boolean(target.unavailableNotice)
   const episodeBadge =
     target.mode === 'edit' ? formatAlertEpisode(target.alert.season, target.alert.episode) : ''
-  const busy = saveMutation.isPending || deleteMutation.isPending
+  const busy = saveMutation.isPending || deleteMutation.isPending || reload.isPending
   const noChannels = channelsQuery.isSuccess && availableChannels.length === 0
 
   return (
@@ -377,6 +402,13 @@ function ReleaseAlertForm({
           </p>
         )}
 
+        {draft.cachedOnly && !cachedAllowed && (
+          <p role="status" className="notice notice-warning text-xs">
+            This alert is paused: your account can no longer check cached results with the
+            instance’s debrid accounts. Turn off “Cached results only” to receive it.
+          </p>
+        )}
+
         <ErrorNotice error={channelsQuery.error} retry={() => void channelsQuery.refetch()} />
 
         {channelsQuery.isPending ? (
@@ -420,19 +452,6 @@ function ReleaseAlertForm({
             className="space-y-4"
             onSubmit={(event) => {
               event.preventDefault()
-              setValidationError(null)
-              if (minParsed.error) {
-                setValidationError(minParsed.error)
-                return
-              }
-              if (maxParsed.error) {
-                setValidationError(maxParsed.error)
-                return
-              }
-              if (sizeOrderError) {
-                setValidationError(sizeOrderError)
-                return
-              }
               saveMutation.mutate()
             }}
           >
@@ -488,10 +507,7 @@ function ReleaseAlertForm({
                   className="native-select"
                   value={effectiveChannelID}
                   required
-                  onChange={(event) => {
-                    setChannelID(event.target.value)
-                    setFiltersEdited(true)
-                  }}
+                  onChange={(event) => edit({ channelID: event.target.value })}
                 >
                   {!availableChannels.some((ch) => ch.id === effectiveChannelID) &&
                     effectiveChannelID && (
@@ -510,7 +526,7 @@ function ReleaseAlertForm({
                 title={
                   <span className="flex flex-wrap items-center justify-between gap-2">
                     <span>Release filters</span>
-                    {hasFilters && (
+                    {hasActiveAlertFilters(filters) && (
                       <span className="text-xs font-normal text-muted-foreground">Configured</span>
                     )}
                   </span>
@@ -521,22 +537,16 @@ function ReleaseAlertForm({
                     <Label htmlFor={`${idPrefix}-sources`}>Sources</Label>
                     <SourceMultiSelect
                       id={`${idPrefix}-sources`}
-                      value={selectedSources}
+                      value={draft.sources}
                       options={sourceOptions}
-                      onChange={(next) => {
-                        setSelectedSources(next)
-                        setFiltersEdited(true)
-                      }}
+                      onChange={(sources) => edit({ sources })}
                     />
                   </div>
                 )}
 
                 <LanguageFilter
-                  value={languagePrefs}
-                  onChange={(next) => {
-                    setLanguagePrefs(next)
-                    setFiltersEdited(true)
-                  }}
+                  value={draft.language}
+                  onChange={(language) => edit({ language })}
                 />
 
                 <div className="form-grid">
@@ -544,18 +554,14 @@ function ReleaseAlertForm({
                     <Label htmlFor={`${idPrefix}-min-size`}>Minimum size</Label>
                     <Input
                       id={`${idPrefix}-min-size`}
-                      value={minSizeText}
+                      value={draft.minSize}
                       placeholder="e.g. 1 GB"
-                      aria-invalid={Boolean(minParsed.error || sizeOrderError)}
-                      onChange={(event) => {
-                        setMinSizeText(event.target.value)
-                        setFiltersEdited(true)
-                        setValidationError(null)
-                      }}
+                      aria-invalid={Boolean(minError || sizeOrderError)}
+                      onChange={(event) => edit({ minSize: event.target.value })}
                     />
-                    {minParsed.error && (
+                    {minError && (
                       <p role="alert" className="notice notice-error notice-compact">
-                        {minParsed.error}
+                        {minError}
                       </p>
                     )}
                   </div>
@@ -563,18 +569,14 @@ function ReleaseAlertForm({
                     <Label htmlFor={`${idPrefix}-max-size`}>Maximum size</Label>
                     <Input
                       id={`${idPrefix}-max-size`}
-                      value={maxSizeText}
+                      value={draft.maxSize}
                       placeholder="No maximum"
-                      aria-invalid={Boolean(maxParsed.error || sizeOrderError)}
-                      onChange={(event) => {
-                        setMaxSizeText(event.target.value)
-                        setFiltersEdited(true)
-                        setValidationError(null)
-                      }}
+                      aria-invalid={Boolean(maxError || sizeOrderError)}
+                      onChange={(event) => edit({ maxSize: event.target.value })}
                     />
-                    {maxParsed.error && (
+                    {maxError && (
                       <p role="alert" className="notice notice-error notice-compact">
-                        {maxParsed.error}
+                        {maxError}
                       </p>
                     )}
                   </div>
@@ -585,27 +587,35 @@ function ReleaseAlertForm({
                   </p>
                 )}
 
-                <div className="switch-row">
-                  <Label
-                    htmlFor={`${idPrefix}-cached`}
-                    help="Wait until a matching release is cached on a configured debrid service before sending the notification."
-                  >
-                    Cached results only
-                  </Label>
-                  <Switch
-                    id={`${idPrefix}-cached`}
-                    checked={cachedOnly}
-                    onCheckedChange={(checked) => {
-                      setCachedOnly(checked)
-                      setFiltersEdited(true)
-                    }}
-                  />
-                </div>
+                {(cachedAllowed || draft.cachedOnly || savedDraft.cachedOnly) && (
+                  <div className="switch-row">
+                    <Label
+                      htmlFor={`${idPrefix}-cached`}
+                      help="Wait until a matching release is cached on a configured debrid service before sending the notification."
+                    >
+                      Cached results only
+                    </Label>
+                    <Switch
+                      id={`${idPrefix}-cached`}
+                      checked={draft.cachedOnly}
+                      onCheckedChange={(cachedOnly) => edit({ cachedOnly })}
+                    />
+                  </div>
+                )}
               </Disclosure>
             </fieldset>
 
-            {validationError && <ErrorNotice error={new Error(validationError)} />}
-            <ErrorNotice error={saveMutation.error} />
+            <ErrorNotice error={reload.error} />
+            {conflict ? (
+              <RevisionConflict
+                subject="This alert"
+                reload="keep"
+                reloading={reload.isPending}
+                onReload={() => reload.mutate()}
+              />
+            ) : (
+              <ErrorNotice error={saveMutation.error} />
+            )}
 
             <DialogFooter>
               {editingAlert && (
@@ -623,7 +633,11 @@ function ReleaseAlertForm({
                   }
                 />
               )}
-              <Button type="submit" disabled={busy} loading={saveMutation.isPending}>
+              <Button
+                type="submit"
+                disabled={(Boolean(editingAlert) && !changed) || conflict || busy}
+                loading={saveMutation.isPending}
+              >
                 {editingAlert ? (
                   <FloppyDiskIcon aria-hidden="true" />
                 ) : (

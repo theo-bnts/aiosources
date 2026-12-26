@@ -341,7 +341,7 @@ export function CatalogSearchPage() {
           }}
           target={alertTarget}
           trusted={Boolean(visitor?.trusted)}
-          trustedSources={visitor?.info.sources}
+          trustedInfo={visitor?.info}
           ownAlerts={alerts}
         />
       )}
