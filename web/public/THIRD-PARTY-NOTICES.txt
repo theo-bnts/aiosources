@@ -230,7 +230,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-github.com/jackc/pgx/v5 v5.13.0
+github.com/jackc/pgx/v5 v5.14.0
 
 Copyright (c) 2013-2021 Jack Christensen
 
@@ -609,7 +609,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 @codemirror/state 6.7.6
 @codemirror/streamparser 6.0.0
 @codemirror/theme-one-dark 6.1.3
-@codemirror/view 6.44.4
+@codemirror/view 6.44.5
 codemirror 6.0.2
 
 MIT License
@@ -1066,8 +1066,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-@tanstack/query-core 5.108.9
-@tanstack/react-query 5.108.9
+@tanstack/query-core 5.108.10
+@tanstack/react-query 5.108.10
 
 MIT License
 
@@ -1725,7 +1725,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-vite 8.4.5
+vite 8.4.6
 
 # Vite core license
 Vite is released under the MIT license:
