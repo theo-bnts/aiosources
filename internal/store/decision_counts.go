@@ -67,8 +67,9 @@ func (s *Store) pruneDecisionEpochsIfNeeded(ctx context.Context, pool *pgxpool.P
 		return
 	}
 	_, _ = pool.Exec(ctx, `DELETE FROM aiosources.decision_epochs d
-WHERE d.txid < pg_snapshot_xmin(pg_current_snapshot())
- AND d.id < (SELECT max(m.id) FROM aiosources.decision_epochs m WHERE m.provider_id = d.provider_id)`)
+USING (SELECT provider_id, max(id) AS id FROM aiosources.decision_epochs GROUP BY provider_id) latest
+WHERE latest.provider_id = d.provider_id AND d.id < latest.id
+ AND d.txid < pg_snapshot_xmin(pg_current_snapshot())`)
 }
 
 func readImportedCountsByProvider(ctx context.Context, tx pgx.Tx) (map[string]int64, int64, error) {

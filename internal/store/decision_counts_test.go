@@ -829,6 +829,50 @@ DELETE FROM aiosources.aio_match_queue WHERE provider_id='beta' AND source_id='t
 	}
 }
 
+func TestDecisionEpochCleanupKeepsTheLatestAndUnsettledChanges(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	older, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(older)
+	if _, err = older.Exec(ctx, `SELECT pg_current_xact_id()`); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, err = db.pool.Exec(ctx, `INSERT INTO aiosources.decision_epochs(provider_id,txid) VALUES('alpha',pg_current_xact_id()),('beta',pg_current_xact_id())`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _, _, err := readDecisionEpochs(ctx, db.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.decisions.mu.Lock()
+	db.decisions.epochCount = decisionCountsMaxEpochRows + 1
+	db.decisions.mu.Unlock()
+	db.pruneDecisionEpochsIfNeeded(ctx, db.pool)
+	if kept, _, _, err := readDecisionEpochs(ctx, db.pool); err != nil || kept["alpha"] != before["alpha"] || kept["beta"] != before["beta"] {
+		t.Fatalf("cleanup removed changes newer than a running transaction: before=%v after=%v err=%v", before, kept, err)
+	}
+	postgres.Rollback(older)
+	// Transactions of the other test databases also count as running.
+	for {
+		db.pruneDecisionEpochsIfNeeded(ctx, db.pool)
+		after, _, _, err := readDecisionEpochs(ctx, db.pool)
+		if err != nil {
+			t.Fatal("cleanup kept obsolete changes", after, err)
+		}
+		if after["alpha"].count == 1 && after["beta"].count == 1 {
+			if after["alpha"].maxID != before["alpha"].maxID || after["beta"].maxID != before["beta"].maxID {
+				t.Fatalf("cleanup removed the latest changes: before=%v after=%v", before, after)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestDirtyDecisionProvidersUpgradedAndChangedCases(t *testing.T) {
 	prevProviders := map[string]decisionCountRow{
 		"untouched": {total: 100},
