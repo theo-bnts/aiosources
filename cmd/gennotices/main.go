@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -146,8 +147,6 @@ func (s snapshots) section(title string, dirs map[string]string) (string, error)
 }
 
 func modules() (map[string]string, string, error) {
-	// Use the same distribution as CI. Some package managers strip LICENSE
-	// and PATENTS from the host GOROOT.
 	version, err := exec.Command("go", "list", "-m", "-f", "{{.GoVersion}}").Output()
 	if err != nil {
 		return nil, "", err
@@ -158,9 +157,23 @@ func modules() (map[string]string, string, error) {
 		cmd.Stderr = os.Stderr
 		return cmd.Output()
 	}
-	goroot, err := goCmd("env", "GOROOT")
+	output, err := goCmd("env", "GOROOT")
 	if err != nil {
 		return nil, "", err
+	}
+	goroot := strings.TrimSpace(string(output))
+	// Some package managers move the license files out of the host GOROOT. The
+	// distribution published by Go, which CI uses, always has them.
+	if _, err := os.Stat(filepath.Join(goroot, "LICENSE")); errors.Is(err, os.ErrNotExist) {
+		output, err := goCmd("mod", "download", "-json", fmt.Sprintf("golang.org/toolchain@v0.0.1-go%s.%s-%s", strings.TrimSpace(string(version)), runtime.GOOS, runtime.GOARCH))
+		if err != nil {
+			return nil, "", err
+		}
+		var published struct{ Dir string }
+		if err := json.Unmarshal(output, &published); err != nil {
+			return nil, "", err
+		}
+		goroot = published.Dir
 	}
 	data, err := goCmd("list", "-deps", "-json=Module", "-tags", "production", "./cmd/aiosources")
 	if err != nil {
@@ -191,7 +204,7 @@ func modules() (map[string]string, string, error) {
 		}
 		dirs[m.Path+" "+m.Version] = dir
 	}
-	return dirs, strings.TrimSpace(string(goroot)), nil
+	return dirs, goroot, nil
 }
 
 func frontend() (map[string]string, error) {
