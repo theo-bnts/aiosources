@@ -28,6 +28,24 @@ test('antivirus limits keep what is typed and refuse an empty field', async ({ p
   expect(settings).toMatchObject({ max_file_mib: 200, requests_per_minute: 3, daily_limit: 300 })
 })
 
+test('saving one antivirus section leaves the draft of another one alone', async ({ page }) => {
+  await page.goto('/administration/security/antivirus/settings')
+  await openDisclosure(page, 'Scan limits')
+  await openDisclosure(page, 'Request limits')
+  const limits = page.getByRole('form', { name: 'Scan limits', exact: true })
+  const requests = page.getByRole('form', { name: 'Request limits', exact: true })
+  const size = limits.getByLabel('Maximum file size (MB)', { exact: true })
+  const save = limits.getByRole('button', { name: 'Save', exact: true })
+  const initial = await size.inputValue()
+  await size.fill('200')
+  await requests.getByLabel('Requests per minute', { exact: true }).fill('3')
+  await saveSettings(requests, '/api/settings/security/virustotal', 200)
+  await expect(size).toHaveValue('200')
+  await expect(save).toBeEnabled()
+  await size.fill(initial)
+  await expect(save).toBeDisabled()
+})
+
 test('access cards and forms follow the antivirus switch', async ({ page }) => {
   await saveAntivirus(page, { enabled: false, allow_public: true })
   await page.goto('/administration/users')

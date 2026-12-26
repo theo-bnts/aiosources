@@ -4,6 +4,7 @@ import { TrashIcon } from '@phosphor-icons/react'
 import { isRevisionConflict } from '@/lib/api'
 import { isWholeNumberString, number, useDate } from '@/lib/format'
 import { useNotification } from '@/lib/notifications'
+import { rebaseDraft } from '@/lib/rebase-draft'
 import { routes } from '@/app/navigation/routes'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import {
@@ -291,7 +292,10 @@ export function VirusTotalSettingsPanel() {
       for (const sibling of allScopes) {
         const entry = next[sibling]
         if (entry && entry.base.revision === updated.settings.revision - 1) {
-          next[sibling] = { ...entry, base: updated.settings }
+          next[sibling] = {
+            base: updated.settings,
+            value: rebaseDraft(entry.value, toFormValue(entry.base), toFormValue(updated.settings)),
+          }
         }
       }
       return next

@@ -8,7 +8,7 @@ import { Disclosure } from '@/components/ui/disclosure'
 import { ResultLimits } from '@/components/result-controls'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { useId, useRef, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 
 export function InstallationFilters({
   value,
@@ -26,13 +26,12 @@ export function InstallationFilters({
   showHelp?: boolean
 }) {
   const id = useId()
-  const unavailableServices = useRef(new Set<string>())
-  for (const service of value.services ?? []) {
-    if (!services.some((option) => option.id === service)) unavailableServices.current.add(service)
-  }
+  // A service that is no longer configured stays listed after it is unticked,
+  // so the choice can be undone.
+  const [openedServices] = useState(value.services ?? [])
   const serviceOptions = [
     ...services,
-    ...[...unavailableServices.current]
+    ...[...new Set([...openedServices, ...(value.services ?? [])])]
       .filter((id) => !services.some((service) => service.id === id))
       .map((id) => ({
         id,
