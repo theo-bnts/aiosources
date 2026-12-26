@@ -45,6 +45,14 @@ func (s *server) networkSettings(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
+	if settings.Incoming != nil {
+		// Every address of a network is trusted: show 192.168.1.5/8 as 192.0.0.0/8.
+		for i, value := range settings.Incoming.TrustedProxies {
+			if network, err := netip.ParsePrefix(value); err == nil {
+				settings.Incoming.TrustedProxies[i] = network.Masked().String()
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, settings)
 }
 

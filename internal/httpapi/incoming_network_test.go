@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -69,6 +70,25 @@ func TestSavedIncomingTrustAndQuotasApplyImmediatelyAcrossPublicProtocols(t *tes
 	w = call("/api/settings/network/incoming", "10.0.0.2:1234", "203.0.113.1", true)
 	if json.Unmarshal(w.Body.Bytes(), &status) != nil || status.VisitorIP != "10.0.0.2" {
 		t.Fatal("withdrawn trust remained active")
+	}
+}
+
+func TestTrustedNetworksShowEveryAddressTheyCover(t *testing.T) {
+	f, _, _ := addonAPI(t)
+	settings, _ := f.db.Connections.NetworkSettings(f.ctx)
+	settings.Incoming.TrustedProxies = []string{"10.0.0.2", "192.168.1.5/8", "2001:db8::7/32"}
+	encoded, _ := json.Marshal(settings)
+	for _, w := range []*httptest.ResponseRecorder{
+		f.request("PUT", "/api/settings/network", string(encoded), true, ""),
+		f.request("GET", "/api/settings/network", "", true, ""),
+	} {
+		var shown model.NetworkSettings
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &shown) != nil {
+			t.Fatal("network settings unavailable", w.Code)
+		}
+		if want := []string{"10.0.0.2", "192.0.0.0/8", "2001:db8::/32"}; !slices.Equal(shown.Incoming.TrustedProxies, want) {
+			t.Fatal("a network hid the addresses it trusts", shown.Incoming.TrustedProxies)
+		}
 	}
 }
 

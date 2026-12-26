@@ -163,8 +163,10 @@ export default function IncomingNetworkPage() {
                   help={
                     <>
                       <p>
-                        One IP address or CIDR network per line. For a tunnel, enter the cloudflared
-                        address seen by AIOSources. For Cloudflare’s standard proxy, use its{' '}
+                        One IP address or CIDR network per line. A network trusts every address it
+                        covers: 192.168.1.5/8 is shown as 192.0.0.0/8. For a tunnel, enter the
+                        cloudflared address seen by AIOSources. For Cloudflare’s standard proxy, use
+                        its{' '}
                         <a
                           className="data-link"
                           href="https://www.cloudflare.com/ips/"

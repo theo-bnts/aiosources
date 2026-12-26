@@ -338,14 +338,19 @@ test('incoming proxy trust and public quotas use coherent forms and apply to bot
   ).not.toBeChecked()
   await page.getByLabel('IP address header', { exact: true }).fill('CF-Connecting-IP')
   await expect(page.getByLabel('Header format', { exact: true })).toHaveValue('single')
-  await page.getByLabel('Trusted proxy addresses', { exact: true }).fill('127.0.0.1\n::1')
+  await page
+    .getByLabel('Trusted proxy addresses', { exact: true })
+    .fill('127.0.0.1\n::1\n10.1.2.3/8')
   await page.getByRole('switch', { name: 'Trust an incoming proxy header', exact: true }).click()
   await saveSettings(page, '/api/settings/network', 200)
+  await expect(page.getByLabel('Trusted proxy addresses', { exact: true })).toHaveValue(
+    '127.0.0.1\n::1\n10.0.0.0/8',
+  )
   expect((await settings(page)).incoming).toEqual({
     enabled: true,
     ip_header: 'CF-Connecting-IP',
     format: 'single',
-    trusted_proxies: ['127.0.0.1', '::1'],
+    trusted_proxies: ['127.0.0.1', '::1', '10.0.0.0/8'],
   })
   const diagnostics = await page.request.get('/api/settings/network/incoming', {
     headers: { 'CF-Connecting-IP': '203.0.113.7' },
@@ -382,7 +387,7 @@ test('incoming proxy trust and public quotas use coherent forms and apply to bot
     enabled: true,
     ip_header: 'CF-Connecting-IP',
     format: 'single',
-    trusted_proxies: ['127.0.0.1', '::1'],
+    trusted_proxies: ['127.0.0.1', '::1', '10.0.0.0/8'],
   })
   const visitor = { 'CF-Connecting-IP': '203.0.113.8' }
   expect(
