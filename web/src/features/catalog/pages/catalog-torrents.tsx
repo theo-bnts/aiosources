@@ -28,6 +28,8 @@ import type { CatalogRelease } from '@/features/catalog/lib/catalog-search-types
 import type { Page } from '@/lib/types'
 import { useCatalogSorting } from '@/features/catalog/components/catalog-sorting'
 import { CatalogReleaseList } from '@/features/catalog/components/catalog-release-list'
+import { torrentMediaTypes } from '@/features/connections/lib/connection-options'
+import { FilterSelect } from '@/components/filter-select'
 import { SourceMultiSelect } from '@/components/source-multi-select'
 import { ResultSorting, ResponseTimeoutFilter } from '@/components/result-controls'
 import {
@@ -50,6 +52,7 @@ export function CatalogTorrentsPage() {
   const [search, setSearch] = useViewSearchParams()
   const pagination = useURLPagination()
   const q = search.get('q') || ''
+  const kind = search.get('type') || ''
   const discloseSources = !visitor || Boolean(visitor.info.sources)
   const providers = discloseSources ? (search.get('provider') || '').split(',').filter(Boolean) : []
   const cachedOnly = search.get('cached_only') === 'true'
@@ -66,6 +69,7 @@ export function CatalogTorrentsPage() {
   )
   const queryParams = params({
     q,
+    type: kind,
     provider: providers.join(','),
     cached_only: String(cachedOnly),
     defer_cache: 'true',
@@ -140,9 +144,26 @@ export function CatalogTorrentsPage() {
           />
         </div>
         <FiltersDisclosure
-          active={[providers.length > 0, responseSeconds, cachedOnly].filter(Boolean).length}
+          active={[kind, providers.length > 0, responseSeconds, cachedOnly].filter(Boolean).length}
         >
           <div className="form-grid">
+            <div className="field">
+              <Label
+                htmlFor="direct-torrent-type"
+                help="Torrents keep the type found during identification, even when no title matches. Unknown type includes those not identified yet."
+              >
+                Type
+              </Label>
+              <FilterSelect
+                id="direct-torrent-type"
+                label="Type"
+                allLabel="All media"
+                value={kind}
+                onChange={(value) => filter('type', value)}
+                options={torrentMediaTypes}
+                selectGroups
+              />
+            </div>
             {discloseSources && (
               <div className="field">
                 <Label htmlFor="direct-torrent-sources">Sources</Label>

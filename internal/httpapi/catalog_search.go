@@ -180,7 +180,7 @@ func (s *server) catalogTitle(w http.ResponseWriter, r *http.Request) {
 func catalogReleaseInput(w http.ResponseWriter, r *http.Request) (model.ListOptions, model.CatalogSelection, model.CatalogReleaseFilters, bool) {
 	opts, ok := listOptions(w, r)
 	selection := model.CatalogSelection{File: r.URL.Query().Get("file")}
-	filters := model.CatalogReleaseFilters{}
+	filters := model.CatalogReleaseFilters{Type: r.URL.Query().Get("type")}
 	if !ok {
 		return opts, selection, filters, false
 	}

@@ -21,7 +21,7 @@ func (s *catalogService) CatalogTorrents(ctx context.Context, opts model.ListOpt
 		return empty, model.ErrInvalid
 	}
 	sourceNames := s.sourceNames()
-	policy := store.CatalogTorrentPolicy{Public: visitor != nil, CachedOnly: filters.CachedOnly, CacheAfter: time.Now().Add(-time.Duration(config.CacheMinutes) * time.Minute), SourceNames: sourceNames, Services: []string{}, UncachedSources: []string{}}
+	policy := store.CatalogTorrentPolicy{Public: visitor != nil, Type: filters.Type, CachedOnly: filters.CachedOnly, CacheAfter: time.Now().Add(-time.Duration(config.CacheMinutes) * time.Minute), SourceNames: sourceNames, Services: []string{}, UncachedSources: []string{}}
 	if visitor == nil {
 		for _, service := range model.DebridServices() {
 			if config.DebridSecret(service) != "" {

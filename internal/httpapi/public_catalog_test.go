@@ -141,6 +141,15 @@ func TestPublicSearchCredentialReusePrivacyAndDownloadReadiness(t *testing.T) {
 			t.Fatal("Direct Search exposed private data")
 		}
 	}
+	for kind, total := range map[string]int64{"movie": 1, "movie,other": 1, "game": 0} {
+		typed := send("GET", "/api/public/catalog/torrents?q=Example&type="+kind, "", installed.Credential)
+		if typed.Code != 200 || json.Unmarshal(typed.Body.Bytes(), &directRows) != nil || directRows.Total != total {
+			t.Fatalf("public direct Search of type %s: %d %s", kind, typed.Code, typed.Body)
+		}
+	}
+	if typed := send("GET", "/api/public/catalog/torrents?q=Example&type=invalid", "", installed.Credential); typed.Code != 422 {
+		t.Fatal("Direct Search accepted an unknown type", typed.Code)
+	}
 	response = send("GET", "/api/public/catalog/search?q=Example.Movie&year=2021", "", installed.Credential)
 	var titles model.List[model.CatalogTitle]
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &titles) != nil || titles.Total != 1 || len(titles.Items[0].Providers) != 1 {

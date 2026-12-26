@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,6 +73,55 @@ func TestDirectCatalogSearchDoesNotRequireMatchesAndFiltersBeforePagination(t *t
 	page, err = db.Catalog.CatalogTorrentRecords(ctx, model.ListOptions{Query: "Example"}, nil, policy)
 	if err != nil || page.Total != 0 {
 		t.Fatal("unusable private cached file leaked a count", page.Total, err)
+	}
+}
+
+func TestDirectCatalogSearchFiltersBySavedType(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	for _, id := range []string{"movie", "game", "ebook", "audiobook", "book", "untyped", "changed", "waiting"} {
+		publishSharingRow(t, ctx, db, "source", id, `{"title":"Example.Typed.`+id+`","size":100}`, nil)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,status,reason,media_hint,book_kind)
+SELECT t.provider_id,t.source_id,t.fields_fingerprint,'unmatched','test',v.hint,v.kind FROM aiosources.torrents t
+JOIN (VALUES('movie','movie',''),('game','game',''),('ebook','book','ebook'),('audiobook','book','audiobook'),('book','book',''),('untyped','',''),('changed','game','')) v(id,hint,kind) ON v.id=t.source_id`); err != nil {
+		t.Fatal(err)
+	}
+	publishSharingRow(t, ctx, db, "source", "changed", `{"title":"Example.Typed.changed.again","size":100}`, nil)
+	policy := CatalogTorrentPolicy{CacheAfter: time.Now().Add(-time.Hour)}
+	opts := model.ListOptions{Query: "Example Typed"}
+	for selection, want := range map[string][]string{
+		"":                     {"audiobook", "book", "changed", "ebook", "game", "movie", "untyped", "waiting"},
+		"movie":                {"movie"},
+		"tv":                   {},
+		"ebook":                {"ebook"},
+		"ebook,audiobook,book": {"audiobook", "book", "ebook"},
+		"other":                {"changed", "untyped", "waiting"},
+		"game,other":           {"changed", "game", "untyped", "waiting"},
+	} {
+		policy.Type = selection
+		page, err := db.Catalog.CatalogTorrentRecords(ctx, opts, nil, policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		candidates, total, complete, err := db.Catalog.CatalogTorrentSeederCandidates(ctx, opts, policy, 100)
+		if err != nil || !complete {
+			t.Fatal(complete, err)
+		}
+		for name, rows := range map[string][]CatalogRecord{"page": page.Items, "candidates": candidates} {
+			ids := []string{}
+			for _, row := range rows {
+				ids = append(ids, row.SourceID)
+			}
+			if !slices.Equal(ids, want) || page.Total != int64(len(want)) || total != page.Total {
+				t.Fatalf("%s of type %q: %v, totals %d and %d", name, selection, ids, page.Total, total)
+			}
+		}
+	}
+	for _, selection := range []string{"unknown", "movie,", "' OR true"} {
+		policy.Type = selection
+		if _, err := db.Catalog.CatalogTorrentRecords(ctx, opts, nil, policy); !errors.Is(err, model.ErrInvalid) {
+			t.Fatalf("type %q was accepted: %v", selection, err)
+		}
 	}
 }
 

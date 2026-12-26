@@ -14,8 +14,10 @@ type CatalogSearchFilters struct {
 	IncludeUnavailable bool
 }
 
+// Type narrows a direct torrent search only: the releases of a title share its type.
 type CatalogReleaseFilters struct {
 	StreamPreferences StreamPreferences
+	Type              string
 	CachedOnly        bool
 	DeferCache        bool
 	SkipSeeders       bool

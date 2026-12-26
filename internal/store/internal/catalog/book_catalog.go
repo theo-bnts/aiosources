@@ -12,6 +12,9 @@ func validBookQueryType(s string) bool {
 	return s == "" || s == "book" || s == "ebook" || s == "audiobook" || s == "movie" || s == "tv" || s == "game" || s == "software" || s == "music"
 }
 
+// Unlike a title, a torrent may have no known type.
+func validTorrentQueryType(s string) bool { return s == "other" || validBookQueryType(s) }
+
 func BookReleaseKindSQL(alias string) string {
 	return `COALESCE(NULLIF(` + alias + `.book_kind,''),'book')`
 }

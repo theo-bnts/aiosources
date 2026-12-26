@@ -38,7 +38,7 @@ Automatic matching under **Metadata → Identification** links imported source r
 - **Several readings, complete titles:** A release name is tried with other typography, sequel numerals, word orders, and without edition labels. A match needs the complete catalog title, or a near-identical one with corroborating evidence such as an identifier, year, artist, vendor, or platform.
 - **Uncertain matches are never silently guessed:** Homonyms, multi-book collections, discographies, box sets, and conflicting identifiers stay queued under **Matches → Results** for manual review.
 - **Manual precedence:** Manual decisions always override automatic suggestions.
-- **Unmatched access:** Records without a metadata match remain searchable via **Search torrents** and **Sources → Files**.
+- **Unmatched access:** Records without a metadata match remain searchable via **Search torrents**, where the **Type** filter includes them, and **Sources → Files**.
 
 ## Catalog maintenance & behavior
 

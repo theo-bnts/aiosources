@@ -28,6 +28,22 @@ func TestDirectCatalogResultsShareFormatterWithoutPrivatePayloads(t *testing.T) 
 	}
 }
 
+func TestDirectCatalogResultsShowTheTypeTheyAreFilteredBy(t *testing.T) {
+	ctx, s, conn := testService(t)
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','guide','{"title":"Example.Quest.PS4.Strategy.Guide.EPUB"}'),('source','game','{"title":"Example.Quest.PS4-GROUP"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Identification.Match(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for selection, want := range map[string]string{"ebook": "📖 Ebook • EPUB", "game": "🎮 PlayStation 4"} {
+		page, err := s.Catalog.CatalogTorrents(ctx, model.ListOptions{Query: "Example Quest"}, model.CatalogReleaseFilters{Type: selection}, nil)
+		if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].Presentation.Details[0] != want {
+			t.Fatalf("%s results: %+v %v", selection, page, err)
+		}
+	}
+}
+
 func TestDirectTorrentFilesRequireExplicitChoiceAndDoNotChangeVideoSelection(t *testing.T) {
 	files := []model.AIOFile{{Path: "Example.epub", Size: 10}, {Path: "Example.pdf", Size: 20}, {Path: "Example.mkv", Size: 30}}
 	r := release.Resource{Type: "torrent"}

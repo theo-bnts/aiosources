@@ -4,7 +4,7 @@ export const stremioMediaTypes = [
   { value: 'anime', label: 'Anime', group: 'Videos' },
 ]
 
-export const torznabMediaTypes = [
+export const catalogMediaTypes = [
   { value: 'movie', label: 'Movies', group: 'Videos' },
   { value: 'tv', label: 'Series', group: 'Videos' },
   { value: 'game', label: 'Games', group: 'Games' },
@@ -13,10 +13,15 @@ export const torznabMediaTypes = [
   { value: 'ebook', label: 'Ebooks', group: 'Books' },
   { value: 'audiobook', label: 'Audiobooks', group: 'Books' },
   { value: 'book', label: 'Other books', group: 'Books' },
+]
+
+export const torznabMediaTypes = [
+  ...catalogMediaTypes,
   { value: 'other', label: 'Other / not identified' },
 ]
 
-export const catalogMediaTypes = torznabMediaTypes.filter((option) => option.value !== 'other')
+// A torrent keeps the type found during identification, even without a title.
+export const torrentMediaTypes = [...catalogMediaTypes, { value: 'other', label: 'Unknown type' }]
 
 // Review chooses a metadata work, independently of any release's book format.
 export const reviewMediaTypes = [

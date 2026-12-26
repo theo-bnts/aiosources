@@ -17,6 +17,7 @@ import (
 
 type CatalogTorrentPolicy struct {
 	Public          bool
+	Type            string
 	UncachedSources []string
 	Services        []string
 	CacheAfter      time.Time
@@ -53,11 +54,40 @@ func (b *catalogTorrentQueryBuilder) known(policy CatalogTorrentPolicy, conditio
 	return `EXISTS(SELECT 1 FROM aiosources.aio_shared_availability a WHERE ` + b.availability + condition + `)`
 }
 
+// The identification saves the type of every torrent it reads, even when no
+// title matches. A change of the source hides it until the torrent is read again.
+const savedTorrentType = ` FROM aiosources.aio_matches m WHERE m.provider_id=t.provider_id AND m.source_id=t.source_id AND m.fingerprint=t.fields_fingerprint AND m.media_hint<>''`
+
+// ofType keeps the torrents of the selected types. "other" is the absence of a
+// saved type, so with it a torrent only has to be of no type left out.
+func (b *catalogTorrentQueryBuilder) ofType(types []string) string {
+	kind := `CASE m.media_hint WHEN 'book' THEN ` + BookReleaseKindSQL("m") + ` ELSE m.media_hint END`
+	if slices.Contains(types, "other") {
+		return `NOT EXISTS(SELECT 1` + savedTorrentType + ` AND ` + kind + `<>ALL(` + b.bind(types) + `::text[]))`
+	}
+	return `EXISTS(SELECT 1` + savedTorrentType + ` AND ` + kind + `=ANY(` + b.bind(types) + `::text[]))`
+}
+
+// Bound display evidence independently of source-specific retained extras.
+// The original fingerprint still guards the complete current source record.
+func (b *catalogTorrentQueryBuilder) columns() string {
+	return `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + b.bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + PropagatedColumns + `,` + aioOriginalLanguageExpr + `,COALESCE((SELECT m.media_hint` + savedTorrentType + `),''),t.occurrence_id`
+}
+
+func scanDirectTorrent(row pgx.Row, extra ...any) (CatalogRecord, error) {
+	var propAudio, propSubs []string
+	var origLang, kind, occurrence string
+	record, err := ScanRecord(row, append([]any{&propAudio, &propSubs, &origLang, &kind, &occurrence}, extra...)...)
+	record.PropagatedLanguages, record.PropagatedSubtitleLanguages = propAudio, propSubs
+	record.OriginalLanguage, record.IdentificationType = origLang, kind
+	return CatalogRecord{AIORecord: record, OccurrenceID: occurrence}, err
+}
+
 func buildCatalogTorrentQuery(opts model.ListOptions, policy CatalogTorrentPolicy) (*catalogTorrentQueryBuilder, error) {
 	base := opts
 	base.Sort = "recent"
 	parsed, err := TorrentSearchOptions(base)
-	if err != nil || len(strings.TrimSpace(parsed.Query)) < 2 || policy.CacheAfter.IsZero() {
+	if err != nil || len(strings.TrimSpace(parsed.Query)) < 2 || policy.CacheAfter.IsZero() || !model.ValidSelection(policy.Type, validTorrentQueryType) {
 		return nil, model.ErrInvalid
 	}
 	for _, service := range policy.Services {
@@ -74,6 +104,9 @@ func buildCatalogTorrentQuery(opts model.ListOptions, policy CatalogTorrentPolic
 	filter = strings.Replace(filter, " FROM aiosources.torrents", " FROM aiosources.torrents AS t", 1)
 	b := &catalogTorrentQueryBuilder{opts: parsed, filter: filter, args: slices.Clone(filterArgs)}
 	b.add(`jsonb_typeof(t.fields->'title')='string' AND t.fields->>'title'<>''`)
+	if types := model.SelectionValues(policy.Type); len(types) > 0 {
+		b.add(b.ofType(types))
+	}
 	if policy.Public {
 		b.add(`length(t.search_info_hash)=40`)
 		// Private direct results require a verified file list. No provider or
@@ -114,7 +147,7 @@ func (s *Reader) CatalogTorrentSeederCandidates(ctx context.Context, opts model.
 	if total > int64(maxCandidates) {
 		return nil, total, false, postgres.Wrap("finish direct torrent candidate search", tx.Commit(ctx))
 	}
-	columns := `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + b.bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + PropagatedColumns + `,` + aioOriginalLanguageExpr + `,t.occurrence_id`
+	columns := b.columns()
 	candSQL := `SELECT ` + columns + ` FROM (SELECT t.provider_id,t.source_id` + b.filter + ` ORDER BY t.provider_id,t.source_id) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + PropagatedJoin + ` ORDER BY t.provider_id,t.source_id`
 	rows, err := tx.Query(ctx, candSQL, b.args...)
 	if err != nil {
@@ -122,16 +155,12 @@ func (s *Reader) CatalogTorrentSeederCandidates(ctx context.Context, opts model.
 	}
 	items := make([]CatalogRecord, 0, total)
 	for rows.Next() {
-		var propAudio, propSubs []string
-		var origLang, occurrence string
-		record, e := ScanRecord(rows, &propAudio, &propSubs, &origLang, &occurrence)
+		record, e := scanDirectTorrent(rows)
 		if e != nil {
 			rows.Close()
 			return nil, 0, false, postgres.Wrap("read direct torrent candidate", e)
 		}
-		record.PropagatedLanguages, record.PropagatedSubtitleLanguages = propAudio, propSubs
-		record.OriginalLanguage = origLang
-		items = append(items, CatalogRecord{AIORecord: record, OccurrenceID: occurrence})
+		items = append(items, record)
 	}
 	err = rows.Err()
 	rows.Close()
@@ -205,9 +234,7 @@ func (s *Reader) CatalogTorrentRecords(ctx context.Context, opts model.ListOptio
 		return result, postgres.Wrap("begin direct torrent search", err)
 	}
 	defer postgres.Rollback(tx)
-	// Bound display evidence independently of source-specific retained extras.
-	// The original fingerprint still guards the complete current source record.
-	columns := `t.provider_id,t.source_id,(SELECT COALESCE(jsonb_object_agg(key,value),'{}'::jsonb) FROM jsonb_each(t.fields) WHERE key=ANY(` + b.bind(model.CompactTorrentFields()) + `::text[]) AND pg_column_size(value)<=16384),t.fields_fingerprint,` + PropagatedColumns + `,` + aioOriginalLanguageExpr + `,t.occurrence_id`
+	columns := b.columns()
 	limit, offset := b.bind(opts.Limit), b.bind(opts.Offset)
 	orderClause := strings.Join(order, ",")
 	pageSQL := `SELECT ` + columns + `,page.total FROM (SELECT count(*) OVER() AS total,t.provider_id,t.source_id` + b.filter + ` ORDER BY ` + orderClause + ` LIMIT ` + limit + ` OFFSET ` + offset + `) page JOIN aiosources.torrents AS t USING(provider_id,source_id)` + PropagatedJoin + ` ORDER BY ` + orderClause
@@ -216,16 +243,12 @@ func (s *Reader) CatalogTorrentRecords(ctx context.Context, opts model.ListOptio
 		return result, postgres.Wrap("search direct torrents", err)
 	}
 	for rows.Next() {
-		var propAudio, propSubs []string
-		var origLang, occurrence string
-		record, e := ScanRecord(rows, &propAudio, &propSubs, &origLang, &occurrence, &result.Total)
+		record, e := scanDirectTorrent(rows, &result.Total)
 		if e != nil {
 			rows.Close()
 			return result, postgres.Wrap("read direct torrent", e)
 		}
-		record.PropagatedLanguages, record.PropagatedSubtitleLanguages = propAudio, propSubs
-		record.OriginalLanguage = origLang
-		result.Items = append(result.Items, CatalogRecord{AIORecord: record, OccurrenceID: occurrence})
+		result.Items = append(result.Items, record)
 	}
 	err = rows.Err()
 	rows.Close()

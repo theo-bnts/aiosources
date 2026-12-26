@@ -496,7 +496,10 @@ func (s *catalogService) catalogReleasePage(ctx context.Context, workID int64, r
 			item.ProviderName = row.Provider
 		}
 		presentation := row.AIORecord
-		presentation.IdentificationType = r.Type
+		// A direct search has no title: each torrent keeps the type it is filtered by.
+		if !directCatalogResource(r) {
+			presentation.IdentificationType = r.Type
+		}
 		item.Presentation = stremio.FormatRelease(presentation, stremio.ReleaseBehavior(row.AIORecord, item.ProviderName))
 		rank := ranks[row.OccurrenceID]
 		rank.cached = 0

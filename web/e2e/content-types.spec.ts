@@ -1,4 +1,5 @@
 import { openDisclosure, openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
+import pg from 'pg'
 import { test, expect } from './fixtures'
 
 test('content families and individual types can be combined without changing saved filter values', async ({
@@ -35,6 +36,50 @@ test('content families and individual types can be combined without changing sav
   await page.getByRole('menuitem', { name: 'All media', exact: true }).click()
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await expect.poll(() => new URL(page.url()).searchParams.get('type')).toBeNull()
+})
+
+test('direct torrents are filtered by their saved type, even without a title', async ({
+  page,
+  server,
+}) => {
+  const db = new pg.Client({ connectionString: server.databaseURL })
+  await db.connect()
+  try {
+    await db.query(`INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES
+      ('fixture','guide','{"title":"Example.Quest.PS4.Strategy.Guide.EPUB"}'),
+      ('fixture','game','{"title":"Example.Quest.PS4-GROUP"}'),
+      ('fixture','film','{"title":"Example.Quest.1080p"}');
+      INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,status,reason,media_hint,book_kind)
+      SELECT t.provider_id,t.source_id,t.fields_fingerprint,'unmatched','test',v.hint,v.kind FROM aiosources.torrents t
+      JOIN (VALUES('guide','book','ebook'),('game','game',''),('film','','')) v(id,hint,kind) ON v.id=t.source_id;`)
+  } finally {
+    await db.end()
+  }
+  await page.goto('/browse/search/torrents?q=Example%20Quest')
+  const count = page.locator('[data-result-count]')
+  const releases = page.locator('[data-slot="release-presentation"]')
+  await expect(count).toHaveText('3 torrents')
+  await openDisclosure(page, 'Filters')
+  const control = page.getByRole('button', { name: 'Type', exact: true })
+  await expect(control).toHaveText('All media')
+  await control.click()
+  await page.getByRole('menuitemcheckbox', { name: 'Books', exact: true }).click()
+  await expect(count).toHaveText('1 torrent')
+  await expect(releases).toContainText('📖 Ebook • EPUB')
+  await page.getByRole('menuitemcheckbox', { name: 'Unknown type', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(control).toHaveText('Books, Unknown type')
+  await expect(count).toHaveText('2 torrents')
+  await page.reload()
+  await expect(count).toHaveText('2 torrents')
+  await expect(page.locator('summary', { hasText: 'Filters' })).toContainText('1 active')
+  await openDisclosure(page, 'Filters')
+  await page.setViewportSize({ width: 320, height: 844 })
+  await expect(control).toHaveText('Books, Unknown type')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click()
+  await expect(control).toHaveText('All media')
+  expect(new URL(page.url()).search).toBe('')
 })
 
 test('public connections use the same selectable content families and show Torznab before Stremio', async ({
