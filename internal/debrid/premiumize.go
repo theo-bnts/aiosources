@@ -75,24 +75,31 @@ func (p *Client) PMCheck(ctx context.Context, key string, hashes []string) ([]mo
 		return nil, err
 	}
 	out := []model.AIOAvailability{}
+	var itemErr error
 	for i, cached := range states {
 		item := model.AIOAvailability{Hash: hashes[i], Cached: cached, Shareable: true, CheckedAt: time.Now()}
 		if cached {
 			// Listing cached files is read-only: no cloud transfer is created.
-			// Failed listings stay unknown and stop this batch. Publishing an
+			// A torrent whose listing failed stays unknown: publishing an
 			// incomplete hit would prevent the requested episode from being
-			// rechecked until cache expiry, and ignoring quota errors would keep
-			// calling an already rate-limited account.
+			// rechecked until cache expiry.
 			item.Files, err = p.pmDirect(ctx, key, "magnet:?xt=urn:btih:"+hashes[i])
 			if err != nil {
 				if ctx.Err() != nil && (len(out) > 0 || errors.Is(ctx.Err(), context.Canceled)) {
 					return out, ctx.Err()
 				}
-				return out, itemFailure(err)
+				if ctx.Err() != nil || StopChecks(err) {
+					return out, err
+				}
+				itemErr = err
+				continue
 			}
 		}
 		EmitAvailability(ctx, item)
 		out = append(out, item)
+	}
+	if len(out) == 0 && itemErr != nil {
+		return out, itemFailure(itemErr)
 	}
 	return out, nil
 }

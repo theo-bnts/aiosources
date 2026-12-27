@@ -258,7 +258,7 @@ func decodeProviderError(service string, raw []byte, paths ...string) *Error {
 			category = "rate_limit"
 		case "maxTorrent", "maxTransfer", "maxData", "maxLink", "account_limit_reached", "service_limit_reached", "semi_permanent_error":
 			category = "account_limit"
-		case "internalError", "freeServerOverload", "maintenanceHost", "service_down", "transient_error", "unknown_error", "link_generation_failed":
+		case "internalError", "freeServerOverload", "maintenanceHost", "service_down", "transient_error", "unknown_error":
 			category = "provider_unavailable"
 		case "badId", "fileNotFound", "infringingFile", "not_found":
 			category = "not_found"

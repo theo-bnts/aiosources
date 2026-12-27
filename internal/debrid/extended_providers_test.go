@@ -197,6 +197,8 @@ func TestExtendedProviderErrorsRetainCategoriesAndRetryHints(t *testing.T) {
 		{"premiumize", `{"status":"error","code":"permanent_error","message":"private upstream limit"}`, "provider_error", 200},
 		{"premiumize", `{"status":"error","code":"invalid_request","message":"private upstream premium"}`, "provider_error", 200},
 		{"premiumize", `{"status":"error","code":"service_unsupported","message":"private upstream torrent"}`, "provider_error", 200},
+		{"premiumize", `{"status":"error","code":"link_generation_failed","message":"private upstream detail"}`, "provider_error", 200},
+		{"premiumize", `{"status":"error","code":"service_down","message":"private upstream detail"}`, "provider_unavailable", 200},
 		{"deepbrid", `{"error":2,"message":"private upstream detail"}`, "subscription", 200},
 		{"deepbrid", `{"error":429}`, "rate_limit", 429},
 		{"deepbrid", `{"error":503}`, "provider_unavailable", 503},
@@ -223,32 +225,47 @@ func TestExtendedProviderErrorsRetainCategoriesAndRetryHints(t *testing.T) {
 	}
 }
 
-func TestPremiumizeStopsOnFileListingFailureWithoutPublishingIncompleteHits(t *testing.T) {
+func TestPremiumizeListingFailureStopsTheBatchOnlyWhenItConcernsTheService(t *testing.T) {
 	hashes := []string{strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)}
-	for _, failure := range []struct {
-		status int
-		body   string
+	const usable = `{"status":"success","content":[{"path":"Example.S01E02.mkv","size":100,"link":"https://cdn.example/two.mkv"}]}`
+	for _, tc := range []struct {
+		name, first, second string
+		calls, items        int
+		code                string
 	}{
-		{429, `{"status":"error","code":"rate_limit_reached"}`},
-		{200, `{"status":"success","content":[{"path":"Example.S01E02.mkv","size":100}]}`},
+		{"account limit", `{"status":"error","code":"rate_limit_reached"}`, usable, 1, 1, "rate_limit"},
+		{"outage", `{"status":"error","code":"service_down"}`, usable, 1, 1, "provider_unavailable"},
+		{"unusable listing", `{"status":"success","content":[{"path":"Example.S01E02.mkv","size":100}]}`, usable, 2, 2, ""},
+		{"refused torrent", `{"status":"error","code":"link_generation_failed"}`, usable, 2, 2, ""},
+		{"limit after a refused torrent", `{"status":"error","code":"link_generation_failed"}`, `{"status":"error","code":"rate_limit_reached"}`, 2, 1, "rate_limit"},
 	} {
-		calls := 0
-		p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/cache/check" {
-				fmt.Fprint(w, `{"status":"success","response":[false,true,true]}`)
-				return
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/cache/check" {
+					fmt.Fprint(w, `{"status":"success","response":[false,true,true]}`)
+					return
+				}
+				if r.URL.Path != "/transfer/directdl" {
+					t.Error("unexpected provider request")
+				}
+				calls++
+				if calls == 1 {
+					fmt.Fprint(w, tc.first)
+				} else {
+					fmt.Fprint(w, tc.second)
+				}
+			})
+			items, err := p.PMCheck(t.Context(), "synthetic-key", hashes)
+			if FailureCode(err) != tc.code || calls != tc.calls || len(items) != tc.items {
+				t.Fatalf("got %+v after %d calls: %v", items, calls, err)
 			}
-			if r.URL.Path != "/transfer/directdl" {
-				t.Error("unexpected provider request")
+			for _, item := range items {
+				if item.Hash == hashes[1] || item.Cached != (len(item.Files) > 0) {
+					t.Fatalf("an incomplete listing was published: %+v", item)
+				}
 			}
-			calls++
-			w.WriteHeader(failure.status)
-			fmt.Fprint(w, failure.body)
 		})
-		items, err := p.PMCheck(context.Background(), "synthetic-key", hashes)
-		if err == nil || calls != 1 || len(items) != 1 || items[0].Hash != hashes[0] || items[0].Cached {
-			t.Fatalf("failed listing was ignored or published as availability: %+v %v", items, err)
-		}
 	}
 }
 
