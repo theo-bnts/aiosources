@@ -114,7 +114,7 @@ func New(db *store.Store, v *vault.Vault, sources *providers.Registry) (*Service
 	s.Music.musicRate.setRate(1)
 	s.Music.MusicHTTP = &http.Client{Transport: s.Network.Transport("metadata:musicbrainz", outbound.HTTPTransport()), CheckRedirect: trustedMusicExport}
 	s.Videos.MetadataHTTP.Transport = s.Network.Transport("metadata:tmdb", outbound.HTTPTransport())
-	s.Alerts.NotificationHTTP = notifications.NewHTTPClient(s.Network.Transport("notifications", outbound.HTTPTransport()))
+	s.Alerts.NotificationHTTP = notifications.NewHTTPClient(s.Network.Transport("notifications", outbound.PeerTransport()))
 	s.Providers.Client.Timeout = 0 // Per-request policy supplies the deadline.
 	s.Providers.Timeout = func(ctx context.Context) (time.Duration, error) { return s.outgoingTimeout(ctx, "debrid_seconds") }
 	s.Providers.Client.Transport = s.Network.Transport("", outbound.HTTPTransport())

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
 const (
@@ -263,6 +264,9 @@ func executeRequest(client *http.Client, req *http.Request) error {
 		}
 		if errors.Is(err, context.Canceled) {
 			return context.Canceled
+		}
+		if errors.Is(err, outbound.ErrDestinationBlocked) {
+			return outbound.ErrDestinationBlocked
 		}
 		return errors.New("could not reach notification endpoint")
 	}

@@ -48,8 +48,17 @@ func ActorFrom(ctx context.Context) model.NetworkActor {
 }
 
 func HTTPTransport() *http.Transport {
+	return routedTransport(http.DefaultTransport.(*http.Transport).DialContext)
+}
+
+// PeerTransport serves addresses chosen by the administrator. Direct
+// connections apply the destination policy of sources.
+func PeerTransport() *http.Transport {
+	return routedTransport(DialPeer)
+}
+
+func routedTransport(direct DialFunc) *http.Transport {
 	base := http.DefaultTransport.(*http.Transport).Clone()
-	direct := base.DialContext
 	base.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		return Dial(ctx, network, address, direct)
 	}

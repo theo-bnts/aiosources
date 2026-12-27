@@ -121,6 +121,33 @@ func TestNotificationChannelsSecretProtectionAndTestDelivery(t *testing.T) {
 	}
 }
 
+func TestNotificationsRefuseTheDestinationsThatSourcesCannotReach(t *testing.T) {
+	f, _, _ := addonAPI(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	defer srv.Close()
+	for name, tc := range map[string]struct {
+		url  string
+		code int
+		body string
+	}{
+		"local_hook":    {srv.URL + "/private-path", 200, "ok"},
+		"metadata_hook": {"http://169.254.169.254/private-path", 502, "destination address is not permitted"},
+	} {
+		if put := f.request("PUT", "/api/secrets/"+name, fmt.Sprintf(`{"value":%q,"revision":0}`, tc.url), true, ""); put.Code != 204 {
+			t.Fatal(name, put.Code, put.Body.String())
+		}
+		created := f.request("POST", "/api/notifications/channels", fmt.Sprintf(`{"name":%q,"type":"webhook","enabled":true,"secret_ref":%q,"config":{}}`, name, name), true, "")
+		var channel model.NotificationChannel
+		if err := json.Unmarshal(created.Body.Bytes(), &channel); err != nil || created.Code != 201 {
+			t.Fatal(name, created.Code, created.Body.String(), err)
+		}
+		tested := f.request("POST", "/api/notifications/channels/"+channel.ID+"/test", `{}`, true, "")
+		if body := tested.Body.String(); tested.Code != tc.code || !strings.Contains(body, tc.body) || strings.Contains(body, "private-path") {
+			t.Error(name, tested.Code, body)
+		}
+	}
+}
+
 func TestReleaseAlertLifecycleFiltersRetryAndAutoDelete(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 
