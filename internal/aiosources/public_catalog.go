@@ -15,7 +15,7 @@ func (s *catalogService) PublicCatalogAccess(ctx context.Context, visitor *Publi
 	if visitor != nil && visitor.Trusted != nil {
 		return s.access.visitorAccess(ctx, visitor, feature)
 	}
-	access, err := s.DB.PublicAccess(ctx)
+	access, err := s.DB.PublicAccessCached(ctx)
 	if err != nil {
 		return access, err
 	}
