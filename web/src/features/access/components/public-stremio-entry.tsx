@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { api } from '@/lib/api'
 import { buildStremioInstallURL } from '@/features/connections/lib/connection-options'
 import { serviceNames } from '@/lib/debrid-providers'
-import { resolvedLanguage, useLanguagePreferences } from '@/lib/language-preferences'
+import { resolvedLanguage, type LanguagePreferences } from '@/lib/language-preferences'
 import {
   preferenceManifest,
   preferenceManifestError,
@@ -45,13 +45,16 @@ export function PublicStremioEntry({
   info,
   options: installationOptions,
   setOptions: setInstallationOptions,
+  language: preferences,
+  setLanguage: setPreferences,
 }: {
   info: PublicInfo
   options: InstallationOptions
   setOptions: (options: InstallationOptions) => void
+  language: LanguagePreferences
+  setLanguage: (language: LanguagePreferences) => void
 }) {
   const credential = usePublicCredential(info.credential_scope)
-  const [preferences, setPreferences] = useLanguagePreferences()
   const [manifest, setManifest] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)

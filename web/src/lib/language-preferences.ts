@@ -1,10 +1,7 @@
-import { useState } from 'react'
-
 export type LanguagePreferences = {
   language: string
   mode: 'all' | 'preferred' | 'multi' | 'unknown'
 }
-const key = 'aiosources.language-preferences'
 export function defaultLanguagePreferences(): LanguagePreferences {
   return { language: '', mode: 'all' }
 }
@@ -85,30 +82,4 @@ export function normalizeLanguageCode(value: string): string {
 
 export function resolvedLanguage(value: LanguagePreferences) {
   return normalizeLanguageCode(value.language) || normalizeLanguageCode(browserLanguage()) || 'en'
-}
-export function useLanguagePreferences() {
-  const [value, setValue] = useState<LanguagePreferences>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) || 'null')
-      if (saved && typeof saved.mode === 'string' && typeof saved.language === 'string') {
-        const mode = normalizeLanguageMode(saved.mode)
-        const language = saved.language === '' ? '' : normalizeLanguageCode(saved.language)
-        if (mode === saved.mode && (saved.language === '' || language !== '')) {
-          return { language, mode }
-        }
-      }
-    } catch {
-      /* Preferences are optional; blocked storage does not prevent use. */
-    }
-    return defaultLanguagePreferences()
-  })
-  function update(next: LanguagePreferences) {
-    setValue(next)
-    try {
-      localStorage.setItem(key, JSON.stringify(next))
-    } catch {
-      /* Optional browser preference. */
-    }
-  }
-  return [value, update] as const
 }

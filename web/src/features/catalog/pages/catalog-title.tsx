@@ -15,9 +15,10 @@ import { ResultSorting, ResponseTimeoutFilter } from '@/components/result-contro
 import { readResponseSeconds, readResultSorting } from '@/lib/result-preferences'
 import { LanguageFilter } from '@/components/language-filter'
 import {
-  useLanguagePreferences,
-  resolvedLanguage,
   browserLanguage,
+  normalizeLanguageCode,
+  normalizeLanguageMode,
+  resolvedLanguage,
 } from '@/lib/language-preferences'
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router'
@@ -54,12 +55,14 @@ import { CatalogTitleSummary } from '@/features/catalog/components/catalog-title
 export function CatalogTitlePage({ publicID }: { publicID?: string }) {
   const visitor = usePublicSearch()
   const searchPath = catalogSearchPath(visitor)
-  const [preferences, setPreferences] = useLanguagePreferences()
-  const language = resolvedLanguage(preferences)
   const titleLanguage = browserLanguage()
   const { id: routeID = '' } = useParams()
   const id = publicID ?? routeID
   const [search, setSearch] = useViewSearchParams()
+  const preferences = {
+    language: normalizeLanguageCode(search.get('language') || ''),
+    mode: normalizeLanguageMode(search.get('language_mode') || ''),
+  }
   const pagination = useURLPagination()
   const sourceName = useSourceNames(!visitor, visitor ? (visitor.info.sources ?? []) : undefined)
   const title = useQuery({
@@ -105,11 +108,11 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
   const seederSort = useCatalogSorting(
     sorting,
     JSON.stringify([id, selection.season, selection.episode]),
-    (rules) => filter('sorting', rules.length ? JSON.stringify(rules) : ''),
+    (rules) => filter({ sorting: rules.length ? JSON.stringify(rules) : '' }),
   )
   const query = params({
     ...selection,
-    language,
+    language: resolvedLanguage(preferences),
     language_mode: preferences.mode,
     sort,
     sorting: search.has('sorting') && sorting.length ? JSON.stringify(sorting) : '',
@@ -182,10 +185,11 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     sourceName(a).localeCompare(sourceName(b)),
   )
   if (provider && !sourceOptions.includes(provider)) sourceOptions.push(provider)
-  function filter(key: string, value: string) {
+  function filter(changes: Record<string, string>) {
     const next = new URLSearchParams(search)
-    if (key === 'sorting') next.delete('sort')
-    value ? next.set(key, value) : next.delete(key)
+    if ('sorting' in changes) next.delete('sort')
+    for (const [key, value] of Object.entries(changes))
+      value ? next.set(key, value) : next.delete(key)
     next.delete('offset')
     setSearch(next, { flushSync: true, preventScrollReset: true })
   }
@@ -285,16 +289,15 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                   <Switch
                     id="catalog-cached"
                     checked={cachedOnly}
-                    onCheckedChange={(checked) => filter('cached_only', checked ? 'true' : '')}
+                    onCheckedChange={(checked) => filter({ cached_only: checked ? 'true' : '' })}
                   />
                 </div>
                 <LanguageFilter
                   value={preferences}
                   sorting={sorting.some((rule) => rule.field === 'language')}
-                  onChange={(next) => {
-                    setPreferences(next)
-                    if (search.has('offset')) filter('offset', '')
-                  }}
+                  onChange={({ language, mode }) =>
+                    filter({ language, language_mode: mode === 'all' ? '' : mode })
+                  }
                 />
                 <div className="form-grid">
                   {discloseSources && sourceOptions.length > 0 && (
@@ -305,7 +308,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                         label="Source"
                         allLabel="All sources"
                         value={provider}
-                        onChange={(value) => filter('provider', value)}
+                        onChange={(value) => filter({ provider: value })}
                         options={sourceOptions.map((value) => ({
                           value,
                           label: sourceName(value),
@@ -315,7 +318,7 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
                   )}
                   <ResponseTimeoutFilter
                     value={responseSeconds}
-                    onChange={(value) => filter('response_seconds', value ? String(value) : '')}
+                    onChange={(value) => filter({ response_seconds: value ? String(value) : '' })}
                   />
                 </div>
               </FiltersDisclosure>

@@ -10,6 +10,7 @@ import { PublicStremioEntry } from '@/features/access/components/public-stremio-
 import { PublicTorznabEntry } from '@/features/access/components/public-torznab-entry'
 import { PublicSearchEntry } from '@/features/access/components/public-search-entry'
 import type { TorznabOptions } from '@/features/connections/lib/torznab-preferences'
+import { defaultLanguagePreferences } from '@/lib/language-preferences'
 import type { InstallationOptions } from '@/lib/stremio-manifest'
 import { Login } from '@/features/access/components/login'
 import { Empty, ErrorNotice, Loading } from '@/components/common'
@@ -28,6 +29,7 @@ export function VisitorEntry({
   // The filters of a link not created yet survive a detour through Debrid.
   const [torznabOptions, setTorznabOptions] = useState<TorznabOptions>({})
   const [stremioOptions, setStremioOptions] = useState<InstallationOptions>({})
+  const [stremioLanguage, setStremioLanguage] = useState(defaultLanguagePreferences)
   if (info.isPending)
     return (
       <main className="mx-auto max-w-lg px-6 py-24">
@@ -81,7 +83,13 @@ export function VisitorEntry({
     section === 'torznab' ? (
       <PublicTorznabEntry info={access} options={torznabOptions} setOptions={setTorznabOptions} />
     ) : (
-      <PublicStremioEntry info={access} options={stremioOptions} setOptions={setStremioOptions} />
+      <PublicStremioEntry
+        info={access}
+        options={stremioOptions}
+        setOptions={setStremioOptions}
+        language={stremioLanguage}
+        setLanguage={setStremioLanguage}
+      />
     ),
   )
 }
