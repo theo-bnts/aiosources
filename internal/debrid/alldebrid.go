@@ -85,7 +85,7 @@ func (p *Client) ADAdd(ctx context.Context, key, hash, magnet string) (ADMagnet,
 		}
 		return nil
 	})
-	return m, err
+	return m, itemFailure(err)
 }
 
 func ExistingAD(items []ADMagnet, hash string) *ADMagnet {
@@ -113,6 +113,8 @@ func flattenAD(raw json.RawMessage, parent string, depth int) ([]model.AIOFile, 
 		return nil, outbound.ErrInvalidResponse
 	}
 	var nodes []adNode
+	// AllDebrid garbles the tree of a torrent holding a folder named "files" and
+	// sends objects as sizes. Rebuilding it could deliver an incomplete archive.
 	if json.Unmarshal(raw, &nodes) != nil || nodes == nil {
 		return nil, outbound.ErrInvalidResponse
 	}
@@ -165,7 +167,7 @@ func (p *Client) ADFiles(ctx context.Context, key string, id int64) ([]model.AIO
 		}
 		return outbound.ErrInvalidResponse
 	})
-	return files, err
+	return files, itemFailure(err)
 }
 
 func (p *Client) ADDelete(ctx context.Context, key string, id int64) error {
@@ -190,5 +192,5 @@ func (p *Client) ADUnlock(ctx context.Context, key, link string) (string, error)
 		unlocked, err = HTTPSLink(out.Link)
 		return err
 	})
-	return unlocked, err
+	return unlocked, itemFailure(err)
 }

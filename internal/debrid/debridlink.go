@@ -110,7 +110,7 @@ func (p *Client) dlPrepare(ctx context.Context, key, hash, magnet string, r rele
 	stage := "add"
 	defer func() {
 		if playErr != nil {
-			playErr = &PlaybackError{Stage: stage, Cause: playErr}
+			playErr = playbackFailure(stage, playErr)
 		}
 	}()
 	var item dlTorrent

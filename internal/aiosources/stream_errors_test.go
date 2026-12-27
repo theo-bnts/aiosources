@@ -452,64 +452,79 @@ func TestUnlimitedAvailabilityDetachedFlightEmitsNoFalseTimeoutNotice(t *testing
 }
 
 func TestPerItemAndCleanupErrorsDoNotEmitServiceWideNotices(t *testing.T) {
-	t.Run("public_alldebrid_skips_per_item_error", func(t *testing.T) {
-		ctx, s, conn := testService(t)
-		badHash := strings.Repeat("1", 40)
-		goodHash := strings.Repeat("2", 40)
-		seedMovie(t, ctx, s, conn, "source", "bad", badHash)
-		seedMovie(t, ctx, s, conn, "source", "good", goodHash)
-		c, _ := s.DB.AIOConfig(ctx)
-		c.ResponseSeconds = 5
-		c.Trackers["source"] = model.AIOTracker{Private: false}
-		if err := s.SaveConfig(ctx, c); err != nil {
-			t.Fatal(err)
-		}
-		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/v4.1/magnet/status":
-				fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
-			case "/v4/magnet/upload":
-				_ = r.ParseForm()
-				hash := r.Form.Get("magnets[]")
-				if hash == badHash {
-					fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"error":{"code":"MAGNET_INVALID_URI"}}]}}`)
-					return
+	for name, bad := range map[string]struct{ upload, files string }{
+		"refused":            {upload: `{"error":{"code":"MAGNET_INVALID_URI"}}`},
+		"unknown_refusal":    {upload: `{"error":{"code":"SYNTHETIC_UNKNOWN"}}`},
+		"unusable_file_list": {files: `[{"n":"files","s":{"example.xml":10},"l":"https://cdn.example/bad"}]`},
+	} {
+		t.Run("public_alldebrid_skips_per_item_error_"+name, func(t *testing.T) {
+			ctx, s, conn := testService(t)
+			badHash := strings.Repeat("1", 40)
+			goodHash := strings.Repeat("2", 40)
+			seedMovie(t, ctx, s, conn, "source", "bad", badHash)
+			seedMovie(t, ctx, s, conn, "source", "good", goodHash)
+			c, _ := s.DB.AIOConfig(ctx)
+			c.ResponseSeconds = 5
+			c.Trackers["source"] = model.AIOTracker{Private: false}
+			if err := s.SaveConfig(ctx, c); err != nil {
+				t.Fatal(err)
+			}
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v4.1/magnet/status":
+					fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
+				case "/v4/magnet/upload":
+					_ = r.ParseForm()
+					hash := r.Form.Get("magnets[]")
+					id := 22
+					if hash == badHash {
+						if bad.upload != "" {
+							fmt.Fprintf(w, `{"status":"success","data":{"magnets":[%s]}}`, bad.upload)
+							return
+						}
+						id = 11
+					}
+					fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":%d,"hash":%q,"ready":true}]}}`, id, hash)
+				case "/v4/magnet/files":
+					_ = r.ParseForm()
+					if r.Form.Get("id[]") == "11" {
+						fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":11,"files":%s}]}}`, bad.files)
+						return
+					}
+					fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"id":22,"files":[{"n":"Example.Movie.2021.mkv","s":100,"l":"https://cdn.example/good"}]}]}}`)
+				case "/v4/magnet/delete":
+					fmt.Fprint(w, `{"status":"success","data":{"message":"deleted"}}`)
+				default:
+					t.Errorf("unexpected endpoint %s", r.URL.Path)
+					w.WriteHeader(500)
 				}
-				fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":22,"hash":%q,"ready":true}]}}`, hash)
-			case "/v4/magnet/files":
-				fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"id":22,"files":[{"n":"Example.Movie.2021.mkv","s":100,"l":"https://cdn.example/good"}]}]}}`)
-			case "/v4/magnet/delete":
-				fmt.Fprint(w, `{"status":"success","data":{"message":"deleted"}}`)
-			default:
-				t.Errorf("unexpected endpoint %s", r.URL.Path)
-				w.WriteHeader(500)
-			}
-		}))
-		defer upstream.Close()
-		s.Providers.ADBase, s.Providers.Client = upstream.URL, upstream.Client()
+			}))
+			defer upstream.Close()
+			s.Providers.ADBase, s.Providers.Client = upstream.URL, upstream.Client()
 
-		visitor := &PublicInstallation{
-			Preferences: model.StreamPreferences{Mode: "all", ResultPreferences: model.ResultPreferences{MaxCached: 1}},
-			Services:    map[string]string{"alldebrid": "visitor-ad-per-item"},
-		}
-		streams, err := s.Player.PublicStreams(ctx, "https://public.example", "cfg", "movie", "tt1234567", visitor)
-		if err != nil {
-			t.Fatal(err)
-		}
-		errorCards, playable := splitErrorAndPlayableStreams("https://public.example", streams)
-		if len(errorCards) != 0 {
-			t.Fatalf("expected no service-wide error card on single invalid hash, got %+v", errorCards)
-		}
-		cachedCount := 0
-		for _, stream := range playable {
-			if stream.Hints.Cached != nil && *stream.Hints.Cached {
-				cachedCount++
+			visitor := &PublicInstallation{
+				Preferences: model.StreamPreferences{Mode: "all", ResultPreferences: model.ResultPreferences{MaxCached: 1}},
+				Services:    map[string]string{"alldebrid": "visitor-ad-per-item"},
 			}
-		}
-		if cachedCount != 1 {
-			t.Fatalf("expected good hash to be checked and cached, got %+v", playable)
-		}
-	})
+			streams, err := s.Player.PublicStreams(ctx, "https://public.example", "cfg", "movie", "tt1234567", visitor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			errorCards, playable := splitErrorAndPlayableStreams("https://public.example", streams)
+			if len(errorCards) != 0 {
+				t.Fatalf("expected no service-wide error card on single invalid hash, got %+v", errorCards)
+			}
+			cachedCount := 0
+			for _, stream := range playable {
+				if stream.Hints.Cached != nil && *stream.Hints.Cached {
+					cachedCount++
+				}
+			}
+			if cachedCount != 1 {
+				t.Fatalf("expected good hash to be checked and cached, got %+v", playable)
+			}
+		})
+	}
 
 	t.Run("public_debridlink_skips_per_item_error", func(t *testing.T) {
 		ctx, s, _ := testService(t)

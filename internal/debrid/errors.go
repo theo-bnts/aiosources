@@ -32,6 +32,23 @@ func (e *CleanupError) Error() string { return e.Cause.Error() }
 
 func (e *CleanupError) Unwrap() error { return e.Cause }
 
+// itemError marks a failure without a usable reason in a call naming a single
+// transfer or file. It says nothing about the service, whose account-wide calls
+// report real outages.
+type itemError struct{ cause error }
+
+func (e *itemError) Error() string { return e.cause.Error() }
+
+func (e *itemError) Unwrap() error { return e.cause }
+
+func itemFailure(err error) error {
+	switch FailureCode(err) {
+	case "provider_error", "invalid_response":
+		return &itemError{err}
+	}
+	return err
+}
+
 func (e *Error) Error() string {
 	message := model.ProviderFailureMessage(e.Code)
 	if e.Service != "" {
@@ -169,6 +186,10 @@ func IsItemError(err error) bool {
 	var cleanupErr *CleanupError
 	if errors.As(err, &cleanupErr) {
 		return false
+	}
+	var itemErr *itemError
+	if errors.As(err, &itemErr) {
+		return true
 	}
 	switch FailureCode(err) {
 	case "not_found", "not_cached", "invalid_torrent", "file_too_large", "packed_archive", "transfer_failed":

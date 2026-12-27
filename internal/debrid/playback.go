@@ -17,6 +17,15 @@ func (e *PlaybackError) Error() string { return "provider playback failed during
 
 func (e *PlaybackError) Unwrap() error { return e.Cause }
 
+// playbackFailure records the step that failed. All of them concern the chosen
+// torrent, except reading the account inventory.
+func playbackFailure(stage string, err error) error {
+	if stage != "inventory" {
+		err = itemFailure(err)
+	}
+	return &PlaybackError{Stage: stage, Cause: err}
+}
+
 type Playback struct {
 	URL            string
 	Files          []model.AIOFile

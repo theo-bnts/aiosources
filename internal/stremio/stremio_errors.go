@@ -85,6 +85,7 @@ func IsAccountServiceError(code string) bool {
 
 func ServiceErrorCode(err error) string {
 	if err == nil ||
+		debrid.IsItemError(err) ||
 		errors.Is(err, context.Canceled) ||
 		errors.Is(err, debrid.ErrPending) ||
 		errors.Is(err, debrid.ErrNoMatchingFile) ||

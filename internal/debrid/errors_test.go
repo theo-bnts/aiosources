@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/release"
 )
 
 func TestProviderFailuresKeepSafeCategoriesAndNeverRetainPayloads(t *testing.T) {
@@ -94,6 +95,122 @@ func TestAllDebridItemAndNestedErrorsRemainDiagnosable(t *testing.T) {
 		if !errors.As(err, &failure) || failure.Code != "account_limit" || magnet.ID != 0 || len(history.calls) != 1 || history.calls[0].ErrorCode != "account_limit" {
 			t.Fatal("item error became a parse error or a successful call", err, history.calls)
 		}
+	}
+}
+
+func TestAllDebridFailuresAboutOneTorrentAreNotServiceFailures(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	calls := map[string]func(context.Context, *Client) error{
+		"inventory": func(ctx context.Context, p *Client) error {
+			_, err := p.ADInventory(ctx, "synthetic-key")
+			return err
+		},
+		"upload": func(ctx context.Context, p *Client) error {
+			_, err := p.ADAdd(ctx, "synthetic-key", hash, hash)
+			return err
+		},
+		"files": func(ctx context.Context, p *Client) error {
+			_, err := p.ADFiles(ctx, "synthetic-key", 1)
+			return err
+		},
+		"unlock": func(ctx context.Context, p *Client) error {
+			_, err := p.ADUnlock(ctx, "synthetic-key", "https://files.example/one")
+			return err
+		},
+	}
+	for _, tc := range []struct {
+		body, code string
+		ambiguous  bool
+	}{
+		{`{"status":"error","error":{"code":"SYNTHETIC_UNKNOWN"}}`, "provider_error", true},
+		{`{"status":"success","data":{}}`, "invalid_response", true},
+		{`{"status":"error","error":{"code":"AUTH_BAD_APIKEY"}}`, "authentication", false},
+		{`{"status":"error","error":{"code":"MAGNET_TOO_MANY"}}`, "account_limit", false},
+		{`{"status":"error","error":{"code":"MAINTENANCE"}}`, "provider_unavailable", false},
+	} {
+		p := providerTest(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, tc.body) })
+		for name, call := range calls {
+			err := call(t.Context(), p)
+			if FailureCode(err) != tc.code || StopChecks(err) == tc.ambiguous {
+				t.Fatalf("%s lost the failure %s: %v", name, tc.code, err)
+			}
+			if IsItemError(err) != (tc.ambiguous && name != "inventory") {
+				t.Fatalf("%s attributed %s to the wrong scope", name, tc.code)
+			}
+			if IsItemError(&CleanupError{Cause: err}) {
+				t.Fatalf("%s: a failed cleanup became a torrent failure", name)
+			}
+		}
+	}
+}
+
+func TestUnusableAnswerKeepsTheSameScopeForEveryService(t *testing.T) {
+	hash := strings.Repeat("a", 40)
+	const account, torrent = "account", "torrent"
+	save := func(string) error { return nil }
+	check := func(service string) func(context.Context, *Client) error {
+		return func(ctx context.Context, p *Client) error {
+			_, err := p.Check(ctx, service, "synthetic-key", []string{hash})
+			return err
+		}
+	}
+	prepare := func(service, id string) func(context.Context, *Client) error {
+		return func(ctx context.Context, p *Client) error {
+			_, err := p.Prepare(ctx, service, "synthetic-key", hash, "magnet:?xt=urn:btih:"+hash, release.Resource{Type: "movie"}, false, id, nil, save)
+			return err
+		}
+	}
+	// Paths without an answer get an unusable one.
+	for _, tc := range []struct {
+		name, scope string
+		answers     map[string]string
+		call        func(context.Context, *Client) error
+	}{
+		{"debridlink inventory", account, nil, func(ctx context.Context, p *Client) error {
+			_, err := p.DLInventory(ctx, "synthetic-key")
+			return err
+		}},
+		{"debridlink check", torrent, nil, func(ctx context.Context, p *Client) error {
+			_, err := p.DLCheck(ctx, "synthetic-key", hash, func(string) bool { return false })
+			return err
+		}},
+		{"debridlink playback", torrent, nil, prepare("debridlink", "")},
+		{"realdebrid inventory", account, nil, check("realdebrid")},
+		{"realdebrid check", torrent, map[string]string{"/torrents": `[{"id":"x","hash":"` + hash + `","status":"downloaded"}]`}, check("realdebrid")},
+		{"realdebrid playback", torrent, nil, prepare("realdebrid", "x")},
+		{"premiumize inventory", account, nil, check("premiumize")},
+		{"premiumize check", torrent, map[string]string{"/cache/check": `{"status":"success","response":[true]}`}, check("premiumize")},
+		{"premiumize playback", torrent, map[string]string{"/cache/check": `{"status":"success","response":[true]}`}, prepare("premiumize", "")},
+		{"deepbrid check", torrent, nil, func(ctx context.Context, p *Client) error {
+			_, err := p.DBFiles(ctx, "synthetic-key", "1", nil)
+			return err
+		}},
+		{"deepbrid playback", torrent, nil, prepare("deepbrid", "1")},
+		{"torbox check", account, nil, check("torbox")},
+		{"torbox playback", torrent, nil, func(ctx context.Context, p *Client) error {
+			_, _, _, err := p.TBPrepare(ctx, "synthetic-key", hash, "magnet:?xt=urn:btih:"+hash, release.Resource{Type: "movie"}, false, "")
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status := http.StatusOK
+			p := providerTest(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				if answer := tc.answers[r.URL.Path]; answer != "" {
+					fmt.Fprint(w, answer)
+					return
+				}
+				fmt.Fprint(w, `"unusable"`)
+			})
+			p.RDBase, p.PMBase, p.DLBase, p.DBBase = p.ADBase, p.ADBase, p.ADBase, p.ADBase
+			if err := tc.call(t.Context(), p); FailureCode(err) != "invalid_response" || IsItemError(err) != (tc.scope == torrent) {
+				t.Fatalf("unusable answer attributed to the wrong scope: %v", err)
+			}
+			status = http.StatusServiceUnavailable
+			if err := tc.call(t.Context(), p); !StopChecks(err) || IsItemError(err) {
+				t.Fatalf("an outage was hidden: %v", err)
+			}
+		})
 	}
 }
 

@@ -99,7 +99,7 @@ func (p *Client) TBPrepare(ctx context.Context, key, hash, magnet string, r rele
 	resuming := preparationID != ""
 	defer func() {
 		if playErr != nil {
-			playErr = &PlaybackError{Stage: stage, Cause: playErr}
+			playErr = playbackFailure(stage, playErr)
 		}
 	}()
 	var b json.RawMessage

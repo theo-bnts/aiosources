@@ -88,7 +88,7 @@ func (p *Client) PMCheck(ctx context.Context, key string, hashes []string) ([]mo
 				if ctx.Err() != nil && (len(out) > 0 || errors.Is(ctx.Err(), context.Canceled)) {
 					return out, ctx.Err()
 				}
-				return out, err
+				return out, itemFailure(err)
 			}
 		}
 		EmitAvailability(ctx, item)
@@ -101,7 +101,7 @@ func (p *Client) pmPrepare(ctx context.Context, key, hash, magnet string, r rele
 	stage := "inventory"
 	defer func() {
 		if playErr != nil {
-			playErr = &PlaybackError{Stage: stage, Cause: playErr}
+			playErr = playbackFailure(stage, playErr)
 		}
 	}()
 	if id != "" {

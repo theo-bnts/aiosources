@@ -156,7 +156,7 @@ func (p *Client) RDCheck(ctx context.Context, key string, hashes []string) ([]mo
 		return out, err
 	}
 	if len(out) == 0 && itemErr != nil {
-		return out, itemErr
+		return out, itemFailure(itemErr)
 	}
 	return out, nil
 }
@@ -178,7 +178,7 @@ func (p *Client) rdPrepare(ctx context.Context, key, hash, magnet string, r rele
 	stage := "inventory"
 	defer func() {
 		if playErr != nil {
-			playErr = &PlaybackError{Stage: stage, Cause: playErr}
+			playErr = playbackFailure(stage, playErr)
 		}
 	}()
 	if id == "" && cachedOnly {

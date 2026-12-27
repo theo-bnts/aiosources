@@ -460,6 +460,66 @@ func TestTransferInProgressIsNotAnIncident(t *testing.T) {
 	}
 }
 
+func TestUnusableAnswerAboutOneTorrentIsNotAnOutage(t *testing.T) {
+	const refused = `{"status":"success","data":{"magnets":[{"error":{"code":"SYNTHETIC_UNKNOWN"}}]}}`
+	for _, tc := range []struct {
+		name, upload, files string
+	}{
+		{"unknown refusal", refused, ""},
+		{"unusable file list", "", `{"status":"success","data":{"magnets":[{"id":1,"files":[{"n":"files","s":{"example.xml":10},"l":"https://files.example/one"}]}]}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, s, conn := testService(t)
+			hash := strings.Repeat("a", 40)
+			c := configureDebrid(t, ctx, s, "alldebrid")
+			var unusableAccount atomic.Bool
+			s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v4.1/magnet/status":
+					if unusableAccount.Load() {
+						fmt.Fprint(w, refused)
+						return
+					}
+					fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
+				case "/v4/magnet/upload":
+					if tc.upload != "" {
+						fmt.Fprint(w, tc.upload)
+						return
+					}
+					fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"id":1,"hash":%q,"ready":true}]}}`, hash)
+				case "/v4/magnet/files":
+					fmt.Fprint(w, tc.files)
+				case "/v4/magnet/delete":
+					fmt.Fprint(w, `{"status":"success","data":{"message":"deleted"}}`)
+				default:
+					t.Errorf("unexpected endpoint %s", r.URL.Path)
+				}
+			})
+			check := func(resource string) (incidents, failed int) {
+				t.Helper()
+				if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic-key", resource, []string{hash}, c, "playback"); err == nil {
+					t.Fatal("an unusable answer became a successful check")
+				}
+				if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.aio_incidents WHERE service='alldebrid' AND active),(SELECT count(*) FROM aiosources.operation_runs WHERE status='failed')`).Scan(&incidents, &failed); err != nil {
+					t.Fatal(err)
+				}
+				return incidents, failed
+			}
+			if incidents, failed := check("movie:one"); incidents != 0 || failed != 1 {
+				t.Fatal("one torrent marked the whole service unavailable, or its failed check left no trace", incidents, failed)
+			}
+			eventually(t, "the cleanup is settled", func() bool {
+				jobs, err := s.DB.Availability.AIOCleanup(ctx, fingerprint("synthetic-key"))
+				return err == nil && len(jobs) == 0
+			})
+			unusableAccount.Store(true)
+			if incidents, failed := check("movie:two"); incidents != 1 || failed != 2 {
+				t.Fatal("an unusable account answer raised no incident", incidents, failed)
+			}
+		})
+	}
+}
+
 func TestMaintenanceStartsDueChecksWithoutHoldingEverySlot(t *testing.T) {
 	ctx, s, _ := testService(t)
 	c := configureDebrid(t, ctx, s, "torbox")
