@@ -460,6 +460,35 @@ UPDATE aiosources.aio_works SET updated_at=now() WHERE tmdb_id='910';`); err != 
 	}
 }
 
+func TestDecisionCountsFollowKeptTorrentsThatWaitAgain(t *testing.T) {
+	prevMin := decisionCountsCacheMinRows
+	decisionCountsCacheMinRows = 1
+	defer func() { decisionCountsCacheMinRows = prevMin }()
+
+	ctx, db := sharingDatabase(t)
+	catalogEntityFixture(t, ctx, db)
+	const requeue = `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT provider_id,source_id FROM aiosources.torrents
+WHERE provider_id='allowed' ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`
+	expect := func(query string, matched, pending int64) {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+		if status, err := db.AIOStatus(ctx); err != nil || status.Matched != matched || status.MatchingPending != pending {
+			t.Fatalf("got %d matched and %d pending, want %d and %d, %v", status.Matched, status.MatchingPending, matched, pending, err)
+		}
+	}
+	expect(`UPDATE aiosources.torrents SET fields=fields || '{"audiolangs":["fr"]}' WHERE provider_id='allowed'`, 2, 0)
+	expect(requeue, 0, 2)
+	// Torrents that already wait change no counter, however often they are queued.
+	if _, err := db.pool.Exec(ctx, requeue); err != nil {
+		t.Fatal(err)
+	}
+	if !db.hasFreshDecisionCounts(ctx) {
+		t.Fatal("queueing waiting torrents again discarded the counters")
+	}
+}
+
 func TestParallelDecisionCountSlicingMatchesSerialAndSupportsCancellation(t *testing.T) {
 	prevMin := decisionCountsParallelMinRows
 	decisionCountsParallelMinRows = 50
