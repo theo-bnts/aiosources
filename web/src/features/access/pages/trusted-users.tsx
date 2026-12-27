@@ -130,7 +130,7 @@ export default function TrustedUsersPage() {
                       </div>
                       <p className="help">{summarizePermissions(user, allowAntivirus)}</p>
                       <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" onClick={() => setEditing(user)}>
+                        <Button size="sm" variant="outline" onClick={() => setEditing(user)}>
                           <PencilSimpleIcon aria-hidden="true" />
                           Edit
                         </Button>
@@ -148,7 +148,7 @@ export default function TrustedUsersPage() {
                             await refresh()
                           }}
                           trigger={
-                            <Button variant="destructive">
+                            <Button size="sm" variant="destructive">
                               <TrashIcon aria-hidden="true" />
                               Delete
                             </Button>

@@ -364,6 +364,7 @@ export function ReleaseCorrespondences() {
                           emptyLabel="No propagated language tags"
                         />
                         <Button
+                          size="sm"
                           variant="outline"
                           onClick={() => setInspectingId(item.id)}
                           aria-label={`Inspect correspondence ${item.work_title || item.canonical_title || item.id}`}

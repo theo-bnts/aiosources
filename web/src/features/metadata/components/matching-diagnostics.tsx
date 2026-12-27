@@ -205,6 +205,7 @@ export function MatchingDiagnostics() {
                         Last identified: {item.updated_at ? date(item.updated_at) : 'Not current'}
                       </p>
                       <Button
+                        size="sm"
                         variant="outline"
                         onClick={() => setReviewing(item)}
                         aria-label={`Review ${item.title || item.source_id}`}

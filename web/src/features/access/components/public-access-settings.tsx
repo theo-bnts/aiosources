@@ -151,12 +151,12 @@ export function PublicAccessCard() {
               </div>
               <p className="help">{summarizePermissions(current, allowAntivirus)}</p>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => setEditing(true)}>
+                <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
                   <PencilSimpleIcon aria-hidden="true" />
                   Edit
                 </Button>
                 {current.enabled && (
-                  <Button variant="outline" asChild>
+                  <Button size="sm" variant="outline" asChild>
                     <Link to={routes.public.base}>
                       <ArrowSquareOutIcon aria-hidden="true" />
                       Open homepage
