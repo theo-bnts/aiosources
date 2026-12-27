@@ -213,12 +213,15 @@ func decodeProviderError(service string, raw []byte, paths ...string) *Error {
 			category = "account_limit"
 		case 20:
 			category = "subscription"
-		case -1, 6, 17, 19, 25, 27:
+		case -1, 6, 17, 25, 27:
 			category = "provider_unavailable"
 		case 5, 34:
 			category = "rate_limit"
-		case 7, 24, 35:
+		case 7, 35:
 			category = "not_found"
+		// Sent with HTTP 503 for one dead link while the service works.
+		case 19, 24:
+			category = "transfer_failed"
 		case 28, 30:
 			category = "invalid_torrent"
 		case 26, 29:
@@ -258,7 +261,7 @@ func decodeProviderError(service string, raw []byte, paths ...string) *Error {
 			category = "rate_limit"
 		case "maxTorrent", "maxTransfer", "maxData", "maxLink", "account_limit_reached", "service_limit_reached", "semi_permanent_error":
 			category = "account_limit"
-		case "internalError", "freeServerOverload", "maintenanceHost", "service_down", "transient_error", "unknown_error":
+		case "internalError", "freeServerOverload", "maintenanceHost", "service_down", "unknown_error":
 			category = "provider_unavailable"
 		case "badId", "fileNotFound", "infringingFile", "not_found":
 			category = "not_found"

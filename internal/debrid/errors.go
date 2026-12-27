@@ -102,7 +102,7 @@ func providerResponseError(raw json.RawMessage) *Error {
 		category = "subscription"
 	case "COOLDOWN_LIMIT", "RATE_LIMIT":
 		category = "rate_limit"
-	case "MAINTENANCE", "LINK_HOST_UNAVAILABLE", "LINK_HOST_FULL", "DATABASE_ERROR", "NO_SERVERS_AVAILABLE_ERROR", "DOWNLOAD_SERVER_ERROR", "SEARCH_ERROR":
+	case "MAINTENANCE", "LINK_HOST_UNAVAILABLE", "LINK_HOST_FULL", "DATABASE_ERROR", "NO_SERVERS_AVAILABLE_ERROR", "SEARCH_ERROR":
 		category = "provider_unavailable"
 	case "MAGNET_INVALID_URI", "MAGNET_INVALID_FILE", "MAGNET_NO_URI", "USER_LINK_INVALID", "LINK_PASS_PROTECTED", "LINK_HOST_NOT_SUPPORTED", "BOZO_TORRENT", "ITEM_NOT_ALLOWED":
 		category = "invalid_torrent"
@@ -112,10 +112,10 @@ func providerResponseError(raw json.RawMessage) *Error {
 		category = "not_found"
 	case "DOWNLOAD_NOT_CACHED":
 		category = "not_cached"
-	// These are the failed states of one AllDebrid magnet. The cooldown is not
-	// documented: it follows a failed transfer for a while, for example when the
-	// torrent has no peer.
-	case "MAGNET_PROCESSING_COOLDOWN", "MAGNET_UPLOAD_FAILED", "MAGNET_INTERNAL_ERROR", "MAGNET_CANT_BOOTSTRAP", "MAGNET_TOOK_TOO_LONG", "MAGNET_LINKS_REMOVED", "MAGNET_PROCESSING_FAILED":
+	// These are the failed states of one AllDebrid magnet, and TorBox failing to
+	// add one torrent. The cooldown is not documented: it follows a failed
+	// transfer for a while, for example when the torrent has no peer.
+	case "MAGNET_PROCESSING_COOLDOWN", "MAGNET_UPLOAD_FAILED", "MAGNET_INTERNAL_ERROR", "MAGNET_CANT_BOOTSTRAP", "MAGNET_TOOK_TOO_LONG", "MAGNET_LINKS_REMOVED", "MAGNET_PROCESSING_FAILED", "DOWNLOAD_SERVER_ERROR":
 		category = "transfer_failed"
 	}
 	return NewError(category, "")

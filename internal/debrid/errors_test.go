@@ -54,7 +54,8 @@ func TestProviderFailuresKeepSafeCategoriesAndNeverRetainPayloads(t *testing.T) 
 		{"torbox", "BAD_TOKEN", "authentication", 403},
 		{"torbox", "DATABASE_ERROR", "provider_unavailable", 500},
 		{"torbox", "ITEM_NOT_FOUND", "provider_unavailable", 500},
-		{"torbox", "DOWNLOAD_SERVER_ERROR", "provider_unavailable", 200},
+		{"torbox", "DOWNLOAD_SERVER_ERROR", "transfer_failed", 500},
+		{"torbox", "NO_SERVERS_AVAILABLE_ERROR", "provider_unavailable", 503},
 		{"torbox", "synthetic-private-key https://private.example/announce", "provider_error", 400},
 	} {
 		t.Run(tc.service+"/"+tc.apiCode, func(t *testing.T) {
