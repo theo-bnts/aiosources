@@ -180,7 +180,7 @@ export function StatisticGroup({
     <section className={cn('statistic-card flex flex-col gap-5', className)} aria-label={title}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <h2 className="stat-group-title">{title}</h2>
+          <h2 className="group-title">{title}</h2>
           {help && (
             <InfoTip label={title} size="sm">
               {help}

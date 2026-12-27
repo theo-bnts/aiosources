@@ -606,7 +606,7 @@ test('public and trusted trending use the dedicated Trending permission under Br
     await visitor.goto('/public/trending')
     await expect(visitor).toHaveURL(/\/public\/browse\/search$/)
     const nav = visitor.getByRole('navigation', { name: 'Main navigation' })
-    await expect(nav.getByRole('button', { name: 'Browse', exact: true })).toBeVisible()
+    await expect(nav.getByRole('heading', { name: 'Browse', exact: true })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Trending', exact: true })).toHaveCount(0)
     await expect(nav.getByRole('link', { name: 'Search', exact: true })).toBeVisible()
 
@@ -675,7 +675,7 @@ test('public and trusted trending use the dedicated Trending permission under Br
     await trustedPage.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(trustedPage).toHaveURL(/\/trusted\/browse\/trending$/)
     const trustedNav = trustedPage.getByRole('navigation', { name: 'Main navigation' })
-    await expect(trustedNav.getByRole('button')).toHaveText(['Browse'])
+    await expect(trustedNav.getByRole('heading')).toHaveText(['Browse'])
     await expect(trustedNav.getByRole('link')).toHaveText(['Trending'])
     await expect(
       trustedPage

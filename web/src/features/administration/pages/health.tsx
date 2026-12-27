@@ -82,7 +82,7 @@ export function HealthPage() {
       <div className="grid items-stretch gap-4 lg:grid-cols-2">
         <section className="statistic-card flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="stat-group-title">PostgreSQL database</h2>
+            <h2 className="group-title">PostgreSQL database</h2>
             {database && database.label !== 'Available' && (
               <Badge variant={database.variant}>{database.label}</Badge>
             )}
@@ -126,7 +126,7 @@ export function HealthPage() {
         <section className="statistic-card flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-1.5">
-              <h2 className="stat-group-title">Local available space</h2>
+              <h2 className="group-title">Local available space</h2>
               <InfoTip label="Local available space" size="sm">
                 Space available to AIOSources on this server. PostgreSQL may use another volume or
                 server.

@@ -55,7 +55,7 @@
 :root {
   color-scheme: dark;
   --control-height: 2.75rem;
-  --shell-gap: 0.75rem;
+  --shell-gap: 1rem;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -155,7 +155,7 @@
 }
 @layer components {
   .page {
-    @apply mx-auto w-full max-w-[1440px] space-y-6 px-4 pt-4 pb-8 sm:px-6 md:px-8 lg:pt-6 lg:pb-10;
+    @apply mx-auto w-full max-w-[1440px] space-y-6 px-4 py-(--shell-gap) sm:px-6 md:px-8;
   }
   .page-heading {
     @apply flex flex-wrap items-start justify-between gap-4;
@@ -191,7 +191,7 @@
     background: linear-gradient(180deg, rgb(255 255 255 / 0.052) 0%, rgb(255 255 255 / 0.02) 100%);
     box-shadow: var(--shadow-glass);
   }
-  .stat-group-title {
+  .group-title {
     @apply text-xs font-medium tracking-wider text-muted-foreground/85 uppercase;
   }
   .stat-value {

@@ -145,11 +145,12 @@ test('navigation and page tabs remain coherent on every current and legacy route
     await page.goto(url)
     const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
     await expect(navigation.locator('a[aria-current="page"]')).toHaveText(label)
-    if (['Sources', 'Metadata', 'Browse', 'Connections', 'Administration'].includes(group))
-      await expect(navigation.getByRole('button', { name: group, exact: true })).toHaveAttribute(
-        'aria-expanded',
-        'true',
-      )
+    await expect(
+      navigation
+        .locator('section')
+        .filter({ has: page.getByRole('heading', { name: group, exact: true }) })
+        .locator('a[aria-current="page"]'),
+    ).toBeVisible()
     await expect(page.getByRole('heading', { name: label, exact: true, level: 1 })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
     await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveCount(0)
@@ -173,14 +174,17 @@ test('navigation and page tabs remain coherent on every current and legacy route
   if ((await security.getAttribute('aria-expanded')) === 'true') await security.click()
   const network = navigation.getByRole('button', { name: 'Network', exact: true })
   if ((await network.getAttribute('aria-expanded')) === 'true') await network.click()
-  await expect(navigation.getByRole('button')).toHaveText([
+  await expect(navigation.getByRole('heading')).toHaveText([
     'Sources',
-    'Indexers',
     'Metadata',
-    'Catalogs',
+    'Debrid',
     'Browse',
     'Connections',
     'Administration',
+  ])
+  await expect(navigation.getByRole('button')).toHaveText([
+    'Indexers',
+    'Catalogs',
     'Security',
     'Network',
   ])
@@ -269,7 +273,7 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   // The header chevron aligns along the right edge with the section chevrons below it.
   const nav = page.getByRole('navigation', { name: 'Main navigation', exact: true })
   const sectionChevron = nav
-    .getByRole('button', { name: 'Sources', exact: true })
+    .getByRole('button', { name: 'Indexers', exact: true })
     .locator('svg')
     .last()
   await expect
@@ -297,8 +301,8 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
   let navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
-  await navigation.getByRole('button', { name: 'Sources', exact: true }).click()
-  await expect(navigation.getByRole('button', { name: 'Sources', exact: true })).toHaveAttribute(
+  await navigation.getByRole('button', { name: 'Indexers', exact: true }).click()
+  await expect(navigation.getByRole('button', { name: 'Indexers', exact: true })).toHaveAttribute(
     'aria-expanded',
     'false',
   )
@@ -314,7 +318,7 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   await expect(page.getByRole('heading', { name: 'Videos', exact: true, level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
   navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
-  await expect(navigation.getByRole('button', { name: 'Sources', exact: true })).toHaveAttribute(
+  await expect(navigation.getByRole('button', { name: 'Indexers', exact: true })).toHaveAttribute(
     'aria-expanded',
     'false',
   )

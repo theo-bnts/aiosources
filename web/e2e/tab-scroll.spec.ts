@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 
+// Below the page margin: focusing a tab that the top edge cuts would scroll it back into view.
+const scrollOffset = 15
+
 async function settleNavigation(page: Page) {
   await page.evaluate(
     () =>
@@ -15,8 +18,8 @@ async function retainDocumentHeight(page: Page) {
   await page.locator('#main-content').evaluate((main) => {
     main.style.minHeight = '2200px'
   })
-  await page.evaluate(() => window.scrollTo(0, 25))
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(25)
+  await page.evaluate((y) => window.scrollTo(0, y), scrollOffset)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollOffset)
 }
 
 test('horizontal tab bars have no vertical scroll range on desktop or mobile', async ({ page }) => {
@@ -118,12 +121,12 @@ test('switching page tabs keeps scroll position and keyboard focus while menu na
   await statistics.click()
   await expect(page).toHaveURL(/\/administration\/storage\/statistics$/)
   await settleNavigation(page)
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(25)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollOffset)
   await expect(statistics).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(page).toHaveURL(/\/administration\/storage\/settings$/)
   await settleNavigation(page)
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(25)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollOffset)
   await expect(page.getByRole('tab', { name: 'Settings', exact: true })).toBeFocused()
   const catalogMenu = page
     .getByRole('navigation', { name: 'Main navigation', exact: true })
@@ -152,7 +155,7 @@ test('history tabs keep scroll and their selected view', async ({ page }) => {
     await trigger.click()
     await expect(page).toHaveURL(target)
     await settleNavigation(page)
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(25)
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollOffset)
     await expect(trigger).toBeFocused()
     await expect(trigger).toHaveAttribute('aria-selected', 'true')
   }
@@ -190,7 +193,7 @@ test('source stage keyboard navigation keeps position and page tabs protect unsa
   await page.keyboard.press('End')
   await settleNavigation(page)
   await expect(page.getByRole('tab', { name: 'Schedules', exact: true })).toBeFocused()
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(25)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollOffset)
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toHaveCount(0)
   await page.keyboard.press('Home')
   await expect(identity).toBeFocused()

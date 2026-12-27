@@ -95,7 +95,7 @@ httpsTest('trusted users have no admin access', async ({ page, server, browser }
       visitor.getByRole('heading', { name: 'Stremio', exact: true, level: 1 }),
     ).toBeVisible()
     const navigation = visitor.getByRole('navigation', { name: 'Main navigation', exact: true })
-    await expect(navigation.getByRole('button')).toHaveText(['Browse', 'Connections'])
+    await expect(navigation.getByRole('heading')).toHaveText(['Browse', 'Connections'])
     await expect(navigation.getByRole('link')).toHaveText([
       'Trending',
       'Search',

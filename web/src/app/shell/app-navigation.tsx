@@ -2,6 +2,7 @@ import { CaretDownIcon } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { prefetchRoute } from '@/app/navigation/route-prefetch'
+import { ActiveIndicator } from '@/components/ui/active-indicator'
 import {
   navigationGroups,
   type NavigationGroup,
@@ -10,30 +11,32 @@ import {
 
 export const navigationStorageKey = 'aiosources.navigation.groups'
 const navigationLinkClassName =
-  'flex min-h-(--control-height) items-center gap-3 rounded-2xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground aria-[current=page]:bg-primary/13 aria-[current=page]:font-medium aria-[current=page]:text-primary'
+  'group relative flex min-h-(--control-height) items-center gap-3 rounded-2xl px-3 py-2 text-sm transition-colors not-aria-[current=page]:hover:bg-white/[0.06] aria-[current=page]:font-medium aria-[current=page]:text-primary'
+const navigationIconClassName =
+  'shrink-0 text-muted-foreground/85 group-hover:text-foreground group-aria-[current=page]:text-primary'
 
 export function AppNavigation({
   groups = navigationGroups,
   activeItem,
-  activeGroupId,
-  openGroups,
+  activeSectionKey,
+  openSections,
   onToggle,
   onNavigate,
 }: {
   groups?: NavigationGroup[]
   activeItem: NavigationItem | undefined
-  activeGroupId: string | undefined
-  openGroups: Record<string, boolean>
-  onToggle: (groupId: string) => void
+  activeSectionKey: string
+  openSections: Record<string, boolean>
+  onToggle: (section: string) => void
   onNavigate?: () => void
 }) {
   const id = useId()
   const navRef = useRef<HTMLElement>(null)
-  const activeGroupOpen = activeGroupId ? openGroups[activeGroupId] : true
+  const activeSectionOpen = activeSectionKey.split('|').every((key) => openSections[key])
   const activeItemPath = activeItem?.to
   useEffect(() => {
     navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
-  }, [activeItemPath, activeGroupOpen])
+  }, [activeItemPath, activeSectionOpen])
   const handleNavigate = (event: MouseEvent<HTMLAnchorElement>) => {
     if (
       !event.defaultPrevented &&
@@ -58,16 +61,20 @@ export function AppNavigation({
         onFocus={() => prefetchRoute(item.to)}
         onPointerDown={() => prefetchRoute(item.to)}
       >
-        <item.icon size={19} aria-hidden="true" className="shrink-0" />
+        <item.icon
+          size={19}
+          aria-hidden="true"
+          className={`${navigationIconClassName} transition-colors`}
+        />
         {item.label}
       </Link>
     )
   }
   function navigationItem(item: NavigationItem): ReactNode {
     if (!item.children?.length) return <li key={item.to}>{navigationLink(item)}</li>
-    const expanded = openGroups[item.to] ?? false
+    const expanded = openSections[item.to] ?? false
     return (
-      <li key={item.to} className="space-y-1">
+      <li key={item.to} className="space-y-0.5">
         <button
           type="button"
           aria-expanded={expanded}
@@ -75,17 +82,21 @@ export function AppNavigation({
           onClick={() => onToggle(item.to)}
           className={`${navigationLinkClassName} w-full text-left`}
         >
-          <item.icon size={19} aria-hidden="true" className="shrink-0" />
+          <item.icon
+            size={19}
+            aria-hidden="true"
+            className={`${navigationIconClassName} transition-colors`}
+          />
           <span className="min-w-0 flex-1">{item.label}</span>
           <CaretDownIcon
             aria-hidden="true"
-            className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${expanded ? '' : '-rotate-90'}`}
+            className={`${navigationIconClassName} size-3.5 transition-[color,rotate] motion-reduce:transition-none ${expanded ? '' : '-rotate-90'}`}
           />
         </button>
         <ul
           id={`${id}-${item.to}`}
           hidden={!expanded}
-          className="ml-5 space-y-0.5 border-l border-white/[0.055] pl-2"
+          className="ml-5 space-y-0.5 border-l border-white/20 pl-2"
         >
           {item.children.map(navigationItem)}
         </ul>
@@ -96,44 +107,17 @@ export function AppNavigation({
     <nav
       ref={navRef}
       aria-label="Main navigation"
-      className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-3.5 [scrollbar-width:thin]"
+      className="relative min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-3.5 [scrollbar-width:thin]"
     >
+      <ActiveIndicator active='[aria-current="page"]' className="rounded-2xl" />
       {groups
         .filter((group) => group.items.length > 0)
-        .map((group) =>
-          group.standalone ? (
-            navigationLink(group.items[0])
-          ) : (
-            <section
-              key={group.id}
-              className={`space-y-1 ${(openGroups[group.id] ?? group.defaultOpen) ? 'pb-2' : ''}`}
-            >
-              <h2>
-                <button
-                  type="button"
-                  aria-expanded={openGroups[group.id] ?? group.defaultOpen}
-                  aria-controls={`${id}-${group.id}`}
-                  onClick={() => onToggle(group.id)}
-                  className="flex min-h-(--control-height) w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm font-medium text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground aria-expanded:text-foreground"
-                >
-                  <group.icon size={19} aria-hidden="true" className="shrink-0" />
-                  <span className="min-w-0 flex-1">{group.label}</span>
-                  <CaretDownIcon
-                    aria-hidden="true"
-                    className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${(openGroups[group.id] ?? group.defaultOpen) ? '' : '-rotate-90'}`}
-                  />
-                </button>
-              </h2>
-              <ul
-                id={`${id}-${group.id}`}
-                hidden={!(openGroups[group.id] ?? group.defaultOpen)}
-                className="ml-5 space-y-0.5 border-l border-white/20 pl-2"
-              >
-                {group.items.map(navigationItem)}
-              </ul>
-            </section>
-          ),
-        )}
+        .map((group) => (
+          <section key={group.id} className="space-y-1">
+            <h2 className="group-title px-3">{group.label}</h2>
+            <ul className="space-y-0.5">{group.items.map(navigationItem)}</ul>
+          </section>
+        ))}
     </nav>
   )
 }

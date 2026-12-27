@@ -99,7 +99,7 @@ export function SettingsSearchTrigger({
       aria-haspopup="dialog"
     >
       <MagnifyingGlassIcon className="shrink-0" aria-hidden="true" />
-      <span className="truncate">Search…</span>
+      <span className="truncate">Search settings…</span>
       {hasKeyboard && (
         <kbd
           className="ml-auto shrink-0 rounded-xs bg-white/[0.07] px-1.5 py-0.5 text-xs"

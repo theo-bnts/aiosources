@@ -110,7 +110,7 @@ httpsTest('public catalog links respect revocation', async ({ page, server, brow
     await visitor.goto('/public')
     await expect(visitor).toHaveURL(/\/public\/connections\/shared-catalogs$/)
     const nav = visitor.getByRole('navigation', { name: 'Main navigation' })
-    await expect(nav.getByRole('button', { name: 'Connections', exact: true })).toBeVisible()
+    await expect(nav.getByRole('heading', { name: 'Connections', exact: true })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Shared catalogs', exact: true })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Stremio', exact: true })).toHaveCount(0)
     await expect(nav.getByRole('link', { name: 'Torznab', exact: true })).toHaveCount(0)

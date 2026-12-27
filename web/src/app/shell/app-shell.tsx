@@ -39,7 +39,7 @@ import {
   hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,
 } from '@/features/connections/lib/public-types'
-import { AppNavigation } from '@/app/shell/app-navigation'
+import { AppNavigation, navigationStorageKey } from '@/app/shell/app-navigation'
 import { useShellNavigation } from './use-shell-navigation'
 
 export function AppShell({
@@ -59,14 +59,12 @@ export function AppShell({
     publicInfo,
     visitorCredential,
     groups,
-    storageKey,
     discard,
     location,
     activeItem,
     activeSectionKey,
-    activeGroupId,
-    openGroups,
-    setOpenGroups,
+    openSections,
+    setOpenSections,
   } = useShellNavigation({ publicMode, trustedMode, loginMode })
   const [mobileOpen, setMobileOpen] = useState(false)
   const [mobileRendered, setMobileRendered] = useState(false)
@@ -232,8 +230,8 @@ export function AppShell({
   }, [location.pathname, location.state])
   useEffect(() => {
     setMobileOpen(false)
-    const activeKeys = [activeGroupId, ...activeSectionKey.split('|')].filter(Boolean) as string[]
-    setOpenGroups((current) =>
+    const activeKeys = activeSectionKey.split('|').filter(Boolean)
+    setOpenSections((current) =>
       activeKeys.every((key) => current[key])
         ? current
         : {
@@ -241,15 +239,15 @@ export function AppShell({
             ...Object.fromEntries(activeKeys.map((key) => [key, true])),
           },
     )
-  }, [location.pathname, activeGroupId, activeSectionKey, setOpenGroups])
+  }, [location.pathname, activeSectionKey, setOpenSections])
   useEffect(() => {
-    if (loginMode) return
+    if (publicMode || loginMode) return
     try {
-      localStorage.setItem(storageKey, JSON.stringify(openGroups))
+      localStorage.setItem(navigationStorageKey, JSON.stringify(openSections))
     } catch {
       // Keep the current session usable when browser storage is unavailable.
     }
-  }, [loginMode, openGroups, storageKey])
+  }, [publicMode, loginMode, openSections])
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 64rem)')
     const closeOnDesktop = (event: MediaQueryListEvent) => {
@@ -273,17 +271,10 @@ export function AppShell({
   const navigationProps = {
     groups,
     activeItem,
-    activeGroupId,
-    openGroups,
-    onToggle: (groupId: string) =>
-      setOpenGroups((current) => ({
-        ...current,
-        [groupId]: !(
-          current[groupId] ??
-          groups.find((group) => group.id === groupId)?.defaultOpen ??
-          false
-        ),
-      })),
+    activeSectionKey,
+    openSections,
+    onToggle: (section: string) =>
+      setOpenSections((current) => ({ ...current, [section]: !current[section] })),
   }
   const pageName = activeItem?.label ?? (loginMode ? 'Sign in' : undefined)
   useDocumentTitle('page', pageName)
@@ -397,11 +388,11 @@ export function AppShell({
       <a
         href="#main-content"
         inert={mobileOpen}
-        className="fixed left-[calc(1rem+var(--safe-left))] top-[calc(0.75rem+var(--safe-top))] z-100 -translate-y-40 rounded-2xl bg-primary px-4 py-2 text-primary-foreground focus:translate-y-0"
+        className="fixed left-[calc(var(--shell-gap)+var(--safe-left))] top-[calc(var(--shell-gap)+var(--safe-top))] z-100 -translate-y-40 rounded-2xl bg-primary px-4 py-2 text-primary-foreground focus:translate-y-0"
       >
         Skip to content
       </a>
-      <aside className="glass-chrome fixed top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] z-30 hidden w-60 flex-col overflow-clip rounded-2xl backdrop-blur-md lg:flex">
+      <aside className="glass-chrome fixed top-[calc(var(--shell-gap)+var(--safe-top))] bottom-[calc(var(--shell-gap)+var(--safe-bottom))] left-[calc(var(--shell-gap)+var(--safe-left))] z-30 hidden w-60 flex-col overflow-clip rounded-2xl backdrop-blur-md lg:flex">
         <div className="flex h-16 shrink-0 items-center gap-3 px-5">{branding}</div>
         <AppNavigation {...navigationProps} />
         {renderFooter(false)}
@@ -416,10 +407,10 @@ export function AppShell({
           mobileOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
         )}
       />
-      <div className="pt-[calc(0.75rem+var(--safe-top))] pb-(--safe-bottom) pl-(--safe-left) pr-(--safe-right) lg:pt-(--safe-top) lg:pl-[calc(15rem+var(--shell-gap)+var(--safe-left))]">
+      <div className="pt-[calc(var(--shell-gap)+var(--safe-top))] pb-(--safe-bottom) pl-(--safe-left) pr-(--safe-right) lg:pt-(--safe-top) lg:pl-[calc(15rem+var(--shell-gap)+var(--safe-left))]">
         <div
           className={cn(
-            'pointer-events-none sticky top-[calc(0.75rem+var(--safe-top))] ml-4 h-16 w-72 max-w-[calc(100%-2rem)] sm:ml-6 md:ml-8 lg:hidden',
+            'pointer-events-none sticky top-[calc(var(--shell-gap)+var(--safe-top))] ml-4 h-16 w-72 max-w-[calc(100%-2rem)] sm:ml-6 md:ml-8 lg:hidden',
             mobileRendered ? 'z-(--layer-dialog)' : 'z-(--layer-header)',
           )}
         >
@@ -441,7 +432,9 @@ export function AppShell({
             }}
             className={cn(
               'glass-chrome pointer-events-auto absolute top-0 left-0 flex w-full flex-col overflow-clip rounded-2xl backdrop-blur-xl',
-              mobileOpen ? 'h-[calc(100dvh-1.5rem-var(--safe-top)-var(--safe-bottom))]' : 'h-16',
+              mobileOpen
+                ? 'h-[calc(100dvh-2*var(--shell-gap)-var(--safe-top)-var(--safe-bottom))]'
+                : 'h-16',
             )}
           >
             <button
@@ -464,8 +457,8 @@ export function AppShell({
                 size={18}
                 aria-hidden="true"
                 className={cn(
-                  'shrink-0 text-muted-foreground transition-[transform,color] duration-200 ease-out motion-reduce:transition-none group-hover:text-foreground',
-                  mobileOpen && 'rotate-180 text-foreground',
+                  'shrink-0 text-muted-foreground/85 transition-[color,rotate] duration-200 ease-out motion-reduce:transition-none group-hover:text-foreground',
+                  mobileOpen && 'rotate-180',
                 )}
               />
             </button>
@@ -474,13 +467,12 @@ export function AppShell({
               aria-hidden={!mobileOpen}
               inert={!mobileOpen}
               className={cn(
-                'flex h-[calc(100dvh-5.5rem-var(--safe-top)-var(--safe-bottom))] shrink-0 flex-col transition-opacity duration-200',
+                'flex h-[calc(100dvh-4rem-2*var(--shell-gap)-var(--safe-top)-var(--safe-bottom))] shrink-0 flex-col transition-opacity duration-200',
                 mobileOpen ? 'opacity-100' : 'opacity-0',
               )}
             >
               {mobileRendered && (
                 <>
-                  <div className="mx-3 h-px shrink-0 bg-white/[0.06]" aria-hidden="true" />
                   <AppNavigation
                     {...navigationProps}
                     onNavigate={() => {

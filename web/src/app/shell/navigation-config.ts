@@ -5,14 +5,12 @@ import {
   BroadcastIcon,
   CloudArrowDownIcon,
   CloudCheckIcon,
-  CompassIcon,
   DatabaseIcon,
   DevicesIcon,
   DownloadSimpleIcon,
   FilmStripIcon,
   GameControllerIcon,
   GaugeIcon,
-  GearSixIcon,
   GlobeIcon,
   KeyIcon,
   ListChecksIcon,
@@ -23,7 +21,6 @@ import {
   PlugsConnectedIcon,
   ShareNetworkIcon,
   ShieldCheckIcon,
-  StackIcon,
   TerminalWindowIcon,
   TrendUpIcon,
   UsersThreeIcon,
@@ -42,9 +39,6 @@ export type NavigationItem = {
 export type NavigationGroup = {
   id: string
   label: string
-  icon: Icon
-  defaultOpen: boolean
-  standalone?: boolean
   items: NavigationItem[]
 }
 
@@ -62,8 +56,6 @@ export const navigationGroups: NavigationGroup[] = [
   {
     id: 'collection',
     label: 'Sources',
-    icon: DownloadSimpleIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.sources.indexers.base,
@@ -95,8 +87,6 @@ export const navigationGroups: NavigationGroup[] = [
   {
     id: 'catalog',
     label: 'Metadata',
-    icon: StackIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.metadata.catalogs.base,
@@ -146,9 +136,6 @@ export const navigationGroups: NavigationGroup[] = [
   {
     id: 'playback',
     label: 'Debrid',
-    standalone: true,
-    icon: CloudCheckIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.debrid.statistics,
@@ -161,8 +148,6 @@ export const navigationGroups: NavigationGroup[] = [
   {
     id: 'browse',
     label: 'Browse',
-    icon: CompassIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.browse.trending,
@@ -179,8 +164,6 @@ export const navigationGroups: NavigationGroup[] = [
   {
     id: 'integrations',
     label: 'Connections',
-    icon: PlugsConnectedIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.connections.torznab,
@@ -210,8 +193,6 @@ export const navigationGroups: NavigationGroup[] = [
   {
     id: 'administration',
     label: 'Administration',
-    icon: GearSixIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.administration.security.base,
@@ -283,9 +264,6 @@ export const publicNavigationGroups: NavigationGroup[] = [
   {
     id: 'playback',
     label: 'Debrid',
-    standalone: true,
-    icon: CloudCheckIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.public.debrid,
@@ -297,8 +275,6 @@ export const publicNavigationGroups: NavigationGroup[] = [
   {
     id: 'browse',
     label: 'Browse',
-    icon: CompassIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.public.trending,
@@ -315,8 +291,6 @@ export const publicNavigationGroups: NavigationGroup[] = [
   {
     id: 'integrations',
     label: 'Connections',
-    icon: PlugsConnectedIcon,
-    defaultOpen: true,
     items: [
       {
         to: routes.public.torznab,
