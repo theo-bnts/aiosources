@@ -66,13 +66,14 @@ func callerError(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// addTemporaryMagnet asks AllDebrid whether it holds a torrent. A refusal after
-// a failed transfer is an answer too: nothing was added, and it has no copy.
+// addTemporaryMagnet asks AllDebrid whether it holds a torrent. Refusing the
+// torrent itself is an answer too: nothing was added, and it has no copy.
 func (s *debridCache) addTemporaryMagnet(ctx context.Context, key, hash, magnet string) (debrid.ADMagnet, error) {
 	upload, cancel := debrid.WithUploadGrace(ctx)
 	defer cancel()
 	item, err := s.Providers.ADAdd(upload, key, hash, magnet)
-	if debrid.FailureCode(err) == "transfer_failed" {
+	switch debrid.FailureCode(err) {
+	case "transfer_failed", "invalid_torrent", "file_too_large":
 		ready := false
 		return debrid.ADMagnet{Ready: &ready}, nil
 	}

@@ -441,22 +441,37 @@ func TestTemporaryCleanupFailureIsRetriedWithoutTheAdministrator(t *testing.T) {
 	}
 }
 
-func TestTransferInProgressIsNotAnIncident(t *testing.T) {
-	ctx, s, conn := testService(t)
-	hash := strings.Repeat("a", 40)
-	c := configureDebrid(t, ctx, s, "deepbrid")
-	if err := s.DB.Availability.SaveAIOPreparation(ctx, "deepbrid", fingerprint("synthetic-key"), hash, "12"); err != nil {
-		t.Fatal(err)
-	}
-	s.Providers = extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"id":12,"status":"downloading","filename":"Example.mkv","links":[]}`)
-	})
-	if err := s.Debrid.checkResourceTriggered(ctx, "deepbrid", "synthetic-key", "movie:example", []string{hash}, c, "playback"); err != nil {
-		t.Fatal("a transfer in progress failed its check", err)
-	}
-	var incidents, failed int
-	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.aio_incidents),(SELECT count(*) FROM aiosources.operation_runs WHERE status='failed')`).Scan(&incidents, &failed); err != nil || incidents != 0 || failed != 0 {
-		t.Fatal("a transfer in progress was reported as an outage", incidents, failed, err)
+func TestTransferWithoutFilesIsAnAnswerNotAFailedCheck(t *testing.T) {
+	states := []string{"downloading", "error", "dead", "magnet_error", "virus"}
+	for _, service := range []string{"deepbrid", "realdebrid"} {
+		t.Run(service, func(t *testing.T) {
+			ctx, s, conn := testService(t)
+			c := configureDebrid(t, ctx, s, service)
+			hashes, torrents, account := []string{}, map[string]string{}, []string{}
+			for i, state := range states {
+				id, hash := fmt.Sprint(i+1), fmt.Sprintf("%040x", i+1)
+				if err := s.DB.Availability.SaveAIOPreparation(ctx, service, fingerprint("synthetic-key"), hash, id); err != nil {
+					t.Fatal(err)
+				}
+				hashes = append(hashes, hash)
+				torrents[id] = fmt.Sprintf(`{"id":%q,"hash":%q,"status":%q,"filename":"Example.mkv","links":[]}`, id, hash, state)
+				account = append(account, torrents[id])
+			}
+			s.Providers = extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+				if service == "deepbrid" {
+					fmt.Fprint(w, torrents[r.URL.Query().Get("id")])
+					return
+				}
+				fmt.Fprintf(w, `[%s]`, strings.Join(account, ","))
+			})
+			if err := s.Debrid.checkResourceTriggered(ctx, service, "synthetic-key", "movie:example", hashes, c, "playback"); err != nil {
+				t.Fatal("a transfer without files failed its check", err)
+			}
+			var incidents, failed int
+			if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.aio_incidents),(SELECT count(*) FROM aiosources.operation_runs WHERE status='failed')`).Scan(&incidents, &failed); err != nil || incidents != 0 || failed != 0 {
+				t.Fatal("a transfer without files was reported as an outage", incidents, failed, err)
+			}
+		})
 	}
 }
 
@@ -520,34 +535,44 @@ func TestUnusableAnswerAboutOneTorrentIsNotAnOutage(t *testing.T) {
 	}
 }
 
-func TestAllDebridCooldownAnswersThatTheTorrentIsNotCached(t *testing.T) {
+func TestAllDebridRefusalAnswersThatTheTorrentIsNotCached(t *testing.T) {
+	refusals := []string{"MAGNET_PROCESSING_COOLDOWN", "MAGNET_INVALID_URI", "MAGNET_TOO_LARGE"}
 	ctx, s, conn := testService(t)
-	hash := strings.Repeat("a", 40)
+	hashes, codes := []string{}, map[string]string{}
+	for i, code := range refusals {
+		hashes = append(hashes, fmt.Sprintf("%040x", i+1))
+		codes[hashes[i]] = code
+	}
 	c := configureDebrid(t, ctx, s, "alldebrid")
 	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v4.1/magnet/status":
 			fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
 		case "/v4/magnet/upload":
-			fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"error":{"code":"MAGNET_PROCESSING_COOLDOWN"}}]}}`)
+			_ = r.ParseForm()
+			fmt.Fprintf(w, `{"status":"success","data":{"magnets":[{"error":{"code":%q}}]}}`, codes[r.Form.Get("magnets[]")])
 		default:
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 		}
 	})
-	if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic-key", "movie:example", []string{hash}, c, "playback"); err != nil {
-		t.Fatal("a torrent without peers failed its check", err)
+	if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic-key", "movie:example", hashes, c, "playback"); err != nil {
+		t.Fatal("a refused torrent failed its check", err)
 	}
-	saved, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic-key"), []string{hash}, time.Now().Add(-time.Hour))
-	if err != nil || len(saved) != 1 || saved[0].Cached {
-		t.Fatal("a torrent without peers is not presented as uncached", saved, err)
+	saved, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic-key"), hashes, time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
 	}
-	visitor, err := s.Debrid.checkPublicAD(ctx, "visitor-key", []string{hash})
-	if err != nil || len(visitor) != 1 || visitor[0].Cached {
-		t.Fatal("a visitor got another answer", visitor, err)
+	visitor, err := s.Debrid.checkPublicAD(ctx, "visitor-key", hashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached := func(item model.AIOAvailability) bool { return item.Cached }
+	if len(saved) != len(hashes) || len(visitor) != len(hashes) || slices.ContainsFunc(append(saved, visitor...), cached) {
+		t.Fatal("a refused torrent is not presented as uncached", saved, visitor)
 	}
 	var incidents, failed int
 	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.aio_incidents),(SELECT count(*) FROM aiosources.operation_runs WHERE status='failed')`).Scan(&incidents, &failed); err != nil || incidents != 0 || failed != 0 {
-		t.Fatal("a torrent without peers was reported as a failure", incidents, failed, err)
+		t.Fatal("a refused torrent was reported as a failure", incidents, failed, err)
 	}
 }
 

@@ -64,8 +64,8 @@ func (s *debridCache) checkProviderAvailability(ctx context.Context, service, ke
 				if debrid.StopChecks(err) {
 					return items, err
 				}
-				// A transfer still in progress is an answer, not a failure.
-				if !errors.Is(err, debrid.ErrPending) {
+				// A transfer in progress, failed or refused is an answer, not a failure.
+				if code := debrid.FailureCode(err); !errors.Is(err, debrid.ErrPending) && code != "transfer_failed" && code != "invalid_torrent" {
 					lastErr = err
 				}
 				continue
