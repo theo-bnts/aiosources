@@ -39,11 +39,14 @@ func TestErrorVideoManifestMatchesMP4Files(t *testing.T) {
 		}
 		// One video serves every audience, including visitors who play with the
 		// instance's account and cannot act on it.
+		text := strings.ToLower(strings.Join(append(append(entry.Steps, entry.Headline...), entry.Subtitle), " "))
+		if strings.Contains(strings.ReplaceAll(text, "not your", ""), "your") {
+			t.Errorf("a visitor is told the instance's account is theirs in %q", entry.Slug)
+		}
 		switch entry.Slug {
 		case "authentication", "address_blocked", "subscription", "account_limit":
-			text := strings.ToLower(strings.Join(append(entry.Steps, entry.Subtitle), " "))
-			if strings.Contains(strings.ReplaceAll(text, "not your", ""), "your") || !strings.Contains(text, "contact the instance administrator") {
-				t.Errorf("a visitor is asked to act on the instance's account in %q", entry.Slug)
+			if !strings.Contains(text, "contact the instance administrator") {
+				t.Errorf("a visitor is not told who can act on %q", entry.Slug)
 			}
 		}
 		expected[entry.Slug+".mp4"] = true

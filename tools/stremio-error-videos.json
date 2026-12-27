@@ -39,8 +39,8 @@
     "slug": "pending",
     "tone": "info",
     "badge": "PREPARING",
-    "headline": ["Downloading release", "to your debrid."],
-    "subtitle": "This torrent is not cached yet and is currently being prepared by your debrid service.",
+    "headline": ["Downloading release", "to the debrid."],
+    "subtitle": "This torrent is not cached yet and is currently being prepared by the debrid service.",
     "steps": [
       "Wait a moment while the transfer completes",
       "Select this stream again in Stremio",
@@ -100,10 +100,10 @@
     "tone": "warning",
     "badge": "FILE SIZE LIMIT",
     "headline": ["Release exceeds", "provider size limit."],
-    "subtitle": "This file is larger than what your debrid service or plan allows.",
+    "subtitle": "This file is larger than what the debrid service or plan allows.",
     "steps": [
       "Choose a smaller release or lower bitrate",
-      "Check your debrid plan file-size limits",
+      "The debrid plan may also limit file sizes",
       "Try another stream from the list"
     ]
   },
