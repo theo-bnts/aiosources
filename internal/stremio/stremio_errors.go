@@ -53,7 +53,7 @@ func stremioErrorVideoSlug(code string) string {
 }
 
 // PlaybackErrorInfo maps playback errors that benefit from an in-player
-// explanation video, leaving access/filter/validation errors untouched.
+// explanation video, leaving access errors untouched.
 func PlaybackErrorInfo(err error) (code, slug string, retryAfter int, ok bool) {
 	if err == nil {
 		return "", "", 0, false
@@ -71,6 +71,11 @@ func PlaybackErrorInfo(err error) (code, slug string, retryAfter int, ok bool) {
 	}
 	if errors.Is(err, debrid.ErrNoMatchingFile) {
 		return "no_matching_file", "no_matching_file", 0, true
+	}
+	// The player kept a link to a release that was removed or that the current
+	// filters exclude.
+	if errors.Is(err, model.ErrNotFound) || errors.Is(err, model.ErrInvalid) {
+		return "release_unavailable", "release_unavailable", 0, true
 	}
 	if errors.Is(err, outbound.ErrInvalidResponse) {
 		return "invalid_response", "provider_unavailable", 0, true

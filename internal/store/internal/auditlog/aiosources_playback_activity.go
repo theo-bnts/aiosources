@@ -17,7 +17,7 @@ func (s *Log) RecordPlaybackFailure(ctx context.Context, service, stage, code st
 		"request": "contacting the provider", "cleanup": "releasing temporary checks",
 		"inventory": "reading the account inventory", "add": "preparing the torrent",
 		"file_list": "reading the file list", "file_selection": "selecting the requested video",
-		"unlock": "generating the playback link",
+		"unlock": "generating the playback link", "delivery": "opening the file",
 	}[stage]
 	reason := map[string]string{
 		"upstream": "The provider could not complete the request.",

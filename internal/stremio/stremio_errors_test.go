@@ -105,8 +105,9 @@ func TestStremioPlaybackErrorInfoMapping(t *testing.T) {
 		{name: "invalid_response", err: outbound.ErrInvalidResponse, wantCode: "invalid_response", wantSlug: "provider_unavailable", wantOK: true},
 		{name: "deadline_exceeded", err: context.DeadlineExceeded, wantCode: "timeout", wantSlug: "provider_unavailable", wantOK: true},
 		{name: "auth", err: outbound.ErrAuth, wantOK: false},
-		{name: "invalid", err: model.ErrInvalid, wantOK: false},
-		{name: "model_not_found", err: model.ErrNotFound, wantOK: false},
+		{name: "excluded_by_filters", err: model.ErrInvalid, wantCode: "release_unavailable", wantSlug: "release_unavailable", wantOK: true},
+		{name: "removed_release", err: model.ErrNotFound, wantCode: "release_unavailable", wantSlug: "release_unavailable", wantOK: true},
+		{name: "busy", err: model.ErrBusy, wantOK: false},
 		{name: "canceled", err: context.Canceled, wantOK: false},
 	}
 	for _, tc := range cases {

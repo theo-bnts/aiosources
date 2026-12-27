@@ -618,7 +618,9 @@ export function StremioRequestPage() {
                     ? item.kind === 'playback'
                       ? 'Playback link resolved. The link is not stored in history.'
                       : 'Manifest returned.'
-                    : outcomeNotes[item.outcome]}
+                    : item.kind === 'playback' && item.outcome === 'invalid'
+                      ? 'The player used a link to a release that was removed or that the current filters exclude. Reopen the stream list to get a new one.'
+                      : outcomeNotes[item.outcome]}
                 </p>
               </section>
             ) : (

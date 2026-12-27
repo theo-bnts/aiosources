@@ -156,7 +156,7 @@ func (p *Client) RDCheck(ctx context.Context, key string, hashes []string) ([]mo
 		return out, err
 	}
 	if len(out) == 0 && itemErr != nil {
-		return out, itemFailure(itemErr)
+		return out, ItemFailure(itemErr)
 	}
 	return out, nil
 }

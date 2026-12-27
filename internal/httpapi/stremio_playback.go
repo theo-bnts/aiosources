@@ -10,72 +10,125 @@ import (
 	"strings"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/store"
 	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
-// Only authenticated playback handlers supply a resolved debrid link here.
-func (s *server) deliverStremioPlayback(w http.ResponseWriter, r *http.Request, link string, recheck func(context.Context) bool) {
+// stremioFile is a resolved debrid link. When this server relays it, the file is
+// already open, so a host that refuses it is answered like any other failure.
+type stremioFile struct {
+	link     string
+	response *http.Response
+	ctx      context.Context
+	cancel   context.CancelFunc
+	close    func()
+}
+
+// playStremio resolves and opens one stream, then delivers it if the access
+// still allows it. Only authenticated playback handlers call it.
+func (s *server) playStremio(w http.ResponseWriter, r *http.Request, origin string, hideErrors bool, resolve func(context.Context) (string, error), allowed func() bool) {
+	var file *stremioFile
+	_, err := s.options.AIOSources.Player.TracePlayback(r.Context(), origin, r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
+		link, err := resolve(ctx)
+		if err == nil {
+			file, err = s.openStremioFile(r, link)
+		}
+		return link, err
+	})
+	if err != nil {
+		if serveStremioPlaybackError(w, r, err, hideErrors) {
+			return
+		}
+		if errors.Is(err, debrid.ErrPending) {
+			w.Header().Set("Retry-After", "10")
+			writeError(w, http.StatusTooEarly, "Torrent is not ready yet. Try again shortly.")
+			return
+		}
+		respondError(w, err)
+		return
+	}
+	defer file.close()
+	if allowed() {
+		s.deliverStremioFile(w, r, file)
+	}
+}
+
+func (s *server) openStremioFile(r *http.Request, link string) (*stremioFile, error) {
 	setup := r.Context()
-	target := "stremio:" + r.PathValue("service")
+	service := r.PathValue("service")
+	target := "stremio:" + service
 	actor := outbound.ActorFrom(setup)
 	settings, err := s.options.Store.Connections.NetworkSettingsCached(setup)
 	if err != nil {
-		respondError(w, err)
-		return
+		return nil, err
 	}
 	if settings.RouteFor(actor, target) == model.NetworkClientDirect {
-		http.Redirect(w, r, link, http.StatusTemporaryRedirect)
-		return
-	}
-	if !model.IsStremioTarget(target) || !validCatalogFileURL(link) {
-		respondError(w, outbound.ErrInvalidResponse)
-		return
-	}
-	select {
-	case s.files <- struct{}{}:
-		defer func() { <-s.files }()
-	default:
-		w.Header().Set("Retry-After", "1")
-		writeError(w, http.StatusTooManyRequests, "Server download capacity reached. Try again shortly.")
-		return
+		return &stremioFile{link: link, close: func() {}}, nil
 	}
 	hours, err := s.options.Store.Runtime.RuntimeValue(setup, "downloads", "duration_hours")
 	if err != nil {
-		respondError(w, err)
-		return
+		return nil, err
+	}
+	select {
+	case s.files <- struct{}{}:
+	default:
+		return nil, errTransferCapacity
 	}
 	parent, ok := setup.Value(stremioParentKey{}).(context.Context)
 	if !ok {
 		parent = setup
 	}
 	ctx, cancel := context.WithTimeout(outbound.WithActor(parent, actor), time.Duration(hours)*time.Hour)
-	defer cancel()
-	w.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, ETag")
 	stop := context.AfterFunc(setup, cancel)
-	defer stop()
-	response := s.openFileResponse(outbound.WithTarget(ctx, target), w, r, link)
-	if response == nil {
+	response, err := s.openRelayedFile(outbound.WithTarget(ctx, target), r, link)
+	stop()
+	if interrupted := setup.Err(); interrupted != nil {
+		err = interrupted
+	}
+	release := func() {
+		if response != nil {
+			response.Body.Close()
+		}
+		cancel()
+		<-s.files
+	}
+	if err != nil {
+		release()
+		s.options.AIOSources.Player.RecordDeliveryFailure(service, err)
+		return nil, err
+	}
+	return &stremioFile{response: response, ctx: ctx, cancel: cancel, close: release}, nil
+}
+
+func (s *server) openRelayedFile(ctx context.Context, r *http.Request, link string) (*http.Response, error) {
+	if !validCatalogFileURL(link) {
+		return nil, debrid.ItemFailure(outbound.ErrInvalidResponse)
+	}
+	return s.openFile(ctx, r, link)
+}
+
+func (s *server) deliverStremioFile(w http.ResponseWriter, r *http.Request, file *stremioFile) {
+	if file.response == nil {
+		http.Redirect(w, r, file.link, http.StatusTemporaryRedirect)
 		return
 	}
-	defer response.Body.Close()
-	if recheck != nil && !recheck(setup) {
-		return
-	}
-	if access, ok := setup.Value(privateConnectionContextKey{}).(*store.CatalogDownload); ok {
-		if err := access.RenewPlayback(setup); err != nil {
+	w.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Range, ETag")
+	if access, ok := r.Context().Value(privateConnectionContextKey{}).(*store.CatalogDownload); ok {
+		if err := access.RenewPlayback(r.Context()); err != nil {
 			privateConnectionError(w, err)
 			return
 		}
-		go keepPlaybackLease(ctx, cancel, access)
+		go keepPlaybackLease(file.ctx, file.cancel, access)
 	}
-	if !stop() || setup.Err() != nil {
-		respondError(w, context.DeadlineExceeded)
+	response := file.response
+	if response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		writeRangeNotSatisfiable(w, response)
 		return
 	}
-	deadline, _ := ctx.Deadline()
+	deadline, _ := file.ctx.Deadline()
 	if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		respondError(w, err)
 		return

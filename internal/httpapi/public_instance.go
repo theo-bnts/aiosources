@@ -392,31 +392,15 @@ func (s *server) registerVisitorStremioRoutes(mux *http.ServeMux, cfg visitorStr
 		writeJSON(w, http.StatusOK, streamResponse{Streams: streams})
 	}))
 	mux.HandleFunc("GET "+cfg.prefix+"/{configuration}/play/{service}/{source}/{type}/{id}", cfg.protect(false, func(w http.ResponseWriter, r *http.Request, visitor *aiosources.PublicInstallation) {
-		link, err := s.options.AIOSources.Player.TracePlayback(r.Context(), cfg.historyOrigin, r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
+		s.playStremio(w, r, cfg.historyOrigin, visitor.Preferences.HideErrors, func(ctx context.Context) (string, error) {
 			return s.options.AIOSources.Player.PublicPlaybackSource(ctx, r.PathValue("source"), r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), visitor)
-		})
-		if err != nil {
-			if serveStremioPlaybackError(w, r, err, visitor.Preferences.HideErrors) {
-				return
-			}
-			if errors.Is(err, debrid.ErrPending) {
-				w.Header().Set("Retry-After", "10")
-				writeError(w, http.StatusTooEarly, "Playback is being prepared. Try again shortly.")
-				return
-			}
-			respondError(w, err)
-			return
-		}
-		authorized := func(ctx context.Context) bool {
-			if err := s.options.AIOSources.Access.CheckPublicStremio(ctx, visitor); err != nil {
+		}, func() bool {
+			if err := s.options.AIOSources.Access.CheckPublicStremio(r.Context(), visitor); err != nil {
 				cfg.onAuthFail(w, err)
 				return false
 			}
 			return true
-		}
-		if authorized(r.Context()) {
-			s.deliverStremioPlayback(w, r, link, authorized)
-		}
+		})
 	}))
 	mux.HandleFunc("OPTIONS "+cfg.prefix+"/{rest...}", stremioOptions)
 	mux.HandleFunc(cfg.prefix+"/", stremioNotFound)

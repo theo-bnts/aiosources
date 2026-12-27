@@ -49,6 +49,9 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, errorResponse{Message: message})
 }
 
+// errTransferCapacity reports that every slot for relayed files is taken.
+var errTransferCapacity = fmt.Errorf("transfer capacity reached: %w", model.ErrBusy)
+
 func respondError(w http.ResponseWriter, err error) {
 	var provider *debrid.Error
 	if errors.As(err, &provider) {
@@ -72,6 +75,9 @@ func respondError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Message: "No unique matching video was found.", Code: "no_matching_file"})
 	case errors.Is(err, model.ErrNotFound):
 		writeError(w, http.StatusNotFound, "Item not found")
+	case errors.Is(err, errTransferCapacity):
+		w.Header().Set("Retry-After", "1")
+		writeError(w, http.StatusTooManyRequests, "Server download capacity reached. Try again shortly.")
 	case errors.Is(err, model.ErrBusy):
 		writeJSON(w, http.StatusConflict, errorResponse{Message: "An operation is already queued or running. Wait for it to finish.", Code: "busy"})
 	case errors.Is(err, model.ErrConflict):

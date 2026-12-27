@@ -9,6 +9,11 @@ import (
 	"github.com/theo-bnts/aiosources/internal/outbound"
 )
 
+// RecordDeliveryFailure logs a resolved file that this server could not open.
+func (s *playbackService) RecordDeliveryFailure(service string, err error) {
+	s.recordPlaybackFailure(service, &debrid.PlaybackError{Stage: "delivery", Cause: err})
+}
+
 func (s *serviceRuntime) recordPlaybackFailure(service string, err error) {
 	if err == nil || errors.Is(err, debrid.ErrPending) || errors.Is(err, debrid.ErrArchiveTooManyFiles) || errors.Is(err, context.Canceled) {
 		return

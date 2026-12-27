@@ -34,7 +34,7 @@ func (s *playbackService) sealPublicSource(provider, source string) (string, err
 	return s.sealVaultJSON("public-playback-v1", publicSource{provider, source})
 }
 func (s *playbackService) PublicPlaybackSource(ctx context.Context, value, service, mediaType, id string, visitor *PublicInstallation) (string, error) {
-	if visitor == nil || visitor.Services[service] == "" || len(value) > 4096 || strings.Contains(value, "~") {
+	if visitor == nil || len(value) > 4096 || strings.Contains(value, "~") {
 		return "", outbound.ErrAuth
 	}
 	var source publicSource

@@ -158,13 +158,13 @@ func (p *Client) dbInfo(ctx context.Context, key, id string) (deepbridTorrent, e
 func (p *Client) DBFiles(ctx context.Context, key, id string, known []model.AIOFile) ([]model.AIOFile, error) {
 	item, err := p.dbInfo(ctx, key, id)
 	if err != nil {
-		return nil, itemFailure(err)
+		return nil, ItemFailure(err)
 	}
 	if len(known) == len(item.Links) {
 		return known, nil
 	}
 	files, err := p.dbFiles(ctx, key, item, release.Resource{Type: "book"})
-	return files, itemFailure(err)
+	return files, ItemFailure(err)
 }
 
 func (p *Client) dbFiles(ctx context.Context, key string, item deepbridTorrent, r release.Resource) ([]model.AIOFile, error) {

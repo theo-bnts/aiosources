@@ -27,10 +27,10 @@ func (s *playbackService) PlaybackWithPreferences(ctx context.Context, service, 
 }
 
 func (s *playbackService) PublicPlayback(ctx context.Context, service, provider, sourceID, mediaType, id string, visitor *PublicInstallation) (string, error) {
-	if visitor == nil || !validPublicKeys(visitor.Services) || visitor.Services[service] == "" {
+	if visitor == nil || !validPublicKeys(visitor.Services) {
 		return "", outbound.ErrAuth
 	}
-	if !AllowsInstallation(visitor.Preferences, provider, service, mediaType) {
+	if visitor.Services[service] == "" || !AllowsInstallation(visitor.Preferences, provider, service, mediaType) {
 		return "", model.ErrInvalid
 	}
 	return s.playbackWithPolicy(ctx, service, provider, sourceID, mediaType, id, visitor, playbackPolicy{CachedOnly: visitor.Preferences.CachedOnly, Preferences: &visitor.Preferences})

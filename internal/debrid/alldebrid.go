@@ -85,7 +85,7 @@ func (p *Client) ADAdd(ctx context.Context, key, hash, magnet string) (ADMagnet,
 		}
 		return nil
 	})
-	return m, itemFailure(err)
+	return m, ItemFailure(err)
 }
 
 func ExistingAD(items []ADMagnet, hash string) *ADMagnet {
@@ -167,7 +167,7 @@ func (p *Client) ADFiles(ctx context.Context, key string, id int64) ([]model.AIO
 		}
 		return outbound.ErrInvalidResponse
 	})
-	return files, itemFailure(err)
+	return files, ItemFailure(err)
 }
 
 func (p *Client) ADDelete(ctx context.Context, key string, id int64) error {
@@ -192,5 +192,5 @@ func (p *Client) ADUnlock(ctx context.Context, key, link string) (string, error)
 		unlocked, err = HTTPSLink(out.Link)
 		return err
 	})
-	return unlocked, itemFailure(err)
+	return unlocked, ItemFailure(err)
 }

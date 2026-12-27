@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/theo-bnts/aiosources/internal/debrid"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
 	"github.com/theo-bnts/aiosources/internal/stremio"
@@ -169,23 +168,7 @@ func (s *server) aioPlayback(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	link, err := s.options.AIOSources.Player.TracePlayback(r.Context(), "private", r.PathValue("service"), r.PathValue("type"), r.PathValue("id"), func(ctx context.Context) (string, error) {
+	s.playStremio(w, r, "private", preferences.HideErrors, func(ctx context.Context) (string, error) {
 		return s.options.AIOSources.Player.PlaybackWithPreferences(ctx, r.PathValue("service"), r.PathValue("provider"), r.PathValue("source"), r.PathValue("type"), r.PathValue("id"), preferences)
-	})
-	if err != nil {
-		if serveStremioPlaybackError(w, r, err, preferences.HideErrors) {
-			return
-		}
-		if errors.Is(err, debrid.ErrPending) {
-			w.Header().Set("Retry-After", "10")
-			writeError(w, http.StatusTooEarly, "Torrent is not ready yet. Try again shortly.")
-			return
-		}
-		respondError(w, err)
-		return
-	}
-	if !validatePrivateConnection(w, r) {
-		return
-	}
-	s.deliverStremioPlayback(w, r, link, nil)
+	}, func() bool { return validatePrivateConnection(w, r) })
 }

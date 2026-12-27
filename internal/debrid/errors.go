@@ -41,7 +41,9 @@ func (e *itemError) Error() string { return e.cause.Error() }
 
 func (e *itemError) Unwrap() error { return e.cause }
 
-func itemFailure(err error) error {
+// ItemFailure limits an answer without a usable reason to the transfer or file
+// it was about.
+func ItemFailure(err error) error {
 	var remote *Error
 	if errors.Is(err, outbound.ErrInvalidResponse) || errors.As(err, &remote) && remote.Code == "provider_error" {
 		return &itemError{err}

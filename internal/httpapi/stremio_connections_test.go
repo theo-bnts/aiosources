@@ -110,7 +110,7 @@ func TestStremioSavedInstallationsResolveBothPlaybackProviders(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := calls.Load()
-			if w = f.request("GET", path, "", false, ""); w.Code != 422 || calls.Load() != before {
+			if w = f.request("GET", path, "", false, ""); w.Header().Get("X-AIOSources-Error-Code") != "release_unavailable" || w.Header().Get("Location") != "" || calls.Load() != before {
 				t.Fatal("stale playback URL bypassed current filters", w.Code)
 			}
 		})
@@ -236,7 +236,7 @@ func TestStremioConnectionsSaveIndependentSettingsAndPreserveLegacyLinks(t *test
 	update()
 	read(1)
 	for _, suffix := range []string{"/play/torbox/alpha/one/movie/tt1234567", "/play/torbox/beta/one/movie/tt1234567"} {
-		if w := f.request("GET", path+suffix, "", false, ""); w.Code != 422 {
+		if w := f.request("GET", path+suffix, "", false, ""); w.Header().Get("X-AIOSources-Error-Code") != "release_unavailable" || w.Header().Get("Location") != "" {
 			t.Fatal("playback bypassed source or service filters", w.Code)
 		}
 	}

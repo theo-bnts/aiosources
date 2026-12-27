@@ -260,7 +260,7 @@ func TestServeStremioPlaybackErrorModes(t *testing.T) {
 		t.Fatal("HideErrors=true must fall back to JSON response")
 	}
 
-	for _, nonVideoErr := range []error{outbound.ErrAuth, model.ErrInvalid, model.ErrNotFound, context.Canceled} {
+	for _, nonVideoErr := range []error{outbound.ErrAuth, errTransferCapacity, context.Canceled} {
 		if serveStremioPlaybackError(httptest.NewRecorder(), defaultReq, nonVideoErr, false) {
 			t.Fatalf("error %v must remain HTTP status response, not video", nonVideoErr)
 		}

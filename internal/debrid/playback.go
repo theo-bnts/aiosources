@@ -21,7 +21,7 @@ func (e *PlaybackError) Unwrap() error { return e.Cause }
 // torrent, except reading the account inventory.
 func playbackFailure(stage string, err error) error {
 	if stage != "inventory" {
-		err = itemFailure(err)
+		err = ItemFailure(err)
 	}
 	return &PlaybackError{Stage: stage, Cause: err}
 }

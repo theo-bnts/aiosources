@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/outbound"
+	"github.com/theo-bnts/aiosources/internal/stremio"
 )
 
 func TestStremioDefaultPlaybackRelayUsesFileLimitsAndSafeRangeHeaders(t *testing.T) {
@@ -40,7 +44,7 @@ func TestStremioDefaultPlaybackRelayUsesFileLimitsAndSafeRangeHeaders(t *testing
 	link := "https://video.example/secret"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /stremio/{token}/play/{service}", s.aioProtect(func(w http.ResponseWriter, r *http.Request) {
-		s.deliverStremioPlayback(w, r, link, nil)
+		s.playStremio(w, r, "private", true, func(context.Context) (string, error) { return link, nil }, func() bool { return true })
 	}))
 	send := func(method string) *publicDeadlineRecorder {
 		r := httptest.NewRequest(method, stremioAccessPath(grant)+"/play/torbox", nil)
@@ -80,7 +84,7 @@ func TestStremioDefaultPlaybackRelayUsesFileLimitsAndSafeRangeHeaders(t *testing
 }
 
 func TestStremioTrustedProxyFailureNeverExposesLink(t *testing.T) {
-	f, _, _ := addonAPI(t)
+	f, addon, _ := addonAPI(t)
 	var calls atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "CONNECT" || r.Host != "1.1.1.1:443" {
@@ -100,7 +104,7 @@ func TestStremioTrustedProxyFailureNeverExposesLink(t *testing.T) {
 	if err := f.db.Connections.UpdateNetworkSettings(f.ctx, settings); err != nil {
 		t.Fatal(err)
 	}
-	s := &server{options: Options{Store: f.db}, fileClient: newCatalogFileClient(), files: make(chan struct{}, 1)}
+	s := &server{options: Options{Store: f.db, AIOSources: addon}, fileClient: newCatalogFileClient(), files: make(chan struct{}, 1)}
 	router := &outbound.Router{Settings: f.db.Connections.NetworkSettingsCached}
 	s.fileClient.Transport = router.Transport("", s.fileClient.Transport.(*http.Transport))
 	defer s.fileClient.CloseIdleConnections()
@@ -114,7 +118,7 @@ func TestStremioTrustedProxyFailureNeverExposesLink(t *testing.T) {
 		}
 		defer cancel()
 		r = r.WithContext(outbound.WithActor(r.Context(), actor))
-		s.deliverStremioPlayback(w, r, link, func(context.Context) bool { return true })
+		s.playStremio(w, r, "trusted", true, func(context.Context) (string, error) { return link, nil }, func() bool { return true })
 		return w
 	}
 	link := "https://1.1.1.1/secret"
@@ -130,5 +134,116 @@ func TestStremioTrustedProxyFailureNeverExposesLink(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatal("wrong number of CONNECT requests", calls.Load())
+	}
+}
+
+func TestStremioExplainsAndRecordsPlaybackThatCannotBeDelivered(t *testing.T) {
+	f, addon, conn := addonAPI(t)
+	hash := strings.Repeat("a", 40)
+	if err := f.db.Metadata.Videos.SaveAIOWork(f.ctx, model.AIOWork{Type: "movie", TMDB: "101", IMDb: "tt1234567", Titles: []string{"Example Movie"}, Years: []int{2021}}, []string{"example movie"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(f.ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source','one',jsonb_build_object('title','Example.Movie.2021','info_hash',$1::text,'imdb_id','tt1234567'))`, hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := addon.Identification.Match(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := addon.Vault.Put(f.ctx, "exampleKey", "synthetic-key"); err != nil {
+		t.Fatal(err)
+	}
+	config, _ := f.db.AIOConfig(f.ctx)
+	config.Trackers = map[string]model.AIOTracker{"source": {Private: false}}
+	config.TorBoxSecret = "exampleKey"
+	if err := f.db.SetAIOConfig(f.ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/torrents/createtorrent":
+			fmt.Fprintf(w, `{"success":true,"data":{"torrent_id":7,"hash":"%s"}}`, hash)
+		case "/torrents/mylist":
+			fmt.Fprintf(w, `{"success":true,"data":{"hash":"%s","download_finished":true,"download_present":true,"files":[{"id":3,"name":"Example.Movie.mp4","size":100}]}}`, hash)
+		case "/torrents/requestdl":
+			fmt.Fprint(w, `{"success":true,"data":"https://video.example/secret"}`)
+		default:
+			t.Error("unexpected provider request", r.URL.Path)
+		}
+	}))
+	defer upstream.Close()
+	addon.Providers.TBBase = upstream.URL
+	grant := createStremioAccess(t, f, model.ShareInput{Name: "Player", Scope: "all", Enabled: true, StreamPreferences: &model.StreamPreferences{}})
+	s := &server{options: Options{Store: f.db, AIOSources: addon}, files: make(chan struct{}, 1), streams: make(chan struct{}, 1), streamAuth: make(chan struct{}, 1)}
+	mux := http.NewServeMux()
+	s.registerStremioRoutes(mux)
+	path := stremioAccessPath(grant) + "/play/torbox/source/one/movie/tt1234567"
+	answer := func(status int) func(context.CancelFunc) (*http.Response, error) {
+		return func(context.CancelFunc) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"video/mp4"}}, Body: io.NopCloser(strings.NewReader("movie"))}, nil
+		}
+	}
+	for _, tc := range []struct {
+		name          string
+		host          func(context.CancelFunc) (*http.Response, error)
+		busy, stale   bool
+		status        int
+		video, code   string
+		outcome, logs string
+	}{
+		{name: "played", host: answer(200), status: 200, outcome: "results"},
+		{name: "range past the end", host: answer(416), status: 416, outcome: "results"},
+		{name: "file refused", host: answer(403), status: 200, video: "release_unavailable", code: "invalid_response", outcome: "failed", logs: "parse"},
+		{name: "file missing", host: answer(404), status: 200, video: "release_unavailable", code: "not_found", outcome: "failed", logs: "not_found"},
+		{name: "host unreachable", host: func(context.CancelFunc) (*http.Response, error) { return nil, errors.New("private route detail") }, status: 200, video: "provider_unavailable", code: "invalid_response", outcome: "failed", logs: "parse"},
+		{name: "player left", host: func(leave context.CancelFunc) (*http.Response, error) { leave(); return nil, context.Canceled }, status: 503, outcome: "cancelled"},
+		{name: "server full", busy: true, status: 429, outcome: "busy"},
+		{name: "release removed", stale: true, status: 200, video: "release_unavailable", code: "release_unavailable", outcome: "invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := conn.Exec(f.ctx, "DELETE FROM aiosources.stremio_requests"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.Exec(f.ctx, "DELETE FROM aiosources.activity_logs WHERE kind='debrid.playback_failed'"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.stale {
+				if _, err := conn.Exec(f.ctx, "DELETE FROM aiosources.torrents WHERE source_id='one'"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.busy {
+				s.files <- struct{}{}
+				defer func() { <-s.files }()
+			}
+			ctx, leave := context.WithCancel(f.ctx)
+			defer leave()
+			s.fileClient = &http.Client{Transport: catalogFileRoundTrip(func(*http.Request) (*http.Response, error) {
+				if tc.host == nil {
+					t.Error("the file host was called")
+					return nil, context.Canceled
+				}
+				return tc.host(leave)
+			})}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil).WithContext(ctx))
+			if w.Code != tc.status || w.Header().Get("X-AIOSources-Error-Code") != tc.code || strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), "private") {
+				t.Errorf("got %d %q, want %d %q", w.Code, w.Header().Get("X-AIOSources-Error-Code"), tc.status, tc.code)
+			}
+			if tc.video != "" {
+				if video, _ := stremio.ErrorVideo(tc.video); !bytes.Equal(w.Body.Bytes(), video) {
+					t.Errorf("the failure is not explained by the %s video", tc.video)
+				}
+			}
+			var outcome, logs string
+			if err := conn.QueryRow(f.ctx, "SELECT outcome FROM aiosources.stremio_requests").Scan(&outcome); err != nil || outcome != tc.outcome {
+				t.Errorf("history says %q, want %q (%v)", outcome, tc.outcome, err)
+			}
+			if err := conn.QueryRow(f.ctx, "SELECT coalesce(string_agg(data->>'failure_code',','),'') FROM aiosources.activity_logs WHERE kind='debrid.playback_failed'").Scan(&logs); err != nil || logs != tc.logs {
+				t.Errorf("logs say %q, want %q (%v)", logs, tc.logs, err)
+			}
+			if !tc.busy && len(s.files) != 0 {
+				t.Error("leaked transfer slot")
+			}
+		})
 	}
 }

@@ -44,8 +44,11 @@ func (s *playbackService) finishAddonRequest(item model.StremioRequest, started 
 		if errors.Is(err, debrid.ErrPending) {
 			item.Outcome = "pending"
 		}
-		if errors.Is(err, model.ErrInvalid) {
+		if errors.Is(err, model.ErrInvalid) || errors.Is(err, model.ErrNotFound) {
 			item.Outcome = "invalid"
+		}
+		if errors.Is(err, model.ErrBusy) {
+			item.Outcome = "busy"
 		}
 		if errors.Is(err, context.Canceled) {
 			item.Outcome = "cancelled"

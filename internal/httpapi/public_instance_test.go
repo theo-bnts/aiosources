@@ -169,6 +169,9 @@ func TestPublicRoutesResolveCachedPlaybackEndToEndWithoutSavingVisitorData(t *te
 	if w := f.request("GET", path, "", false, ""); w.Code != 200 || w.Body.String() != "movie" || w.Header().Get("Location") != "" || w.Header().Get("Content-Type") != "application/octet-stream" {
 		t.Fatal("public playback not relayed safely", w.Code)
 	}
+	if w := f.request("GET", strings.Replace(path, "/play/torbox/", "/play/alldebrid/", 1), "", false, ""); w.Header().Get("X-AIOSources-Error-Code") != "release_unavailable" {
+		t.Fatal("a service missing from the link was not explained", w.Code)
+	}
 	withdraw = true
 	if w := f.request("GET", path, "", false, ""); w.Code != 401 || strings.Contains(w.Body.String(), "movie") {
 		t.Fatal("public playback survived revocation during file setup", w.Code)

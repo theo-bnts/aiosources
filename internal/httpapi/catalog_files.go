@@ -318,8 +318,7 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 		if ticket.ScanID != "" && s.virustotal != nil {
 			s.virustotal.MarkUnavailable(ticket.ScanID, ticket.ScanOwner, "busy", "Server download capacity reached.")
 		}
-		w.Header().Set("Retry-After", "1")
-		writeError(w, http.StatusTooManyRequests, "Server download capacity reached. Try again shortly.")
+		respondError(w, errTransferCapacity)
 		return
 	}
 	scanRequested := r.Method == http.MethodGet && ticket.ScanID != "" && s.virustotal != nil
@@ -339,11 +338,16 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 	if ticket.Service != "" {
 		ctx = outbound.WithTarget(ctx, "download:"+ticket.Service)
 	}
-	response := s.openFileResponse(ctx, w, r, ticket.URL)
-	if response == nil {
+	response, err := s.openFile(ctx, r, ticket.URL)
+	if err != nil {
+		respondError(w, err)
 		return
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		writeRangeNotSatisfiable(w, response)
+		return
+	}
 	if authorize != nil {
 		if err := authorize(ctx); err != nil {
 			respondError(w, err)
@@ -398,11 +402,11 @@ func (s *server) deliverCatalogFile(w http.ResponseWriter, r *http.Request, tick
 
 // Browser downloads and player requests share the same guarded client. Build a
 // fresh request so client cookies, authorization and installation URLs stay local.
-func (s *server) openFileResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, link string) *http.Response {
+// A range past the end of the file is an answer to pass on, not a failure.
+func (s *server) openFile(ctx context.Context, r *http.Request, link string) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, r.Method, link, nil)
 	if err != nil {
-		respondError(w, outbound.ErrInvalidResponse)
-		return nil
+		return nil, outbound.ErrInvalidResponse
 	}
 	request.Header.Set("Accept-Encoding", "identity")
 	// Support resume and seeking without buffering the file in memory.
@@ -415,27 +419,24 @@ func (s *server) openFileResponse(ctx context.Context, w http.ResponseWriter, r 
 	response, err := s.fileClient.Do(request)
 	if err != nil {
 		if ctx.Err() != nil {
-			respondError(w, ctx.Err())
-			return nil
+			return nil, ctx.Err()
 		}
-		respondError(w, outbound.ErrInvalidResponse)
-		return nil
+		return nil, outbound.ErrInvalidResponse
 	}
-	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
-		defer response.Body.Close()
-		if response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
-			w.Header().Set("Content-Range", response.Header.Get("Content-Range"))
-			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
-			return nil
-		}
-		if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
-			respondError(w, model.ErrNotFound)
-			return nil
-		}
-		respondError(w, outbound.ErrInvalidResponse)
-		return nil
+	switch response.StatusCode {
+	case http.StatusOK, http.StatusPartialContent, http.StatusRequestedRangeNotSatisfiable:
+		return response, nil
 	}
-	return response
+	response.Body.Close()
+	if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
+		return nil, debrid.NewError("not_found", "")
+	}
+	return nil, debrid.ItemFailure(outbound.ErrInvalidResponse)
+}
+
+func writeRangeNotSatisfiable(w http.ResponseWriter, response *http.Response) {
+	w.Header().Set("Content-Range", response.Header.Get("Content-Range"))
+	w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 }
 
 func setFileHeaders(w http.ResponseWriter, response *http.Response) int64 {

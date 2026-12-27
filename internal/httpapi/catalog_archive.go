@@ -538,8 +538,7 @@ func (s *server) deliverCatalogArchive(w http.ResponseWriter, r *http.Request, t
 	case s.files <- struct{}{}:
 		defer func() { <-s.files }()
 	default:
-		w.Header().Set("Retry-After", "1")
-		writeError(w, http.StatusTooManyRequests, "Server download capacity reached. Try again shortly.")
+		respondError(w, errTransferCapacity)
 		return
 	}
 	hours, err := s.options.Store.Runtime.RuntimeValue(r.Context(), "downloads", "duration_hours")

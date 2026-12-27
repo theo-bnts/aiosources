@@ -71,21 +71,21 @@ func (p *Client) DLCheck(ctx context.Context, key, hash string, kept func(id str
 		if dlBareHashUncached(err) {
 			return []model.AIOAvailability{{Hash: hash, Cached: false, CheckedAt: time.Now(), Shareable: true}}, nil
 		}
-		return nil, itemFailure(err)
+		return nil, ItemFailure(err)
 	}
 	if item.Zip || item.Hash == "" {
 		item, err = p.dlInfo(ctx, key, id, hash)
 		confirmed = confirmed || strings.EqualFold(item.Hash, hash)
 	}
 	if err != nil {
-		return nil, itemFailure(err)
+		return nil, ItemFailure(err)
 	}
 	if item.Percent == nil {
 		return nil, nil
 	}
 	files, cached, ok := dlInspectReady(item)
 	if !ok {
-		return nil, itemFailure(outbound.ErrInvalidResponse)
+		return nil, ItemFailure(outbound.ErrInvalidResponse)
 	}
 	return []model.AIOAvailability{{Hash: hash, Cached: cached, CheckedAt: time.Now(), Files: files, Shareable: true}}, nil
 }

@@ -99,7 +99,7 @@ func (p *Client) PMCheck(ctx context.Context, key string, hashes []string) ([]mo
 		out = append(out, item)
 	}
 	if len(out) == 0 && itemErr != nil {
-		return out, itemFailure(itemErr)
+		return out, ItemFailure(itemErr)
 	}
 	return out, nil
 }

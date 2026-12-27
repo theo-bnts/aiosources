@@ -112,9 +112,9 @@
     "tone": "danger",
     "badge": "RELEASE UNAVAILABLE",
     "headline": ["This release could", "not be played."],
-    "subtitle": "The torrent was rejected, failed to transfer, or is no longer available at the provider.",
+    "subtitle": "The debrid service could not provide this file, or the stream link is out of date.",
     "steps": [
-      "Select another release from the stream list",
+      "Reopen the stream list and select another release",
       "Try a different debrid service if configured",
       "Prefer streams marked Cached"
     ]
