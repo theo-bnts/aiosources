@@ -14,6 +14,11 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
+// Every preset around the wheel, ending on the first one to close it.
+const accentWheel = `conic-gradient(${[...accentPresets, accentPresets[0]]
+  .map((preset) => preset.primary)
+  .join(', ')})`
+
 export function InterfacePreferencesTrigger({
   active = false,
   onClick,
@@ -214,10 +219,7 @@ export function InterfacePreferences({
                 <span
                   aria-hidden="true"
                   className="flex size-4 shrink-0 items-center justify-center rounded-full text-black"
-                  style={{
-                    background:
-                      'conic-gradient(#b2d3f0, #f2bfa0, #efe0a3, #f0bccb, #cbbbf2, #f0b3a8, #87cabc, #b2d3f0)',
-                  }}
+                  style={{ background: accentWheel }}
                 >
                   <ShuffleIcon size={11} aria-hidden="true" />
                 </span>

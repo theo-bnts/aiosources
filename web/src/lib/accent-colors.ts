@@ -27,15 +27,6 @@ export const accentPresets = [
     selection: '#524722',
   },
   {
-    id: 'blush',
-    label: 'Blush',
-    primary: '#f0bccb',
-    primaryForeground: '#30131c',
-    glow: '240 188 203',
-    htmlBackground: '#21191c',
-    selection: '#593240',
-  },
-  {
     id: 'lavender',
     label: 'Lavender',
     primary: '#cbbbf2',
@@ -43,15 +34,6 @@ export const accentPresets = [
     glow: '203 187 242',
     htmlBackground: '#1b1922',
     selection: '#433563',
-  },
-  {
-    id: 'coral',
-    label: 'Coral',
-    primary: '#f0b3a8',
-    primaryForeground: '#301511',
-    glow: '240 179 168',
-    htmlBackground: '#211918',
-    selection: '#59312a',
   },
   {
     id: 'mint',
