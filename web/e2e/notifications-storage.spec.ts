@@ -56,6 +56,8 @@ test('action confirmations use the shared opaque notification, field errors stay
   expect(box).not.toBeNull()
   expect(box!.x + box!.width).toBeLessThanOrEqual(390)
   expect(box!.y + box!.height).toBeLessThanOrEqual(844)
+  // The page is accessible again while the dialog is still animating out.
+  await expect(dialog).toBeHidden()
   await page.getByRole('button', { name: 'Create secret', exact: true }).click()
   // Opening a dialog must not hide a pending confirmation behind its overlay.
   const notificationLayer = await notification.evaluate((element) => {
