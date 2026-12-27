@@ -112,6 +112,10 @@ func providerResponseError(raw json.RawMessage) *Error {
 		category = "not_found"
 	case "DOWNLOAD_NOT_CACHED":
 		category = "not_cached"
+	// AllDebrid does not document the cooldown: it answers this for a while after
+	// a transfer failed, for example when the torrent has no peer.
+	case "MAGNET_PROCESSING_COOLDOWN", "MAGNET_CANT_BOOTSTRAP", "MAGNET_TOOK_TOO_LONG", "MAGNET_LINKS_REMOVED":
+		category = "transfer_failed"
 	}
 	return NewError(category, "")
 }

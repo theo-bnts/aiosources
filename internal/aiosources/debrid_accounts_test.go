@@ -520,6 +520,37 @@ func TestUnusableAnswerAboutOneTorrentIsNotAnOutage(t *testing.T) {
 	}
 }
 
+func TestAllDebridCooldownAnswersThatTheTorrentIsNotCached(t *testing.T) {
+	ctx, s, conn := testService(t)
+	hash := strings.Repeat("a", 40)
+	c := configureDebrid(t, ctx, s, "alldebrid")
+	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v4.1/magnet/status":
+			fmt.Fprint(w, `{"status":"success","data":{"magnets":[]}}`)
+		case "/v4/magnet/upload":
+			fmt.Fprint(w, `{"status":"success","data":{"magnets":[{"error":{"code":"MAGNET_PROCESSING_COOLDOWN"}}]}}`)
+		default:
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+		}
+	})
+	if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic-key", "movie:example", []string{hash}, c, "playback"); err != nil {
+		t.Fatal("a torrent without peers failed its check", err)
+	}
+	saved, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic-key"), []string{hash}, time.Now().Add(-time.Hour))
+	if err != nil || len(saved) != 1 || saved[0].Cached {
+		t.Fatal("a torrent without peers is not presented as uncached", saved, err)
+	}
+	visitor, err := s.Debrid.checkPublicAD(ctx, "visitor-key", []string{hash})
+	if err != nil || len(visitor) != 1 || visitor[0].Cached {
+		t.Fatal("a visitor got another answer", visitor, err)
+	}
+	var incidents, failed int
+	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.aio_incidents),(SELECT count(*) FROM aiosources.operation_runs WHERE status='failed')`).Scan(&incidents, &failed); err != nil || incidents != 0 || failed != 0 {
+		t.Fatal("a torrent without peers was reported as a failure", incidents, failed, err)
+	}
+}
+
 func TestMaintenanceStartsDueChecksWithoutHoldingEverySlot(t *testing.T) {
 	ctx, s, _ := testService(t)
 	c := configureDebrid(t, ctx, s, "torbox")

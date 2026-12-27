@@ -26,6 +26,8 @@ func TestProviderFailuresKeepSafeCategoriesAndNeverRetainPayloads(t *testing.T) 
 		{"alldebrid", "MAGNET_TOO_LARGE", "file_too_large", 200},
 		{"alldebrid", "MAGNET_INVALID_URI", "invalid_torrent", 200},
 		{"alldebrid", "MAGNET_INVALID_ID", "not_found", 200},
+		{"alldebrid", "MAGNET_PROCESSING_COOLDOWN", "transfer_failed", 200},
+		{"alldebrid", "MAGNET_LINKS_REMOVED", "transfer_failed", 200},
 		{"alldebrid", "MAINTENANCE", "provider_unavailable", 503},
 		{"alldebrid", "AUTH_BAD_APIKEY", "authentication", 200},
 		{"alldebrid", "AUTH_BLOCKED", "address_blocked", 200},
