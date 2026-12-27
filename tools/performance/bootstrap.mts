@@ -123,6 +123,16 @@ try {
     ).rows[0]?.name
   )
     await query('UPDATE aiosources.remote_catalogs SET enabled=false')
+  // These routes name proxies removed above, or bypass the offline one.
+  if (
+    (
+      await query<{ present: boolean }>(
+        `SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='aiosources'
+          AND table_name='network_settings' AND column_name='role_routing') AS present`,
+      )
+    ).rows[0]?.present
+  )
+    await query("UPDATE aiosources.network_settings SET role_routing='{}',user_routing='{}'")
   for (const [table, sql] of [
     ['aiosources.trusted_sessions', 'DELETE FROM aiosources.trusted_sessions'],
     ['aiosources.trusted_users', 'DELETE FROM aiosources.trusted_users'],
