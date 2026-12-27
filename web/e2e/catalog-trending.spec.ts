@@ -500,9 +500,55 @@ test('a rail stays exactly where it is scrolled, through late covers and a visit
   await page.goBack()
   await expect.poll(firstWidth).toBe(150)
   await expect.poll(firstLeft).toBe(-37)
+})
 
-  await page.getByRole('button', { name: 'Scroll Videos left', exact: true }).click()
-  await expect.poll(async () => (await lefts())[0]).toBe(0)
+test('rail arrows continue with the poster cut by the edge at every width', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { rail, releaseCovers } = await openRailWithoutCovers(page)
+  releaseCovers()
+  const right = page.getByRole('button', { name: 'Scroll Videos right', exact: true })
+  const left = page.getByRole('button', { name: 'Scroll Videos left', exact: true })
+  // First and last posters that are entirely visible.
+  const whole = () =>
+    rail.evaluate((node) => {
+      const box = node.getBoundingClientRect()
+      const indexes = Array.from(node.children, (card, index) => {
+        const { left, right } = card.getBoundingClientRect()
+        return left >= box.left && right <= box.right ? index : -1
+      }).filter((index) => index >= 0)
+      return { first: indexes[0], last: indexes.at(-1)! }
+    })
+
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.reload()
+    // Wait for the layout of this window and for the real poster widths.
+    const frame = rail.locator('[data-slot="catalog-card-frame"]').nth(3)
+    await expect
+      .poll(async () => {
+        const box = await frame.boundingBox()
+        return box && box.width / box.height
+      })
+      .toBeCloseTo(0.625, 2)
+    const start = await whole()
+    expect(start.first, `${width}px`).toBe(0)
+    await right.click()
+    await expect.poll(async () => (await whole()).first, `${width}px`).toBe(start.last + 1)
+    const second = await whole()
+    await right.click()
+    await expect.poll(async () => (await whole()).first, `${width}px`).toBe(second.last + 1)
+    await left.click()
+    await expect.poll(whole, `${width}px`).toEqual(second)
+    await left.click()
+    await expect.poll(whole, `${width}px`).toEqual(start)
+  }
+
+  // From a place between two posters, left ends with the one it cuts.
+  await rail.evaluate((node) => (node.scrollLeft = 1000))
+  await expect(left).toBeEnabled()
+  const cut = (await whole()).first - 1
+  await left.click()
+  await expect.poll(async () => (await whole()).last).toBe(cut)
 })
 
 test('public and trusted trending use the dedicated Trending permission under Browse independently of Search', async ({

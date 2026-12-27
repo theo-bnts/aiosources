@@ -374,11 +374,17 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
       Math.min(cardStart(node, card), node.scrollWidth - node.clientWidth)
     // Another click during the scroll continues from the card it was heading to.
     const origin = arrowScroll.current ? position(arrowScroll.current.target) : node.scrollLeft
-    const wanted = origin + direction * Math.max(Math.round(node.clientWidth * 0.8), 280)
-    const gap = (card: Element) => Math.abs(position(card) - wanted)
-    const [first, ...others] = cards.filter((card) => (position(card) - origin) * direction > 4)
-    if (!first) return
-    const target = others.reduce((best, card) => (gap(card) < gap(best) ? card : best), first)
+    const ahead = cards.filter((card) => (position(card) - origin) * direction > 4)
+    const last = ahead.at(-1)
+    if (!last) return
+    // Cards stay visible over the end padding. One more pixel absorbs rounding.
+    const visible = node.clientWidth - parseFloat(getComputedStyle(node).paddingLeft) + 1
+    const end = (card: Element) => cardStart(node, card) + card.clientWidth
+    // Right starts with the first card that was not whole, left ends with the last one.
+    const target =
+      ahead.find((card) =>
+        direction > 0 ? end(card) > origin + visible : end(last) <= position(card) + visible,
+      ) ?? last
 
     const distance = position(target) - node.scrollLeft
     stopArrowScroll()
