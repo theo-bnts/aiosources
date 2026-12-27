@@ -52,6 +52,7 @@ test('Games uses independent settings blocks and the same navigation on desktop 
   await navigation.getByRole('link', { name: 'Files', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Files', exact: true, level: 1 })).toBeVisible()
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+  await navigation.getByRole('button', { name: 'Indexers', exact: true }).click()
   await navigation.getByRole('link', { name: 'Torrents', exact: true }).click()
   await expect(page).toHaveURL(/\/sources\/indexers\/torrents\/statistics$/)
   await expect(page.getByRole('heading', { name: 'Torrents', exact: true, level: 1 })).toBeVisible()

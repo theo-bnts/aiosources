@@ -39,7 +39,7 @@ import {
   hasVisitorPersonalAnnounces,
   hasVisitorPersonalDebrid,
 } from '@/features/connections/lib/public-types'
-import { AppNavigation, navigationStorageKey } from '@/app/shell/app-navigation'
+import { AppNavigation } from '@/app/shell/app-navigation'
 import { useShellNavigation } from './use-shell-navigation'
 
 export function AppShell({
@@ -240,14 +240,6 @@ export function AppShell({
           },
     )
   }, [location.pathname, activeSectionKey, setOpenSections])
-  useEffect(() => {
-    if (publicMode || loginMode) return
-    try {
-      localStorage.setItem(navigationStorageKey, JSON.stringify(openSections))
-    } catch {
-      // Keep the current session usable when browser storage is unavailable.
-    }
-  }, [publicMode, loginMode, openSections])
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 64rem)')
     const closeOnDesktop = (event: MediaQueryListEvent) => {

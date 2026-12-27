@@ -12,7 +12,6 @@ import { usePublicCredential } from '@/features/connections/lib/public-credentia
 import { routes, visitorRoutes } from '@/app/navigation/routes'
 import { resolveVisitorSection, visitorSectionPaths } from '@/features/connections/lib/public-types'
 import { useVisitorConfig } from '@/features/connections/lib/use-visitor-config'
-import { navigationStorageKey } from '@/app/shell/app-navigation'
 import { useLiveUpdates } from '../use-live-updates'
 
 export function useShellNavigation({
@@ -74,20 +73,9 @@ export function useShellNavigation({
     navigationItems(item.children ?? []).includes(activeItem!),
   )
   const activeSectionKey = activeSections.map((item) => item.to).join('|')
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>(() => {
-    let persisted: Record<string, unknown> | null = null
-    try {
-      persisted = JSON.parse(localStorage.getItem(navigationStorageKey) ?? 'null')
-    } catch {
-      // Browser preferences must not prevent access to the console.
-    }
-    return Object.fromEntries(
-      navigationSections(navigationGroups).map((item) => [
-        item.to,
-        activeSections.includes(item) || persisted?.[item.to] === true,
-      ]),
-    )
-  })
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(activeSections.map((item) => [item.to, true])),
+  )
   return {
     publicInfo,
     visitorCredential,

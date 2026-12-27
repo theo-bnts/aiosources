@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 
 test('navigation and page tabs remain coherent on every current and legacy route', async ({
@@ -170,10 +171,7 @@ test('navigation and page tabs remain coherent on every current and legacy route
   }
   await page.goto('/providers')
   const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true })
-  const security = navigation.getByRole('button', { name: 'Security', exact: true })
-  if ((await security.getAttribute('aria-expanded')) === 'true') await security.click()
-  const network = navigation.getByRole('button', { name: 'Network', exact: true })
-  if ((await network.getAttribute('aria-expanded')) === 'true') await network.click()
+  await navigation.getByRole('button', { name: 'Catalogs', exact: true }).click()
   await expect(navigation.getByRole('heading')).toHaveText([
     'Sources',
     'Metadata',
@@ -245,6 +243,32 @@ test('navigation and page tabs remain coherent on every current and legacy route
   await expect(page).toHaveURL(/\/administration\/users$/)
 })
 
+test('menu sections stay open between pages and fold again on reload or in a new tab', async ({
+  page,
+}) => {
+  const expectOpen = async (view: Page, sections: Record<string, boolean>) => {
+    const menu = view.getByRole('navigation', { name: 'Main navigation', exact: true })
+    for (const [name, open] of Object.entries(sections))
+      await expect(menu.getByRole('button', { name, exact: true })).toHaveAttribute(
+        'aria-expanded',
+        String(open),
+      )
+  }
+  await page.goto('/metadata/catalogs/videos/statistics')
+  await expectOpen(page, { Indexers: false, Catalogs: true, Security: false, Network: false })
+  const menu = page.getByRole('navigation', { name: 'Main navigation', exact: true })
+  await menu.getByRole('button', { name: 'Network', exact: true }).click()
+  await menu.getByRole('link', { name: 'Trending', exact: true }).click()
+  await expect(page).toHaveURL(/\/browse\/trending$/)
+  await expectOpen(page, { Indexers: false, Catalogs: true, Security: false, Network: true })
+
+  const newTab = await page.context().newPage()
+  await newTab.goto('/browse/trending')
+  await page.reload()
+  for (const view of [page, newTab])
+    await expectOpen(view, { Indexers: false, Catalogs: false, Security: false, Network: false })
+})
+
 test('mobile navigation and horizontal page tabs retain their current section', async ({
   page,
 }) => {
@@ -304,7 +328,7 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   await navigation.getByRole('button', { name: 'Indexers', exact: true }).click()
   await expect(navigation.getByRole('button', { name: 'Indexers', exact: true })).toHaveAttribute(
     'aria-expanded',
-    'false',
+    'true',
   )
   await navigation.getByRole('button', { name: 'Catalogs', exact: true }).click()
   await navigation.getByRole('link', { name: 'Videos', exact: true }).click()

@@ -9,7 +9,6 @@ import {
   type NavigationItem,
 } from '@/app/shell/navigation-config'
 
-export const navigationStorageKey = 'aiosources.navigation.groups'
 const navigationLinkClassName =
   'group relative flex min-h-(--control-height) items-center gap-3 rounded-2xl px-3 py-2 text-sm transition-colors not-aria-[current=page]:hover:bg-white/[0.06] aria-[current=page]:font-medium aria-[current=page]:text-primary'
 const navigationIconClassName =

@@ -264,10 +264,9 @@ test('workspace saves preserve other provider settings and protect drafts betwee
   await page.getByLabel('Identification interval (seconds)', { exact: true }).fill('180')
   if (page.viewportSize()!.width < 1024)
     await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
-  await page
-    .getByRole('navigation', { name: 'Main navigation', exact: true })
-    .getByRole('link', { name: 'Books', exact: true })
-    .click()
+  const menu = page.getByRole('navigation', { name: 'Main navigation', exact: true })
+  await menu.getByRole('button', { name: 'Catalogs', exact: true }).click()
+  await menu.getByRole('link', { name: 'Books', exact: true }).click()
   const guard = page.getByRole('alertdialog', { name: 'Unsaved changes', exact: true })
   await expect(guard).toBeVisible()
   await guard.getByRole('button', { name: 'Keep editing', exact: true }).click()

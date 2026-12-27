@@ -98,10 +98,9 @@ test('unsaved forms survive navigation, browser Back and reload until explicitly
   server,
 }) => {
   await page.goto('/logs')
-  await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('link', { name: 'Torrents', exact: true })
-    .click()
+  const menu = page.getByRole('navigation', { name: 'Main navigation' })
+  await menu.getByRole('button', { name: 'Indexers', exact: true }).click()
+  await menu.getByRole('link', { name: 'Torrents', exact: true }).click()
   const prompt = page.getByRole('alertdialog')
   const beforeSettings = await page.evaluate(() => history.state.idx)
   await page.getByRole('tab', { name: 'Settings', exact: true }).click()
