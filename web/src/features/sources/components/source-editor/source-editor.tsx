@@ -29,7 +29,9 @@ import {
 } from '@/features/sources/components/source-editor/torznab-capabilities'
 import {
   Tabs,
+  TabsActions,
   TabsContent,
+  TabsIndicator,
   TabsList,
   TabsTrigger,
   tabsListClassName,
@@ -205,14 +207,15 @@ export function SourceEditor({
           }
           className="space-y-4"
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <div className="min-w-[180px] max-w-full flex-1 touch-pan-x overflow-x-auto overflow-y-hidden">
+          <div className="flex min-w-0 flex-col sm:flex-row">
+            <div className="min-w-0 flex-1 touch-pan-x overflow-x-auto overflow-y-hidden">
               <div
                 data-slot="tabs-list"
                 className={tabsListClassName}
                 role="group"
                 aria-label="Definition editor mode"
               >
+                <TabsIndicator />
                 <button
                   type="button"
                   data-slot="tabs-trigger"
@@ -239,9 +242,9 @@ export function SourceEditor({
                 </button>
               </div>
             </div>
-            {mode === 'json' && jsonActions && (
-              <div className="flex shrink-0 flex-wrap gap-2">{jsonActions}</div>
-            )}
+            <TabsActions className="max-sm:not-empty:pt-3 max-sm:not-empty:pl-0">
+              {mode === 'json' && jsonActions}
+            </TabsActions>
           </div>
           {drafts.size > 0 && (
             <p className="notice notice-warning" role="status">

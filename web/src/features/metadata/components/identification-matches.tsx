@@ -6,7 +6,7 @@ import {
   identificationCorrespondencesPath,
   identificationResultsPath,
 } from '@/app/navigation/metadata-navigation'
-import { tabsListClassName, tabsTriggerClassName } from '@/components/ui/tabs'
+import { TabsIndicator, tabsListClassName, tabsTriggerClassName } from '@/components/ui/tabs'
 
 export type IdentificationMatchesView = 'results' | 'correspondences'
 
@@ -27,6 +27,7 @@ export function IdentificationMatchesLayout({
           role="group"
           aria-label="Matches view"
         >
+          <TabsIndicator />
           <button
             type="button"
             data-slot="tabs-trigger"

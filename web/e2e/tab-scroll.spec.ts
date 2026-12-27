@@ -351,7 +351,8 @@ test('desktop disables horizontal tab swipe and mouse-drag scrolling', async ({ 
     .click()
   const scroller = page.locator('[data-slot="tabs-scroll"]').last()
   const box = (await scroller.boundingBox())!
-  await page.mouse.move(box.x + box.width - 20, box.y + box.height / 2)
+  // Start on a fully visible tab: pressing one that the edge cuts scrolls it into view.
+  await scroller.getByRole('tab', { name: 'Pagination', exact: true }).hover()
   await page.mouse.down()
   await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 6 })
   await expect(scroller).not.toHaveAttribute('data-dragging', 'true')

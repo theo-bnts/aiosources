@@ -1,5 +1,7 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { glide } from '@/lib/glide'
+import { ActiveIndicator } from '@/components/ui/active-indicator'
 import {
   MOBILE_TAB_SWIPE_QUERY,
   canScrollElementInDirection,
@@ -84,11 +86,21 @@ function Tabs({
 }
 
 const tabsListClassName =
-  'inline-flex h-(--control-height) min-w-full w-max items-center justify-start rounded-2xl bg-black/26 p-[3px] text-muted-foreground'
+  'relative inline-flex h-(--control-height) min-w-full w-max items-center justify-start rounded-2xl bg-black/26 p-[3px]'
+
+function TabsIndicator() {
+  return (
+    <ActiveIndicator
+      active='[data-slot="tabs-trigger"][data-state="active"]'
+      className="rounded-[13px] [:has(>[data-state=active]:disabled)>&]:opacity-50"
+    />
+  )
+}
 
 function TabsList({
   className,
   containerClassName,
+  children,
   ref,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> & { containerClassName?: string }) {
@@ -104,32 +116,37 @@ function TabsList({
   )
   React.useEffect(() => {
     const element = list.current
-    if (!element) return
+    const scroller = viewport.current
+    if (!element || !scroller) return
     const revealActiveTab = () => {
       const active = element.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
       if (!active) return
-      const scroller = viewport.current ?? element
-      const boundary = scroller.getBoundingClientRect()
-      const tab = active.getBoundingClientRect()
-      const left = tab.left - boundary.left - scroller.clientLeft
-      const right = tab.right - boundary.left - scroller.clientLeft - scroller.clientWidth
+      const left = active.offsetLeft - scroller.scrollLeft
+      const right = left + active.offsetWidth - scroller.clientWidth
       // Scroll only this bar: selecting a tab must not move the document.
       if (left < 0) scroller.scrollLeft += left
-      else if (right > 0) scroller.scrollLeft += right
+      // A tab wider than the bar keeps its start visible.
+      else if (right > 0) scroller.scrollLeft += Math.min(left, right)
       markHiddenTabs()
     }
     // Fade the side where more tabs can be reached.
     const markHiddenTabs = () => {
-      const scroller = viewport.current
-      if (!scroller) return
-      const { scrollLeft, clientWidth, scrollWidth } = scroller
+      const { scrollLeft, clientWidth } = scroller
       scroller.toggleAttribute('data-more-left', scrollLeft > 1)
-      scroller.toggleAttribute('data-more-right', scrollLeft + clientWidth < scrollWidth - 1)
+      scroller.toggleAttribute(
+        'data-more-right',
+        scrollLeft + clientWidth < element.offsetWidth - 1,
+      )
+    }
+    const followSelection = () => {
+      const seen = element.getBoundingClientRect().left
+      revealActiveTab()
+      const moved = seen - scroller.getBoundingClientRect().left + scroller.scrollLeft
+      if (Math.abs(moved) >= 1) glide(element, { translate: `${moved}px` })
     }
     revealActiveTab()
-    const scroller = viewport.current
-    scroller?.addEventListener('scroll', markHiddenTabs, { passive: true })
-    const selection = new MutationObserver(revealActiveTab)
+    scroller.addEventListener('scroll', markHiddenTabs, { passive: true })
+    const selection = new MutationObserver(followSelection)
     selection.observe(element, {
       childList: true,
       subtree: true,
@@ -138,12 +155,12 @@ function TabsList({
     })
     const size = new ResizeObserver(revealActiveTab)
     size.observe(element)
-    if (viewport.current) size.observe(viewport.current)
+    size.observe(scroller)
     for (const tab of element.querySelectorAll('[role="tab"]')) size.observe(tab)
     return () => {
       selection.disconnect()
       size.disconnect()
-      scroller?.removeEventListener('scroll', markHiddenTabs)
+      scroller.removeEventListener('scroll', markHiddenTabs)
     }
   }, [])
   return (
@@ -161,13 +178,16 @@ function TabsList({
         data-slot="tabs-list"
         className={cn(tabsListClassName, className)}
         {...props}
-      />
+      >
+        <TabsIndicator />
+        {children}
+      </TabsPrimitive.List>
     </div>
   )
 }
 
 const tabsTriggerClassName =
-  "relative inline-flex h-full min-h-[calc(var(--control-height)-6px)] shrink-0 flex-1 items-center justify-center gap-1.5 rounded-[13px] border border-transparent px-3 py-1 text-sm font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color,box-shadow,opacity] hover:text-foreground focus-visible:ring-[2px] focus-visible:ring-ring/60 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-white/11 data-[state=active]:text-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+  "relative inline-flex h-full min-h-[calc(var(--control-height)-6px)] shrink-0 flex-1 items-center justify-center gap-1.5 rounded-[13px] border border-transparent px-3 py-1 text-sm whitespace-nowrap transition-[color,background-color,box-shadow,opacity] not-data-[state=active]:hover:bg-white/[0.06] focus-visible:ring-[2px] focus-visible:ring-ring/60 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=active]:text-primary sm:gap-3 [&_svg]:pointer-events-none [&_svg]:text-muted-foreground/85 [&_svg]:transition-colors hover:[&_svg]:text-foreground data-[state=active]:[&_svg]:text-primary [&_svg:not([class*='size-'])]:size-4 sm:[&_svg:not([class*='size-'])]:size-[19px]"
 
 function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (
@@ -177,6 +197,31 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
       className={cn(tabsTriggerClassName, className)}
       {...props}
     />
+  )
+}
+
+/** Buttons beside a tab bar, which makes room for them gradually. */
+function TabsActions({ className, ...props }: React.ComponentProps<'div'>) {
+  const room = React.useRef<HTMLDivElement>(null)
+  React.useLayoutEffect(() => {
+    const element = room.current
+    if (!element?.firstElementChild) return
+    const size = new ResizeObserver(([content]) => {
+      const from = { width: `${element.getBoundingClientRect().width}px` }
+      element.style.width = `${content.borderBoxSize[0].inlineSize}px`
+      glide(element, from)
+    })
+    size.observe(element.firstElementChild, { box: 'border-box' })
+    return () => size.disconnect()
+  }, [])
+  return (
+    // The extra pixels on the right keep the focus ring of the last button visible.
+    <div ref={room} className="-mr-1 shrink-0 overflow-x-clip">
+      <div
+        className={cn('toolbar w-max pr-1 not-empty:pl-3 *:animate-appear', className)}
+        {...props}
+      />
+    </div>
   )
 }
 
@@ -291,4 +336,13 @@ function TabsContent({
   )
 }
 
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListClassName, tabsTriggerClassName }
+export {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsIndicator,
+  TabsActions,
+  TabsContent,
+  tabsListClassName,
+  tabsTriggerClassName,
+}

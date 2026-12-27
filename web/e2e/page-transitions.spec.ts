@@ -1,4 +1,69 @@
+import type { Locator } from '@playwright/test'
 import { test, expect } from './fixtures'
+
+// Every frame of a tab bar, as seen on screen, until it stays still after a change.
+function recordTabBar(bar: Locator) {
+  return bar.evaluate(async (list) => {
+    const view = list.parentElement!
+    const box = (element: Element) => {
+      const { left, width } = element.getBoundingClientRect()
+      return { left: left - view.getBoundingClientRect().left, width }
+    }
+    const read = () => ({
+      bar: box(view).width,
+      highlight: box(list.querySelector('[data-slot="active-indicator"]')!),
+      active: box(list.querySelector('[data-slot="tabs-trigger"][data-state="active"]')!),
+      selected: list.querySelector('[data-state="active"]')!.textContent,
+    })
+    const frames = [read()]
+    let still = 0
+    while (still < 20) {
+      await new Promise(requestAnimationFrame)
+      const frame = read()
+      const same = JSON.stringify(frame) === JSON.stringify(frames.at(-1))
+      still = same && frame.selected !== frames[0].selected ? still + 1 : 0
+      if (!same) frames.push(frame)
+    }
+    return frames
+  })
+}
+
+for (const width of [1440, 320]) {
+  test(`the highlight and the room for buttons change gradually at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/sources/remote-catalogs/statistics')
+    const bar = page.getByRole('tablist', { name: 'Remote catalogs views', exact: true })
+    const tab = (name: string) => bar.getByRole('tab', { name, exact: true })
+    await expect(tab('Statistics')).toHaveAttribute('aria-selected', 'true')
+    await page.evaluate(() => document.fonts.ready)
+
+    for (const name of ['Settings', 'Statistics']) {
+      const recording = recordTabBar(bar)
+      await tab(name).click()
+      const frames = await recording
+      const first = frames[0]
+      const last = frames.at(-1)!
+      expect(last.selected).toBe(name)
+      expect(Math.abs(last.highlight.left - last.active.left)).toBeLessThan(1)
+      expect(Math.abs(last.highlight.width - last.active.width)).toBeLessThan(1)
+      // The start of the active tab is visible, even when the bar is narrower than the tab.
+      expect(last.active.left).toBeGreaterThan(-1)
+      // The bar only shrinks for the button, or only grows without it, through several widths.
+      const grows = name === 'Statistics' ? 1 : -1
+      const steps = frames.slice(1).map((frame, index) => (frame.bar - frames[index].bar) * grows)
+      expect((last.bar - first.bar) * grows).toBeGreaterThan(50)
+      expect(Math.min(...steps)).toBeGreaterThan(-1)
+      expect(steps.filter((step) => step > 1).length).toBeGreaterThan(3)
+    }
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const recording = recordTabBar(bar)
+    await tab('History').click()
+    expect((await recording).length).toBeLessThan(6)
+  })
+}
 
 test('the menu highlight glides to the page that opens', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

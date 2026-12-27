@@ -6,7 +6,7 @@ import { Outlet, useLocation } from 'react-router'
 import { usePageTabNavigate } from '@/app/navigation/page-tabs'
 import { prefetchRoute } from '@/app/navigation/route-prefetch'
 import { PageHeaderVisibility } from '@/components/common'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsActions, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageActionsTarget } from '@/components/page-actions'
 
 type WorkspaceTab = { path: string; matches?: readonly string[]; label: string; icon: Icon }
@@ -36,7 +36,7 @@ export function WorkspaceLayout({ title, tabs }: { title: string; tabs: Workspac
         tabs={tabs}
         current={current.path}
         onSelect={navigate}
-        actions={<div ref={setActions} className="toolbar shrink-0 empty:hidden" />}
+        actions={<TabsActions ref={setActions} />}
       >
         <PageActionsTarget.Provider value={rootView ? actions : null}>
           <PageHeaderVisibility.Provider value={headerVisibility}>
@@ -71,7 +71,7 @@ export function WorkspaceTabs({
         if (value !== current) onSelect(value)
       }}
     >
-      <div className="flex min-w-0 items-start gap-3" data-workspace-toolbar>
+      <div className="flex min-w-0 items-start" data-workspace-toolbar>
         <TabsList aria-label={`${title} views`} containerClassName="flex-1">
           {tabs.map((tab) => (
             <TabsTrigger
