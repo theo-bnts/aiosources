@@ -288,16 +288,14 @@ export function AppShell({
   }
   const pageName = activeItem?.label ?? (loginMode ? 'Sign in' : undefined)
   useDocumentTitle('page', pageName)
-  const branding = (name = 'AIOSources') => (
+  const branding = (
     <>
       <DatabaseIcon
         size={24}
         aria-hidden="true"
         className="shrink-0 text-primary drop-shadow-[0_0_12px_rgb(var(--accent-glow)/0.3)]"
       />
-      <span className="min-w-0 truncate text-2xl leading-tight font-semibold tracking-tight">
-        {name}
-      </span>
+      <span className="text-2xl leading-none font-semibold tracking-tight">AIOSources</span>
     </>
   )
   const openFromNavigation = (
@@ -405,7 +403,7 @@ export function AppShell({
         Skip to content
       </a>
       <aside className="glass-chrome fixed top-[calc(0.75rem+var(--safe-top))] bottom-[calc(0.75rem+var(--safe-bottom))] left-[calc(0.75rem+var(--safe-left))] z-30 hidden w-60 flex-col overflow-clip rounded-2xl backdrop-blur-md lg:flex">
-        <div className="flex h-16 shrink-0 items-center gap-3 px-5">{branding()}</div>
+        <div className="flex h-16 shrink-0 items-center gap-3 px-5">{branding}</div>
         <AppNavigation {...navigationProps} />
         {renderFooter(false)}
       </aside>
@@ -462,7 +460,7 @@ export function AppShell({
                 mobileOpen ? 'rounded-t-2xl' : 'rounded-2xl',
               )}
             >
-              <span className="flex min-w-0 items-center gap-3">{branding(pageName)}</span>
+              <span className="flex items-center gap-3">{branding}</span>
               <CaretDownIcon
                 size={18}
                 aria-hidden="true"

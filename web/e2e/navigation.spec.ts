@@ -248,10 +248,9 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   await page.goto('/addon')
   const header = page.locator('[data-app-header]')
   const collapsedHeaderBox = (await header.boundingBox())!
-  // The bar names the open page: nothing else does on a phone.
-  const logo = header.getByText('Stremio', { exact: true }).first()
+  const logo = header.getByText('AIOSources', { exact: true })
   const collapsedLogoBox = (await logo.boundingBox())!
-  // Logo and page title sit on the left with the expand chevron on the right, staying anchored when unfolded.
+  // Logo and app name sit on the left with the expand chevron on the right, staying anchored when unfolded.
   expect(collapsedLogoBox.x).toBeLessThan(collapsedHeaderBox.x + collapsedHeaderBox.width / 3)
   const chevron = header.locator('button[aria-controls="mobile-navigation-panel"] > svg')
   const collapsedChevronBox = (await chevron.boundingBox())!
@@ -358,14 +357,9 @@ test('mobile navigation and horizontal page tabs retain their current section', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-test('the phone header and the browser title tell pages, tabs and records apart', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  const header = page.locator('[data-app-header]')
+test('the browser title tells pages, tabs and records apart', async ({ page }) => {
   for (const name of ['Videos', 'Games']) {
     await page.goto(`/metadata/catalogs/${name.toLowerCase()}/statistics`)
-    await expect(header.getByText(name, { exact: true }).first()).toBeInViewport()
     await expect(page).toHaveTitle(`Statistics · ${name} · AIOSources`)
   }
   await page.getByRole('tab', { name: 'History', exact: true }).click()
