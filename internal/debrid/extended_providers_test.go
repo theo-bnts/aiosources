@@ -337,6 +337,21 @@ func TestPremiumizeBatchOrderAndExactEpisodeSelection(t *testing.T) {
 	}
 }
 
+func TestPremiumizeTransferListIsRecordedAsInventory(t *testing.T) {
+	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/transfer/list" {
+			t.Error("unexpected provider request", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"status":"success","transfers":[{"id":"known","status":"running"}]}`)
+	})
+	r, _ := release.ParseID("tt123", "movie")
+	history := &CallLog{}
+	_, err := p.pmPrepare(WithRecorder(t.Context(), history), "synthetic-key", strings.Repeat("a", 40), "unused", r, false, "known", func(string) error { t.Fatal("unexpected transfer"); return nil })
+	if calls := history.Calls(); !errors.Is(err, ErrPending) || len(calls) != 1 || calls[0].Phase != "provider_inventory" {
+		t.Fatalf("transfer list call: %+v %v", calls, err)
+	}
+}
+
 func TestDebridLinkCachedOnlySendsHashWithoutTrackerAndUsesReadyFile(t *testing.T) {
 	hash := strings.Repeat("a", 40)
 	p := extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {

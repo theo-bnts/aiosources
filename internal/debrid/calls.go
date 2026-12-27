@@ -41,7 +41,7 @@ func recordProviderCall(ctx context.Context, path string, status int, started ti
 	switch path {
 	case "torrents/checkcached", "cache/check":
 		phase = "provider_availability"
-	case "v4.1/magnet/status", "torrents":
+	case "v4.1/magnet/status", "torrents", "transfer/list":
 		phase = "provider_inventory"
 	case "v4/magnet/upload", "torrents/addMagnet", "seedbox/add", "torrents/add", "transfer/create":
 		phase = "provider_add"
