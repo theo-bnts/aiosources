@@ -17,7 +17,6 @@ import {
 } from '@/app/shell/interface-preferences'
 import { AboutDialog, AboutDialogTrigger } from '@/app/shell/about-dialog'
 import {
-  Suspense,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -34,7 +33,7 @@ import { routes } from '@/app/navigation/routes'
 import { api, ApiError, expireSession } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { ErrorNotice, Loading, PageHeadingLevel, PageHeaderVisibility } from '@/components/common'
+import { ErrorNotice, PageHeadingLevel, PageHeaderVisibility } from '@/components/common'
 import {
   hasVisitorDebridTab,
   hasVisitorPersonalAnnounces,
@@ -505,17 +504,9 @@ export function AppShell({
           <h1 className="sr-only">{pageName ?? 'AIOSources'}</h1>
           <PageHeadingLevel.Provider value={2}>
             <PageHeaderVisibility.Provider value={headerVisibility}>
-              <Suspense
-                fallback={
-                  <div className="page">
-                    <Loading label="Loading page" />
-                  </div>
-                }
-              >
-                <UnsavedChangesScope.Provider value={null}>
-                  {children ?? <Outlet />}
-                </UnsavedChangesScope.Provider>
-              </Suspense>
+              <UnsavedChangesScope.Provider value={null}>
+                {children ?? <Outlet />}
+              </UnsavedChangesScope.Provider>
             </PageHeaderVisibility.Provider>
           </PageHeadingLevel.Provider>
         </main>

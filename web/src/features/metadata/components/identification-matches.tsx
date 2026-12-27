@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { LinkIcon, ListChecksIcon } from '@phosphor-icons/react'
 import { usePageTabNavigate } from '@/app/navigation/page-tabs'
 import { prefetchRoute } from '@/app/navigation/route-prefetch'
@@ -6,7 +6,6 @@ import {
   identificationCorrespondencesPath,
   identificationResultsPath,
 } from '@/app/navigation/metadata-navigation'
-import { Loading } from '@/components/common'
 import { tabsListClassName, tabsTriggerClassName } from '@/components/ui/tabs'
 
 export type IdentificationMatchesView = 'results' | 'correspondences'
@@ -62,9 +61,7 @@ export function IdentificationMatchesLayout({
           </button>
         </div>
       </div>
-      <div className="min-w-0 [&_.page]:p-0">
-        <Suspense fallback={<Loading label="Loading view" />}>{children}</Suspense>
-      </div>
+      <div className="min-w-0 [&_.page]:p-0">{children}</div>
     </div>
   )
 }

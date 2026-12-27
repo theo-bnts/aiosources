@@ -41,6 +41,15 @@
   --radius-lg: 1rem;
   --radius-xl: 1rem;
   --radius-2xl: 1rem;
+  /* A short wait shows nothing: a placeholder that leaves at once reads as a flash. */
+  --animate-skeleton:
+    appear 150ms ease-out 300ms backwards, pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 500ms infinite;
+  --animate-loading: appear 150ms ease-out 300ms backwards, spin 1s linear infinite;
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 :root {

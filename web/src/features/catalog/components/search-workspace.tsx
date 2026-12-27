@@ -1,6 +1,6 @@
 import { WorkspaceTabs } from '@/app/navigation/workspace-layout'
 import { DownloadSimpleIcon, GearSixIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
-import { Suspense, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { routes } from '@/app/navigation/routes'
 import { params } from '@/lib/api'
@@ -10,7 +10,6 @@ import {
   catalogTorrentsPath,
   usePublicSearch,
 } from '@/features/catalog/lib/public-search'
-import { Loading } from '@/components/common'
 
 export function SearchWorkspace({ children }: { children?: ReactNode }) {
   const visitor = usePublicSearch()
@@ -40,7 +39,7 @@ export function SearchWorkspace({ children }: { children?: ReactNode }) {
   return (
     <div ref={containerRef} className="page">
       <WorkspaceTabs title="Search" tabs={tabs} current={current} onSelect={switchTab}>
-        <Suspense fallback={<Loading label="Loading Search" />}>{children ?? <Outlet />}</Suspense>
+        {children ?? <Outlet />}
       </WorkspaceTabs>
     </div>
   )

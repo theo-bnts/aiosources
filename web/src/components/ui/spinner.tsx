@@ -7,7 +7,11 @@ export function Spinner({ label, className }: { label?: string; className?: stri
       role={label ? 'status' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className={cn('inline-block size-4 shrink-0 motion-safe:animate-spin', className)}
+      className={cn(
+        'inline-block size-4 shrink-0',
+        label ? 'animate-loading' : 'motion-safe:animate-spin',
+        className,
+      )}
     />
   )
 }

@@ -7,7 +7,7 @@ import {
   type ComponentType,
 } from 'react'
 
-import { Spinner } from '@/components/ui/spinner'
+import { Loading } from '@/components/common'
 import {
   PRIMARY_ADMIN_ROUTE_CHUNKS,
   resolveRouteChunkKey,
@@ -50,30 +50,20 @@ function createModuleLoader<M extends Record<string, unknown>>(
   }
 }
 
+const placeholder = createElement(
+  'div',
+  { className: 'page' },
+  createElement(Loading, { label: 'Loading page' }),
+)
+
+// A Suspense fallback stays for at least 300 ms once shown, which also delays the
+// first query. A local placeholder leaves as soon as the module arrives.
 function preloadableComponent<
   M extends Record<string, unknown>,
   K extends keyof M,
   C extends ComponentType<any> = M[K] extends ComponentType<any> ? M[K] : ComponentType<any>,
 >(loader: ModuleLoader<M>, exportName: K): ComponentType<ComponentProps<C>> {
-  const Lazy = lazy(() => loader.load().then((mod) => ({ default: mod[exportName] as C })))
-  function Preloadable(props: ComponentProps<C>) {
-    const mod = loader.get()
-    if (mod) return createElement(mod[exportName] as C, props)
-    return createElement(Lazy, props)
-  }
-  Preloadable.displayName = `Preloadable(${String(exportName)})`
-  return Preloadable
-}
-
-// When the session resolves just before the statistics chunk, a second
-// Suspense fallback can delay the first query by about 300 ms. Keep the
-// placeholder local so the query starts as soon as the module arrives.
-function statisticsPage<
-  M extends Record<string, unknown>,
-  K extends keyof M,
-  C extends ComponentType<any> = M[K] extends ComponentType<any> ? M[K] : ComponentType<any>,
->(loader: ModuleLoader<M>, exportName: K): ComponentType<ComponentProps<C>> {
-  return function StatisticsPage(props: ComponentProps<C>) {
+  return function Preloadable(props: ComponentProps<C>) {
     const [mod, setMod] = useState(loader.get)
     useEffect(() => {
       if (mod) return
@@ -83,13 +73,7 @@ function statisticsPage<
         }),
       )
     }, [mod])
-    return mod
-      ? createElement(mod[exportName] as C, props)
-      : createElement(
-          'div',
-          { className: 'flex min-h-32 items-center justify-center text-muted-foreground' },
-          createElement(Spinner, { label: 'Loading view' }),
-        )
+    return mod ? createElement(mod[exportName] as C, props) : placeholder
   }
 }
 
@@ -195,18 +179,18 @@ const routeLoaders: Record<RouteChunkKey, () => void> = {
   alerts: alertsModule.preload,
 }
 
-export const SourceStatisticsPage = statisticsPage(statisticsModule, 'SourceStatisticsPage')
+export const SourceStatisticsPage = preloadableComponent(statisticsModule, 'SourceStatisticsPage')
 export const ActiveAlertsPage = preloadableComponent(alertsModule, 'ActiveAlertsPage')
 export const NotificationChannelsPage = preloadableComponent(
   alertsModule,
   'NotificationChannelsPage',
 )
-export const AIOStatisticsPage = statisticsPage(statisticsModule, 'AIOStatisticsPage')
+export const AIOStatisticsPage = preloadableComponent(statisticsModule, 'AIOStatisticsPage')
 export const ProvidersPage = preloadableComponent(providersModule, 'ProvidersPage')
 export const ProviderEditor = preloadableComponent(editorModule, 'ProviderEditor')
 export const RunsPage = preloadableComponent(runsModule, 'RunsPage')
 export const RunDetailPage = preloadableComponent(runDetailModule, 'RunDetailPage')
-export const FilesStatisticsPage = statisticsPage(filesStatisticsModule, 'default')
+export const FilesStatisticsPage = preloadableComponent(filesStatisticsModule, 'default')
 export const TorrentsPage = preloadableComponent(explorerModule, 'TorrentsPage')
 export const RawDetailPage = preloadableComponent(rawRecordModule, 'RawDetailPage')
 export const MatchingDiagnostics = preloadableComponent(
@@ -217,11 +201,14 @@ export const ReleaseCorrespondences = preloadableComponent(
   releaseCorrespondencesModule,
   'ReleaseCorrespondences',
 )
-export const IdentificationStatistics = statisticsPage(
+export const IdentificationStatistics = preloadableComponent(
   identificationStatisticsModule,
   'IdentificationStatistics',
 )
-export const StremioStatisticsPage = statisticsPage(stremioHistoryModule, 'StremioStatisticsPage')
+export const StremioStatisticsPage = preloadableComponent(
+  stremioHistoryModule,
+  'StremioStatisticsPage',
+)
 export const StremioHistoryPage = preloadableComponent(stremioHistoryModule, 'StremioHistoryPage')
 export const StremioRequestPage = preloadableComponent(stremioHistoryModule, 'StremioRequestPage')
 export const LogsPage = preloadableComponent(logsModule, 'LogsPage')
@@ -229,18 +216,21 @@ export const NetworkPage = preloadableComponent(networkModule, 'NetworkPage')
 export const NetworkRoutingPage = preloadableComponent(networkModule, 'NetworkRoutingPage')
 export const IncomingNetworkPage = preloadableComponent(incomingNetworkModule, 'default')
 export const SharingPage = preloadableComponent(sharingModule, 'default')
-export const SharedCatalogStatisticsPage = statisticsPage(
+export const SharedCatalogStatisticsPage = preloadableComponent(
   sharingModule,
   'SharedCatalogStatisticsPage',
 )
 export const RemotesPage = preloadableComponent(remotesModule, 'default')
-export const RemoteStatisticsPage = statisticsPage(remoteStatisticsModule, 'RemoteStatisticsPage')
+export const RemoteStatisticsPage = preloadableComponent(
+  remoteStatisticsModule,
+  'RemoteStatisticsPage',
+)
 export const TrustedUsersPage = preloadableComponent(trustedUsersModule, 'default')
 export const TorznabPage = preloadableComponent(torznabModule, 'default')
-export const HealthPage = statisticsPage(healthModule, 'HealthPage')
+export const HealthPage = preloadableComponent(healthModule, 'HealthPage')
 export const StorageSettingsPage = preloadableComponent(healthModule, 'StorageSettingsPage')
 export const SecuritySecretsPage = preloadableComponent(securityModule, 'SecuritySecretsPage')
-export const SecurityAntivirusStatisticsPage = statisticsPage(
+export const SecurityAntivirusStatisticsPage = preloadableComponent(
   securityModule,
   'SecurityAntivirusStatisticsPage',
 )
@@ -269,8 +259,13 @@ export const OperationDetailPage = preloadableComponent(
   operationHistoryModule,
   'OperationDetailPage',
 )
-export const PublicEntry = preloadableComponent(publicEntryModule, 'PublicEntry')
-export const TrustedEntry = preloadableComponent(trustedEntryModule, 'TrustedEntry')
+// These hold the whole shell, so the session gate shows their placeholder.
+export const PublicEntry = lazy(() =>
+  publicEntryModule.load().then((mod) => ({ default: mod.PublicEntry })),
+)
+export const TrustedEntry = lazy(() =>
+  trustedEntryModule.load().then((mod) => ({ default: mod.TrustedEntry })),
+)
 
 function prefetchChunk(key: RouteChunkKey) {
   routeLoaders[key]()

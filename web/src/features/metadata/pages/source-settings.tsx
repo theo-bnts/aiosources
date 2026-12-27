@@ -6,7 +6,7 @@ import { MusicImportFilters } from '@/features/metadata/components/music-import-
 import { SettingsSections } from '@/features/settings/components/settings-sections'
 import { RuntimeSettingsPanel } from '@/features/settings/components/runtime-settings'
 import { routes } from '@/app/navigation/routes'
-import { Suspense, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Loading, ErrorNotice } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -581,15 +581,13 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
       )}
       {section === 'stremio' && (
         <>
-          <Suspense fallback={<Loading label="Loading Stremio connections" />}>
-            <SharingPage
-              format="stremio"
-              services={[
-                ...debridProviders.filter((provider) => config[provider.secret]),
-                { id: 'direct', name: 'Direct torrents' },
-              ]}
-            />
-          </Suspense>
+          <SharingPage
+            format="stremio"
+            services={[
+              ...debridProviders.filter((provider) => config[provider.secret]),
+              { id: 'direct', name: 'Direct torrents' },
+            ]}
+          />
           <SettingsSections>
             <RuntimeSettingsPanel section="stremio" />
           </SettingsSections>

@@ -1,5 +1,5 @@
 import { ShieldCheckIcon } from '@phosphor-icons/react'
-import { Suspense, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { ActiveAlertsPage } from '@/app/navigation/route-prefetch'
 import { resolveVisitorSection } from '@/features/connections/lib/public-types'
@@ -76,17 +76,7 @@ export function VisitorEntry({
       <PublicSharedCatalogEntry key={access.catalog_revision} trusted={trusted} info={access} />,
     )
   if (section === 'alerts' && trusted)
-    return layout(
-      <Suspense
-        fallback={
-          <div className="page">
-            <Loading label="Loading alerts" />
-          </div>
-        }
-      >
-        <ActiveAlertsPage trusted trustedInfo={access} />
-      </Suspense>,
-    )
+    return layout(<ActiveAlertsPage trusted trustedInfo={access} />)
   return layout(
     section === 'torznab' ? (
       <PublicTorznabEntry info={access} options={torznabOptions} setOptions={setTorznabOptions} />

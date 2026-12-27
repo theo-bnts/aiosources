@@ -1,5 +1,5 @@
 import { CloudCheckIcon } from '@phosphor-icons/react'
-import { Suspense, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Link, useLocation } from 'react-router'
 import { usePublicCredential } from '@/features/connections/lib/public-credentials'
 import { randomID } from '@/lib/random-id'
@@ -12,7 +12,7 @@ import {
   CatalogTrendingPage,
 } from '@/app/navigation/route-prefetch'
 import { Button } from '@/components/ui/button'
-import { Empty, Loading } from '@/components/common'
+import { Empty } from '@/components/common'
 import { SearchWorkspace } from '@/features/catalog/components/search-workspace'
 import type { PublicInfo } from '@/features/connections/lib/public-types'
 
@@ -73,16 +73,10 @@ export function PublicSearchEntry({ info }: { info: PublicInfo }) {
     )
   return (
     <PublicSearchContext value={contextValue}>
-      {isTrending || id ? (
-        <Suspense
-          fallback={
-            <div className="page">
-              <Loading label={isTrending ? 'Loading Trending' : 'Loading Search'} />
-            </div>
-          }
-        >
-          {isTrending ? <CatalogTrendingPage /> : <CatalogTitlePage publicID={id} />}
-        </Suspense>
+      {isTrending ? (
+        <CatalogTrendingPage />
+      ) : id ? (
+        <CatalogTitlePage publicID={id} />
       ) : (
         <SearchWorkspace>
           {location.pathname === r.searchTorrents ? <CatalogTorrentsPage /> : <CatalogSearchPage />}

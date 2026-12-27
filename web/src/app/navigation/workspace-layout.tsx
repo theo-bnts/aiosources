@@ -1,11 +1,11 @@
 import { useDocumentTitle } from '@/lib/document-title'
 import type { ReactNode } from 'react'
-import { Suspense, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Icon } from '@phosphor-icons/react'
 import { Outlet, useLocation } from 'react-router'
 import { usePageTabNavigate } from '@/app/navigation/page-tabs'
 import { prefetchRoute } from '@/app/navigation/route-prefetch'
-import { Loading, PageHeaderVisibility } from '@/components/common'
+import { PageHeaderVisibility } from '@/components/common'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PageActionsTarget } from '@/components/page-actions'
 
@@ -40,9 +40,7 @@ export function WorkspaceLayout({ title, tabs }: { title: string; tabs: Workspac
       >
         <PageActionsTarget.Provider value={rootView ? actions : null}>
           <PageHeaderVisibility.Provider value={headerVisibility}>
-            <Suspense fallback={<Loading label="Loading view" />}>
-              <Outlet />
-            </Suspense>
+            <Outlet />
           </PageHeaderVisibility.Provider>
         </PageActionsTarget.Provider>
       </WorkspaceTabs>
