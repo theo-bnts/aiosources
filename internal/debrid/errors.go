@@ -96,15 +96,15 @@ func providerResponseError(raw json.RawMessage) *Error {
 		category = "authentication"
 	case "AUTH_BLOCKED", "NO_SERVER", "MAGNET_NO_SERVER":
 		category = "address_blocked"
-	case "MAGNET_TOO_MANY", "MAGNET_TOO_MANY_ACTIVE", "LINK_TOO_MANY_DOWNLOADS", "LINK_HOST_LIMIT_REACHED", "FREE_TRIAL_LIMIT_REACHED", "MONTHLY_LIMIT", "ACTIVE_LIMIT", "DAILY_LIMIT", "CONCURRENT_LIMIT", "DIFF_ISSUE":
+	case "MAGNET_TOO_MANY", "MAGNET_TOO_MANY_ACTIVE", "LINK_TOO_MANY_DOWNLOADS", "LINK_HOST_LIMIT_REACHED", "FREE_TRIAL_LIMIT_REACHED", "MONTHLY_LIMIT", "ACTIVE_LIMIT", "DAILY_LIMIT", "DAILY_BANDWIDTH_LIMIT_EXCEEDED", "CONCURRENT_LIMIT", "DIFF_ISSUE":
 		category = "account_limit"
 	case "MUST_BE_PREMIUM", "MAGNET_MUST_BE_PREMIUM", "FREE_TRIAL_EXPIRED", "PLAN_RESTRICTED_FEATURE":
 		category = "subscription"
 	case "COOLDOWN_LIMIT", "RATE_LIMIT":
 		category = "rate_limit"
-	case "MAINTENANCE", "MAGNET_INTERNAL_ERROR", "MAGNET_UPLOAD_FAILED", "LINK_HOST_UNAVAILABLE", "LINK_HOST_FULL", "LINK_TEMPORARY_UNAVAILABLE", "DATABASE_ERROR", "NO_SERVERS_AVAILABLE_ERROR", "DOWNLOAD_SERVER_ERROR", "SEARCH_ERROR":
+	case "MAINTENANCE", "LINK_HOST_UNAVAILABLE", "LINK_HOST_FULL", "DATABASE_ERROR", "NO_SERVERS_AVAILABLE_ERROR", "DOWNLOAD_SERVER_ERROR", "SEARCH_ERROR":
 		category = "provider_unavailable"
-	case "MAGNET_INVALID_URI", "MAGNET_INVALID_FILE", "MAGNET_NO_URI", "MAGNET_PROCESSING_FAILED", "USER_LINK_INVALID", "LINK_PASS_PROTECTED", "LINK_HOST_NOT_SUPPORTED", "BOZO_TORRENT":
+	case "MAGNET_INVALID_URI", "MAGNET_INVALID_FILE", "MAGNET_NO_URI", "USER_LINK_INVALID", "LINK_PASS_PROTECTED", "LINK_HOST_NOT_SUPPORTED", "BOZO_TORRENT", "ITEM_NOT_ALLOWED":
 		category = "invalid_torrent"
 	case "MAGNET_TOO_LARGE", "MAGNET_MAGNET_TOO_BIG", "DOWNLOAD_TOO_LARGE":
 		category = "file_too_large"
@@ -112,9 +112,10 @@ func providerResponseError(raw json.RawMessage) *Error {
 		category = "not_found"
 	case "DOWNLOAD_NOT_CACHED":
 		category = "not_cached"
-	// AllDebrid does not document the cooldown: it answers this for a while after
-	// a transfer failed, for example when the torrent has no peer.
-	case "MAGNET_PROCESSING_COOLDOWN", "MAGNET_CANT_BOOTSTRAP", "MAGNET_TOOK_TOO_LONG", "MAGNET_LINKS_REMOVED":
+	// These are the failed states of one AllDebrid magnet. The cooldown is not
+	// documented: it follows a failed transfer for a while, for example when the
+	// torrent has no peer.
+	case "MAGNET_PROCESSING_COOLDOWN", "MAGNET_UPLOAD_FAILED", "MAGNET_INTERNAL_ERROR", "MAGNET_CANT_BOOTSTRAP", "MAGNET_TOOK_TOO_LONG", "MAGNET_LINKS_REMOVED", "MAGNET_PROCESSING_FAILED":
 		category = "transfer_failed"
 	}
 	return NewError(category, "")
