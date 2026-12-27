@@ -60,6 +60,10 @@ func PlaybackErrorInfo(err error) (code, slug string, retryAfter int, ok bool) {
 	if errors.Is(err, debrid.ErrPending) {
 		return "pending", "pending", 10, true
 	}
+	// An unusable answer about one release says nothing about the service.
+	if code := debrid.FailureCode(err); debrid.IsItemError(err) && stremioErrorVideoSlug(code) == "provider_unavailable" {
+		return code, "release_unavailable", 0, true
+	}
 	var providerErr *debrid.Error
 	if errors.As(err, &providerErr) {
 		return providerErr.Code, stremioErrorVideoSlug(providerErr.Code), providerErr.RetryAfter, true

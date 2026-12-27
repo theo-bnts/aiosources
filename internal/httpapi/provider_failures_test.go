@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -24,11 +25,13 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 		{"alldebrid", "MAGNET_MUST_BE_PREMIUM", "subscription", 200, 403},
 		{"alldebrid", "AUTH_BAD_APIKEY", "authentication", 401, 502},
 		{"alldebrid", "MAGNET_INVALID_ID", "not_found", 200, 404},
+		{"alldebrid", "SYNTHETIC_UNKNOWN", "provider_error", 200, 502},
 		{"torbox", "ACTIVE_LIMIT", "account_limit", 400, 409},
 		{"torbox", "COOLDOWN_LIMIT", "rate_limit", 429, 429},
 		{"torbox", "DOWNLOAD_TOO_LARGE", "file_too_large", 400, 422},
 		{"torbox", "DATABASE_ERROR", "provider_unavailable", 503, 503},
 		{"torbox", "ITEM_NOT_FOUND", "not_found", 200, 404},
+		{"torbox", "SYNTHETIC_UNKNOWN", "provider_error", 200, 502},
 		{"torbox", "DOWNLOAD_NOT_CACHED", "not_cached", 400, 409},
 	} {
 		t.Run(tc.service+"/"+tc.apiCode, func(t *testing.T) {
@@ -123,6 +126,11 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 				if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "video/mp4" || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("X-AIOSources-Error-Code") != tc.category || len(body) < 12 || string(body[4:8]) != "ftyp" {
 					t.Fatalf("expected Mist UI error MP4 in %s playback: code=%d ct=%q errCode=%q len=%d", origin, response.Code, response.Header().Get("Content-Type"), response.Header().Get("X-AIOSources-Error-Code"), len(body))
 				}
+				if tc.category == "not_found" || tc.category == "provider_error" {
+					if video, _ := stremio.ErrorVideo("release_unavailable"); !bytes.Equal(body, video) {
+						t.Fatal("a failure about one release blamed the whole service")
+					}
+				}
 				cached, e := f.db.Availability.SharedAvailability(f.ctx, tc.service, []string{hash}, time.Now().Add(-time.Minute))
 				if e != nil || len(cached) != 1 || cached[0].Cached != (tc.category != "not_cached") {
 					t.Fatal("account error invalidated shared cache, or cache miss retained stale positive evidence", cached, e)
@@ -173,7 +181,7 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 			if failures != 2 {
 				t.Fatal("repeated public/private failures were hidden", failures)
 			}
-			if tc.category == "not_found" || tc.category == "not_cached" {
+			if tc.category == "not_found" || tc.category == "not_cached" || tc.category == "provider_error" {
 				var unavailable bool
 				if err := conn.QueryRow(f.ctx, `SELECT EXISTS(SELECT 1 FROM aiosources.aio_incidents WHERE service=$1 AND active)`, tc.service).Scan(&unavailable); err != nil || unavailable {
 					t.Fatal("a missing resource marked the whole provider unavailable", unavailable, err)

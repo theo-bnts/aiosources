@@ -42,8 +42,8 @@ func (e *itemError) Error() string { return e.cause.Error() }
 func (e *itemError) Unwrap() error { return e.cause }
 
 func itemFailure(err error) error {
-	switch FailureCode(err) {
-	case "provider_error", "invalid_response":
+	var remote *Error
+	if errors.Is(err, outbound.ErrInvalidResponse) || errors.As(err, &remote) && remote.Code == "provider_error" {
 		return &itemError{err}
 	}
 	return err
