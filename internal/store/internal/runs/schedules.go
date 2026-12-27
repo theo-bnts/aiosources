@@ -15,8 +15,13 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-const scheduleLockNamespace int32 = 1768843110
-const queueLockNamespace int32 = 1768843111
+// Each kind of lock has its own two-int namespace, disjoint from the provider
+// worker locks (one bigint) and from postgres.MigrationLockNamespace.
+const (
+	providerRequestLockNamespace int32 = 1768843110
+	queueLockNamespace           int32 = 1768843111
+	scheduleLockNamespace        int32 = 1768843112
+)
 
 // Queue mutations use a short transaction lock, separate from the worker's
 // session-long provider lease. Hash collisions only serialize unrelated queues.

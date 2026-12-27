@@ -10,11 +10,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-// The two-int namespace is disjoint from provider worker locks (one bigint)
-// and the schema migration namespace. Hash collisions only serialize sources;
-// their request histories remain separate.
-const providerRequestLockNamespace int32 = 1768843110
-
 // ReserveProviderRequest records an admitted attempt before network I/O. A zero
 // deadline means the reservation is durable; a nonzero deadline means no budget
 // was consumed and the caller must wait, then try again. Limits must be validated
@@ -26,6 +21,7 @@ func (s *Queue) ReserveProviderRequest(ctx context.Context, providerID string, l
 		return time.Time{}, postgres.Wrap("begin provider request reservation", err)
 	}
 	defer postgres.Rollback(tx)
+	// Hash collisions only serialize sources; their request histories remain separate.
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1, $2)", providerRequestLockNamespace, int32(postgres.ProviderLockKey(providerID))); err != nil {
 		return time.Time{}, postgres.Wrap("lock provider request reservation", err)
 	}
