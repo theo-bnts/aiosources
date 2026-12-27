@@ -228,8 +228,7 @@ test('Show more expands only the requested category rail without refetching othe
   expect(position).toBeGreaterThan(0)
   releaseMore()
   await expect(videosRail.locator('[data-slot="catalog-card"]')).toHaveCount(60)
-  // At most half a card: the last visible one aligns with the edge.
-  expect(Math.abs((await scrollLeft()) - position)).toBeLessThan(100)
+  expect(Math.abs((await scrollLeft()) - position)).toBeLessThan(1)
   await expect(showMore).toHaveCount(0)
   expect(requests).toEqual([{ type: 'movie,tv', limit: '100' }])
 
@@ -417,14 +416,13 @@ test('returning from a title finds every rail as it was left and arrows follow t
   const rail = videos.locator('.overflow-x-auto')
   const left = () => rail.evaluate((element) => element.scrollLeft)
   await rail.evaluate((element) => element.scrollTo({ left: 4000, behavior: 'instant' }))
-  await expect.poll(left).toBeGreaterThan(3900)
-  const position = await left()
+  await expect.poll(left).toBe(4000)
   // Any card in view: another one would be scrolled to first.
   await page.mouse.click(300, (await rail.boundingBox())!.y + 60)
   await expect(page).toHaveURL(/\/search\/\d+/)
   await page.goBack()
   await expect(cards).toHaveCount(listed)
-  await expect.poll(async () => Math.abs((await left()) - position)).toBeLessThan(100)
+  await expect.poll(left).toBe(4000)
 
   await page.getByRole('searchbox').or(page.locator('#catalog-query')).first().fill('example two')
   await page.keyboard.press('Enter')

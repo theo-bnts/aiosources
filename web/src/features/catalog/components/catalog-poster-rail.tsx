@@ -111,7 +111,7 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
   const cardRatio = resolveCatalogCardRatio(frame, matchedImage?.width, matchedImage?.height)
   const prevRatioRef = useRef(cardRatio)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (prevRatioRef.current === cardRatio) return
     prevRatioRef.current = cardRatio
     onFrameResize?.()
@@ -119,7 +119,7 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
 
   const cardStyle = { '--card-ratio': String(cardRatio) } as CSSProperties
   const cardClassName = cn(
-    'group relative block w-[calc(var(--card-h)*var(--card-ratio))] shrink-0 snap-start rounded-2xl outline-none hover:z-10 focus-visible:z-10',
+    'group relative block w-[calc(var(--card-h)*var(--card-ratio))] shrink-0 rounded-2xl outline-none hover:z-10 focus-visible:z-10',
     frame === 'portrait'
       ? '[--card-h:13.5rem] sm:[--card-h:15rem]'
       : '[--card-h:9rem] sm:[--card-h:10rem]',
@@ -247,8 +247,24 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
 })
 
 // Coming back from a title finds each rail where it was left. Another search or
-// period starts from the first card.
-const railPositions = { view: '', left: new Map<string, number>() }
+// period starts from the first card. Cards take their real width as their poster
+// loads, so a place is the first visible card and how far it is scrolled past.
+type RailPlace = { index: number; start: number; offset: number }
+const railPlaces = { view: '', places: new Map<string, RailPlace>() }
+
+function cardStart(node: Element, card: Element) {
+  return card.getBoundingClientRect().left - node.children[0].getBoundingClientRect().left
+}
+
+function readRailPlace(node: Element): RailPlace {
+  const index = Array.from(node.children).findIndex(
+    (card) => cardStart(node, card) + card.clientWidth > node.scrollLeft,
+  )
+  const start = cardStart(node, node.children[index])
+  return { index, start, offset: node.scrollLeft - start }
+}
+
+const railScrollDuration = 450
 
 export const CatalogPosterRail = memo(function CatalogPosterRail({
   category,
@@ -283,6 +299,7 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
 }) {
   const headingId = useId()
   const railRef = useRef<HTMLDivElement>(null)
+  const arrowScroll = useRef<{ target: Element; frame: number } | null>(null)
   const [scrollState, setScrollState] = useState({ left: false, right: false })
   const Icon = categoryIcons[category.id]
 
@@ -301,34 +318,89 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
     )
   }, [])
 
+  // Keeps the visible cards still when the ones before them change width.
+  const followResize = useCallback(() => {
+    const node = railRef.current
+    const place = railPlaces.places.get(category.id)
+    const card = place && node?.children.item(place.index)
+    if (node && card) {
+      const shift = cardStart(node, card) - place.start
+      if (Math.abs(shift) >= 1) {
+        place.start += shift
+        node.scrollLeft += shift
+      }
+    }
+    measureScroll()
+  }, [category.id, measureScroll])
+
+  const stopArrowScroll = useCallback(() => {
+    if (!arrowScroll.current) return
+    cancelAnimationFrame(arrowScroll.current.frame)
+    arrowScroll.current = null
+  }, [])
+
   const shown = !loading && items.length > 0
   useEffect(() => {
     const node = railRef.current
     if (!node) return
-    if (railPositions.view !== resetScrollKey) {
-      railPositions.view = resetScrollKey
-      railPositions.left.clear()
+    if (railPlaces.view !== resetScrollKey) {
+      railPlaces.view = resetScrollKey
+      railPlaces.places.clear()
     }
-    node.scrollLeft = railPositions.left.get(category.id) ?? 0
+    const place = railPlaces.places.get(category.id)
+    const card = place && node.children.item(place.index)
+    if (card) place.start = cardStart(node, card)
+    node.scrollLeft = card ? place.start + place.offset : 0
     measureScroll()
-    const observer = new ResizeObserver(measureScroll)
+    const observer = new ResizeObserver(followResize)
     observer.observe(node)
-    return () => observer.disconnect()
-  }, [resetScrollKey, category.id, shown, measureScroll])
+    return () => {
+      observer.disconnect()
+      stopArrowScroll()
+    }
+  }, [resetScrollKey, category.id, shown, measureScroll, followResize, stopArrowScroll])
 
   useEffect(() => {
-    measureScroll()
-  }, [items, hasMore, measureScroll])
+    followResize()
+  }, [items, hasMore, followResize])
 
+  // A distance fixed on click would stop between two cards when posters load on
+  // the way. Follow the target card instead.
   function scrollByDirection(direction: -1 | 1) {
     const node = railRef.current
     if (!node) return
-    const distance = Math.max(Math.round(node.clientWidth * 0.8), 280)
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    node.scrollBy({
-      left: direction * distance,
-      behavior: reducedMotion ? 'auto' : 'smooth',
-    })
+    const cards = Array.from(node.children)
+    const position = (card: Element) =>
+      Math.min(cardStart(node, card), node.scrollWidth - node.clientWidth)
+    // Another click during the scroll continues from the card it was heading to.
+    const origin = arrowScroll.current ? position(arrowScroll.current.target) : node.scrollLeft
+    const wanted = origin + direction * Math.max(Math.round(node.clientWidth * 0.8), 280)
+    const gap = (card: Element) => Math.abs(position(card) - wanted)
+    const [first, ...others] = cards.filter((card) => (position(card) - origin) * direction > 4)
+    if (!first) return
+    const target = others.reduce((best, card) => (gap(card) < gap(best) ? card : best), first)
+
+    const distance = position(target) - node.scrollLeft
+    stopArrowScroll()
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      node.scrollLeft = position(target)
+      // Before the scroll event: a poster can load between the two.
+      rememberPlace(node)
+      return
+    }
+    let start: number | undefined
+    const step = (now: number) => {
+      start ??= now
+      const remaining = Math.max(0, 1 - (now - start) / railScrollDuration)
+      node.scrollLeft = position(target) - distance * remaining ** 3
+      if (remaining > 0) arrowScroll.current = { target, frame: requestAnimationFrame(step) }
+      else stopArrowScroll()
+    }
+    arrowScroll.current = { target, frame: requestAnimationFrame(step) }
+  }
+
+  function rememberPlace(node: Element) {
+    railPlaces.places.set(category.id, readRailPlace(node))
   }
 
   const canScroll = scrollState.left || scrollState.right
@@ -401,11 +473,12 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
         <div
           ref={railRef}
           onScroll={(event) => {
-            railPositions.left.set(category.id, event.currentTarget.scrollLeft)
-            measureScroll()
+            // First, or a width that just changed would be taken for a scroll.
+            followResize()
+            rememberPlace(event.currentTarget)
           }}
           className={cn(
-            '-mx-2 -mt-2 flex min-w-0 snap-x snap-mandatory scroll-px-2 gap-4 overflow-x-auto overscroll-x-contain px-2 pt-2 pb-2 transition-opacity duration-150 [scrollbar-width:thin]',
+            '-mx-2 -mt-2 flex min-w-0 scroll-px-2 gap-4 overflow-x-auto overscroll-x-contain px-2 pt-2 pb-2 transition-opacity duration-150 [scrollbar-width:thin]',
             dimmed && 'opacity-70',
           )}
         >
@@ -417,11 +490,11 @@ export const CatalogPosterRail = memo(function CatalogPosterRail({
               icon={Icon}
               state={listState}
               eager={eagerRow && index < 6}
-              onFrameResize={measureScroll}
+              onFrameResize={followResize}
             />
           ))}
           {hasMore && onLoadMore && (
-            <div className="w-36 shrink-0 snap-start sm:w-40">
+            <div className="w-36 shrink-0 sm:w-40">
               <button
                 type="button"
                 // A disabled button would lose the keyboard focus while it loads.

@@ -1,5 +1,6 @@
 import { openPublicAccessEditor, savePublicAccessEditor } from './disclosures'
 import pg from 'pg'
+import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 
 test('trending ranks categories across all periods, scrolls horizontally and returns cleanly from title details', async ({
@@ -387,6 +388,121 @@ test('trending ranks categories across all periods, scrolls horizontally and ret
   // Mobile layout keeps zero horizontal document overflow.
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+// Covers narrower than the default frame, held back until the test releases them.
+async function openRailWithoutCovers(page: Page) {
+  let releaseCovers = () => {}
+  const covers = new Promise<void>((resolve) => (releaseCovers = resolve))
+  await page.route('https://image.tmdb.org/**', async (route) => {
+    await covers
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="384"/>',
+    })
+  })
+  await page.route('**/api/catalog/trending**', (route) =>
+    route.fulfill({
+      json: {
+        period: 'week',
+        categories: [
+          {
+            id: 'videos',
+            items: Array.from({ length: 40 }, (_, index) => ({
+              id: index + 1,
+              type: 'movie',
+              title: `Film ${index + 1}`,
+              years: [2026],
+              cover: `https://image.tmdb.org/t/p/w342/${index}.jpg`,
+              torrents: 1,
+            })),
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/browse/trending')
+  const rail = page.locator('[data-category="videos"] .overflow-x-auto')
+  await expect(rail.getByRole('link')).toHaveCount(40)
+  return { rail, releaseCovers }
+}
+
+test('rail arrows stop on a whole poster even when covers load during the scroll', async ({
+  page,
+}) => {
+  const { rail, releaseCovers } = await openRailWithoutCovers(page)
+  // Distance of every card from the left edge, on each frame until the rail rests.
+  const recording = rail.evaluate(async (node) => {
+    const cards = Array.from(node.children)
+    const edge = node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)
+    const frames: number[][] = []
+    let still = 0
+    while (still < 30) {
+      await new Promise(requestAnimationFrame)
+      const frame = cards.map((card) => card.getBoundingClientRect().left - edge)
+      const moved = frame.some((left, index) => left !== frames.at(-1)?.[index])
+      still = moved || node.scrollLeft === 0 ? 0 : still + 1
+      frames.push(frame)
+    }
+    return frames
+  })
+  await page.getByRole('button', { name: 'Scroll Videos right', exact: true }).click()
+  // Checked on every frame: a slower poll would release the covers after the scroll.
+  await page.waitForFunction(
+    () => document.querySelector('[data-category="videos"] .overflow-x-auto')!.scrollLeft > 20,
+  )
+  releaseCovers()
+  const frames = await recording
+
+  const first = frames.at(-1)!.findIndex((left) => Math.abs(left) < 1)
+  expect(first).toBeGreaterThan(0)
+  // The first poster never goes past its place to come back afterwards.
+  expect(Math.min(...frames.map((frame) => frame[first]))).toBeGreaterThan(-1)
+  await expect(rail.getByRole('link').first().locator('img')).toHaveJSProperty('naturalWidth', 240)
+})
+
+test('a rail stays exactly where it is scrolled, through late covers and a visit to a title', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { rail, releaseCovers } = await openRailWithoutCovers(page)
+  const lefts = () =>
+    rail.evaluate((node) => {
+      const edge =
+        node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)
+      return Array.from(node.children, (card) => card.getBoundingClientRect().left - edge)
+    })
+  await page.getByRole('button', { name: 'Scroll Videos right', exact: true }).click()
+  await expect.poll(async () => (await lefts())[0]).toBeLessThan(0)
+  const first = (await lefts()).findIndex((left) => Math.abs(left) < 1)
+  expect(first).toBeGreaterThan(0)
+  const firstLeft = async () => Math.round((await lefts())[first])
+
+  releaseCovers()
+  const firstWidth = async () => (await rail.getByRole('link').first().boundingBox())!.width
+  await expect.poll(firstWidth).toBe(150)
+  expect(await firstLeft()).toBe(0)
+
+  // A small wheel step is kept as it is, not moved to the nearest poster.
+  const settled = rail.evaluate(
+    (node) => new Promise((resolve) => node.addEventListener('scrollend', resolve, { once: true })),
+  )
+  await rail.hover()
+  await page.mouse.wheel(37, 0)
+  await settled
+  expect(await firstLeft()).toBe(-37)
+
+  await rail
+    .getByRole('link')
+    .nth(first + 2)
+    .click()
+  await expect(page).toHaveURL(/\/browse\/search\/\d+$/)
+  await page.goBack()
+  await expect.poll(firstWidth).toBe(150)
+  await expect.poll(firstLeft).toBe(-37)
+
+  await page.getByRole('button', { name: 'Scroll Videos left', exact: true }).click()
+  await expect.poll(async () => (await lefts())[0]).toBe(0)
 })
 
 test('public and trusted trending use the dedicated Trending permission under Browse independently of Search', async ({
