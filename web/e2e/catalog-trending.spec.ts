@@ -478,14 +478,34 @@ test('a rail stays exactly where it is scrolled, through late covers and a visit
   expect(first).toBeGreaterThan(0)
   const firstLeft = async () => Math.round((await lefts())[first])
 
+  // Checked on every frame: the rail follows each cover as it takes its width.
+  const drift = rail.evaluate(async (node, first) => {
+    const cards = Array.from(node.children)
+    const edge = node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft)
+    let furthest = 0
+    let loaded = 0
+    while (loaded < 10) {
+      await new Promise(requestAnimationFrame)
+      furthest = Math.max(furthest, Math.abs(cards[first].getBoundingClientRect().left - edge))
+      if (cards.slice(0, first).every((card) => card.clientWidth === 150)) loaded++
+    }
+    return furthest
+  }, first)
   releaseCovers()
+  expect(await drift).toBeLessThan(1)
   const firstWidth = async () => (await rail.getByRole('link').first().boundingBox())!.width
-  await expect.poll(firstWidth).toBe(150)
-  expect(await firstLeft()).toBe(0)
 
   // A small wheel step is kept as it is, not moved to the nearest poster.
+  // The covers also moved the rail: only the end of the wheel scroll counts.
   const settled = rail.evaluate(
-    (node) => new Promise((resolve) => node.addEventListener('scrollend', resolve, { once: true })),
+    (node) =>
+      new Promise((resolve) =>
+        node.addEventListener(
+          'wheel',
+          () => node.addEventListener('scrollend', resolve, { once: true }),
+          { once: true, passive: true },
+        ),
+      ),
   )
   await rail.hover()
   await page.mouse.wheel(37, 0)

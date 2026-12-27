@@ -119,6 +119,9 @@ export const CatalogPosterCard = memo(function CatalogPosterCard({
 
   const cardStyle = { '--card-ratio': String(cardRatio) } as CSSProperties
   const cardClassName = cn(
+    // Reduced motion gives every element a very short transition. The rail would
+    // then measure the old width of a card that just changed.
+    'transition-none',
     'group relative block w-[calc(var(--card-h)*var(--card-ratio))] shrink-0 rounded-2xl outline-none hover:z-10 focus-visible:z-10',
     frame === 'portrait'
       ? '[--card-h:13.5rem] sm:[--card-h:15rem]'
