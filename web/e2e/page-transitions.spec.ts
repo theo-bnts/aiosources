@@ -112,12 +112,15 @@ test('a placeholder waits before it shows and leaves with the answer', async ({ 
     await route.continue()
   })
   const recording = page.evaluate(async () => {
-    const placeholder = () => document.querySelector('main [data-slot="skeleton"]')
-    while (!placeholder()) await new Promise(requestAnimationFrame)
-    const start = performance.now()
-    while (Number(getComputedStyle(placeholder()!).opacity) === 0)
-      await new Promise(requestAnimationFrame)
-    return performance.now() - start
+    const frame = () => new Promise<number>(requestAnimationFrame)
+    // Only in History: the page before may still show a placeholder of its own.
+    const placeholder = () =>
+      document.querySelector('[role="tabpanel"][id$="/history"] [data-slot="skeleton"]')
+    let start = await frame()
+    while (!placeholder()) start = await frame()
+    let shown = start
+    while (Number(getComputedStyle(placeholder()!).opacity) === 0) shown = await frame()
+    return shown - start
   })
   await page.getByRole('tab', { name: 'History', exact: true }).click()
   expect(await recording).toBeGreaterThan(280)
