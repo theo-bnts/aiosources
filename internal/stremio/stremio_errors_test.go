@@ -37,6 +37,15 @@ func TestErrorVideoManifestMatchesMP4Files(t *testing.T) {
 		if entry.Badge == "" || entry.Subtitle == "" || len(entry.Headline) != 2 || len(entry.Steps) != 3 {
 			t.Errorf("incomplete copy for %q", entry.Slug)
 		}
+		// One video serves every audience, including visitors who play with the
+		// instance's account and cannot act on it.
+		switch entry.Slug {
+		case "authentication", "address_blocked", "subscription", "account_limit":
+			text := strings.ToLower(strings.Join(append(entry.Steps, entry.Subtitle), " "))
+			if strings.Contains(strings.ReplaceAll(text, "not your", ""), "your") || !strings.Contains(text, "contact the instance administrator") {
+				t.Errorf("a visitor is asked to act on the instance's account in %q", entry.Slug)
+			}
+		}
 		expected[entry.Slug+".mp4"] = true
 		data, ok := ErrorVideo(entry.Slug)
 		if !ok || len(data) < 4*1024 || len(data) > 200*1024 || string(data[4:8]) != "ftyp" {
@@ -77,6 +86,7 @@ func TestStremioPlaybackErrorInfoMapping(t *testing.T) {
 		{name: "nil", err: nil, wantOK: false},
 		{name: "pending", err: debrid.ErrPending, wantCode: "pending", wantSlug: "pending", wantRetry: 10, wantOK: true},
 		{name: "authentication", err: debrid.NewError("authentication", ""), wantCode: "authentication", wantSlug: "authentication", wantOK: true},
+		{name: "address_blocked", err: debrid.NewError("address_blocked", ""), wantCode: "address_blocked", wantSlug: "address_blocked", wantOK: true},
 		{name: "subscription", err: debrid.NewError("subscription", ""), wantCode: "subscription", wantSlug: "subscription", wantOK: true},
 		{name: "not_cached", err: debrid.NewError("not_cached", ""), wantCode: "not_cached", wantSlug: "not_cached", wantOK: true},
 		{name: "account_limit", err: debrid.NewError("account_limit", ""), wantCode: "account_limit", wantSlug: "account_limit", wantOK: true},
@@ -146,7 +156,7 @@ func TestStremioErrorStreamAudienceAndFormat(t *testing.T) {
 		}
 	}
 	blocked := ErrorStream("https://addon.example", "alldebrid", "address_blocked", "admin")
-	if !strings.Contains(blocked.Title, "Network → Outgoing") || !strings.HasSuffix(blocked.URL, "/provider_unavailable.mp4") {
+	if !strings.Contains(blocked.Title, "Network → Outgoing") || !strings.HasSuffix(blocked.URL, "/address_blocked.mp4") {
 		t.Fatalf("expected routing guidance, got %q %q", blocked.Title, blocked.URL)
 	}
 

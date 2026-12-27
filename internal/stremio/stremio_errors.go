@@ -16,6 +16,7 @@ var stremioErrorVideosFS embed.FS
 
 var stremioErrorVideoSlugs = map[string]bool{
 	"authentication":       true,
+	"address_blocked":      true,
 	"subscription":         true,
 	"pending":              true,
 	"not_cached":           true,
@@ -42,7 +43,7 @@ func ErrorVideo(slug string) ([]byte, bool) {
 
 func stremioErrorVideoSlug(code string) string {
 	switch code {
-	case "authentication", "subscription", "pending", "not_cached", "account_limit", "rate_limit", "no_matching_file", "file_too_large", "provider_unavailable":
+	case "authentication", "address_blocked", "subscription", "pending", "not_cached", "account_limit", "rate_limit", "no_matching_file", "file_too_large", "provider_unavailable":
 		return code
 	case "invalid_torrent", "packed_archive", "transfer_failed", "not_found":
 		return "release_unavailable"

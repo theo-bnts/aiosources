@@ -4,11 +4,23 @@
     "tone": "danger",
     "badge": "AUTHENTICATION",
     "headline": ["Invalid or revoked", "debrid API key."],
-    "subtitle": "The debrid provider refused your key. Update it in AIOSources to restore playback.",
+    "subtitle": "The debrid provider refused the key saved in Debrid settings or Secrets.",
     "steps": [
-      "Check your debrid provider account for the active API key",
-      "Update your key in AIOSources settings or Debrid setup",
-      "Reinstall your Stremio link if you use personal credentials"
+      "Check the active API key in the debrid provider account",
+      "Update it in AIOSources, then reinstall a personal Stremio link",
+      "Not your key? Contact the instance administrator"
+    ]
+  },
+  {
+    "slug": "address_blocked",
+    "tone": "danger",
+    "badge": "SERVER ADDRESS",
+    "headline": ["Server address", "was refused."],
+    "subtitle": "The debrid service is working, but it does not accept requests from this server's address.",
+    "steps": [
+      "Confirm the sign-in email from the debrid provider",
+      "Or choose another proxy in Network → Outgoing",
+      "Not your server? Contact the instance administrator"
     ]
   },
   {
@@ -18,9 +30,9 @@
     "headline": ["Active debrid plan", "is required."],
     "subtitle": "The provider requires an active premium subscription or a different plan for this stream.",
     "steps": [
-      "Open your debrid provider account page",
-      "Check your subscription status or plan limits",
-      "Retry playback once your plan is active"
+      "Check the plan status and limits in the debrid provider account",
+      "Retry playback once the plan is active",
+      "Not your debrid account? Contact the instance administrator"
     ]
   },
   {
@@ -43,8 +55,8 @@
     "subtitle": "This connection only allows cached playback or cannot start an uncached download for this source.",
     "steps": [
       "Pick another stream marked Cached",
-      "Or disable Cached only in your Stremio filters",
-      "For private sources, authorize an announce URL"
+      "Or turn off Cached results only in the Stremio filters",
+      "For private sources, add an announce URL"
     ]
   },
   {
@@ -52,11 +64,11 @@
     "tone": "warning",
     "badge": "ACCOUNT LIMIT",
     "headline": ["Debrid account limit", "has been reached."],
-    "subtitle": "Your debrid account reached its active torrent, storage, or monthly download limit.",
+    "subtitle": "The debrid account reached its active torrent, storage, or download limit.",
     "steps": [
-      "Remove finished or stalled transfers on your debrid account",
-      "Wait for periodic account quotas to reset",
-      "Retry playback in Stremio"
+      "Remove finished or stalled transfers from the debrid account",
+      "Or wait for its quotas to reset, then retry playback",
+      "Not your debrid account? Contact the instance administrator"
     ]
   },
   {
