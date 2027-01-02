@@ -196,21 +196,6 @@ func TestInstallationStorageTimeoutIsRetryableWithoutAuthorizingPlayback(t *test
 	}
 }
 
-func TestAIOSourcesRoutesSupportExistingClients(t *testing.T) {
-	f, _, _ := addonAPI(t)
-	for _, prefix := range []string{"/api/aiosources", "/api/aiosource"} {
-		if res := f.request("GET", prefix+"/controls", "", false, ""); res.Code != http.StatusUnauthorized {
-			t.Fatalf("anonymous read on %s returned %d", prefix, res.Code)
-		}
-		if res := f.request("GET", prefix+"/controls", "", true, ""); res.Code != http.StatusOK {
-			t.Fatalf("admin read on %s returned %d", prefix, res.Code)
-		}
-		if res := f.request("PUT", prefix+"/config", "{}", true, ""); res.Code != http.StatusUnprocessableEntity {
-			t.Fatalf("invalid update on %s returned %d", prefix, res.Code)
-		}
-	}
-}
-
 func TestStremioAuthenticationCORSAndInstallation(t *testing.T) {
 	f, addon, _ := addonAPI(t)
 	if response := f.request("GET", "/api/aiosources", "", false, ""); response.Code != 401 {

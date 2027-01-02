@@ -294,13 +294,8 @@ func (s *server) bookInformation(w http.ResponseWriter, r *http.Request) {
 	}{books, c.OpenLibraryEnabled, s.options.AIOSources.ResetState()})
 }
 
-// Both paths use the same authentication and CSRF checks. Existing clients
-// can finish requests after an upgrade without redirecting writes.
 func (s *server) handleAIOSources(mux *http.ServeMux, method, path string, handler http.HandlerFunc) {
-	protected := s.auth.protect(handler)
-	for _, prefix := range []string{"/api/aiosources", "/api/aiosource"} {
-		mux.HandleFunc(method+" "+prefix+path, protected)
-	}
+	mux.HandleFunc(method+" /api/aiosources"+path, s.auth.protect(handler))
 }
 
 func (s *server) registerAIOSourcesRoutes(mux *http.ServeMux) {
