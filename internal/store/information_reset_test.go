@@ -243,6 +243,40 @@ func TestResetsGiveUpBehindAnExport(t *testing.T) {
 	}
 }
 
+func TestInformationResetAndAnImportWaitForEachOther(t *testing.T) {
+	parent, db := informationResetFixture(t)
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	page, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(page)
+	// A new title only queues its torrent. A new detail also changes its match.
+	var importer int32
+	if err = page.QueryRow(ctx, `UPDATE aiosources.torrents SET fields=fields||'{"title":"Synthetic Series S01E02"}' WHERE source_id='tv' RETURNING pg_backend_pid()`).Scan(&importer); err != nil {
+		t.Fatal(err)
+	}
+	reset := make(chan error, 1)
+	go func() { reset <- db.ResetVideoInformation(ctx) }()
+	waitForBlockedTransaction(t, ctx, db, importer)
+	if _, err = page.Exec(ctx, `UPDATE aiosources.torrents SET fields=fields||'{"resolution":"1080p"}' WHERE source_id='movie'`); err != nil {
+		t.Fatal("the reset cancelled the import", err)
+	}
+	if err = page.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-reset; err != nil {
+		t.Fatal("the import cancelled the reset", err)
+	}
+	var waiting int
+	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.torrents t JOIN aiosources.aio_match_queue USING(provider_id,source_id)
+ WHERE (t.fields->>'title'='Synthetic Series S01E02' OR t.fields->>'resolution'='1080p')
+ AND NOT EXISTS(SELECT 1 FROM aiosources.aio_matches m WHERE m.provider_id=t.provider_id AND m.source_id=t.source_id)`).Scan(&waiting); err != nil || waiting != 2 {
+		t.Fatal("the import or the reset was lost", waiting, err)
+	}
+}
+
 func TestInformationResetRollsBackEveryDependentDeletion(t *testing.T) {
 	ctx, db := informationResetFixture(t)
 	if _, err := db.pool.Exec(ctx, `ALTER TABLE aiosources.aio_cache_state ADD CONSTRAINT reset_failure CHECK(cache_generation=1)`); err != nil {

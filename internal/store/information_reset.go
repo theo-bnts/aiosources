@@ -49,6 +49,11 @@ func (s *Store) resetInformation(ctx context.Context, scope string) (err error) 
 	if err = postgres.LockHistoryCleanup(ctx, tx, "lock information reset"); err != nil {
 		return err
 	}
+	// An import changes matches and queue rows one torrent after the other, while a
+	// reset goes through all of them: each could hold what the other needs.
+	if err = postgres.LockCatalogPublication(ctx, tx, "lock information reset"); err != nil {
+		return err
+	}
 	if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
 		return err
 	}
