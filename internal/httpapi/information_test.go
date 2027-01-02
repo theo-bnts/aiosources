@@ -27,52 +27,26 @@ func TestIdentificationDiagnosticsRequireAdministratorSessionAndValidateFilters(
 	}
 }
 
-func TestTMDBRateConfigurationIsBoundedAndLegacyRequestsStillWork(t *testing.T) {
+func TestTMDBRateConfigurationIsBounded(t *testing.T) {
 	f, _, _ := addonAPI(t)
 	c, err := f.db.AIOConfig(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(c)
-	var legacy map[string]any
-	if err := json.Unmarshal(body, &legacy); err != nil {
-		t.Fatal(err)
-	}
-	delete(legacy, "tmdb_requests_per_second")
-	delete(legacy, "match_seconds")
-	delete(legacy, "openlibrary_relevant_only")
-	delete(legacy, "openlibrary_languages")
-	body, _ = json.Marshal(legacy)
-	if response := f.request("PUT", "/api/aiosources/config", string(body), true, ""); response.Code != 204 {
-		t.Fatalf("previous client could not save its configuration: %d", response.Code)
-	}
-	c, _ = f.db.AIOConfig(f.ctx)
-	if c.TMDBRequestsPerSecond != 35 {
-		t.Fatal("previous client did not receive the v1 request limit", c.TMDBRequestsPerSecond)
-	}
-	if c.MatchSeconds != 30 {
-		t.Fatal("previous client did not receive the identification interval", c.MatchSeconds)
-	}
-	if !c.OpenLibraryRelevantOnly || len(c.OpenLibraryLanguages) != 0 {
-		t.Fatal("previous client did not receive the book selection defaults", c.OpenLibraryRelevantOnly, c.OpenLibraryLanguages)
-	}
 	for _, rate := range []int{-1, 0, 41} {
 		c.TMDBRequestsPerSecond = rate
-		body, _ = json.Marshal(c)
+		body, _ := json.Marshal(c)
 		if response := f.request("PUT", "/api/aiosources/config", string(body), true, ""); response.Code != 422 {
 			t.Fatalf("out-of-range request limit %d accepted: %d", rate, response.Code)
 		}
 	}
 	c.TMDBRequestsPerSecond = 1
-	body, _ = json.Marshal(c)
+	body, _ := json.Marshal(c)
 	if response := f.request("PUT", "/api/aiosources/config", string(body), true, ""); response.Code != 204 {
 		t.Fatalf("the minimum request rate could not be saved: %d", response.Code)
 	}
 	if saved, err := f.db.AIOConfig(f.ctx); err != nil || saved.TMDBRequestsPerSecond != 1 {
 		t.Fatal("the minimum request rate was not applied", err)
-	}
-	if response := f.request("PUT", "/api/aiosources/config", `{}`, true, ""); response.Code != 422 {
-		t.Fatal("defaulting the new field made an empty configuration valid", response.Code)
 	}
 }
 

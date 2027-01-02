@@ -5,7 +5,6 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/catalog"
 	"github.com/theo-bnts/aiosources/internal/store/internal/metadata"
 	"github.com/theo-bnts/aiosources/internal/store/internal/runs"
-	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 	"github.com/theo-bnts/aiosources/internal/store/internal/sharing"
 )
 
@@ -42,5 +41,3 @@ func ValidOccurrenceID(id string) bool { return catalog.ValidOccurrenceID(id) }
 func NormalizeSearchFilters(input model.SearchFilters) (model.SearchFilters, error) {
 	return catalog.NormalizeSearchFilters(input)
 }
-
-func DefaultAIOConfig() model.AIOConfig { return settings.DefaultAIOConfig() }

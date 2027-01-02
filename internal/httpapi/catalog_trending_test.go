@@ -131,15 +131,6 @@ func TestCatalogTrendingAdminPublicAndValidation(t *testing.T) {
 	if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
 		t.Fatal(err)
 	}
-	// An older open settings form omitting trending_enabled must preserve it.
-	access, _ = f.db.PublicAccess(f.ctx)
-	if put := f.request("PUT", "/api/public-access", fmt.Sprintf(`{"revision":%d,"enabled":true,"search_enabled":false,"stremio_enabled":true}`, access.Revision), true, ""); put.Code != 204 {
-		t.Fatalf("public-access update failed: %d %s", put.Code, put.Body)
-	}
-	access, _ = f.db.PublicAccess(f.ctx)
-	if !access.TrendingEnabled || access.SearchEnabled {
-		t.Fatalf("omitting trending_enabled unexpectedly changed flags: %+v", access)
-	}
 	var cfg struct {
 		TrendingEnabled bool `json:"trending_enabled"`
 		SearchEnabled   bool `json:"search_enabled"`

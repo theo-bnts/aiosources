@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 )
 
 func TestMatchingClockIsDurableAndInterruptedWorkDoesNotPostponeIt(t *testing.T) {
@@ -46,7 +47,7 @@ func TestMatchingClockIsDurableAndInterruptedWorkDoesNotPostponeIt(t *testing.T)
 
 func TestIdentificationIntervalDefaultsForExistingSavedConfiguration(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	c := DefaultAIOConfig()
+	c := settings.DefaultAIOConfig()
 	if err := db.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}

@@ -77,7 +77,7 @@ func testService(t testing.TB) (context.Context, *Service, *pgx.Conn) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := store.DefaultAIOConfig()
+	c := storetest.DefaultAIOConfig()
 	c.AutoSync, c.AutoMatch = false, false
 	// Existing fixtures exercise the complete catalog; selection scenarios opt
 	// into the production default and supply edition evidence explicitly.
@@ -611,7 +611,7 @@ func TestCacheSingleFlightSurvivesRequestTimeout(t *testing.T) {
 	defer server.Close()
 	s.Providers.TBBase = server.URL
 	s.Providers.Client = server.Client()
-	c := store.DefaultAIOConfig()
+	c := storetest.DefaultAIOConfig()
 	hashes := []string{hash}
 	f1, err := s.Debrid.cacheFlightTriggered("torbox", "key", "resource", hashes, c, "playback", false)
 	if err != nil {

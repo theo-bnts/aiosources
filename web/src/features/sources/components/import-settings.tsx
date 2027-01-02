@@ -53,7 +53,7 @@ const numberKeys = Object.keys(numberFields) as NumberField[]
 
 function formValues(settings: CollectionSettings): FormValues {
   return {
-    auto_resume_interrupted: settings.auto_resume_interrupted ?? true,
+    auto_resume_interrupted: settings.auto_resume_interrupted,
     workers: String(settings.workers),
     max_quota_retries: String(settings.max_quota_retries),
     max_quota_wait_seconds: String(settings.max_quota_wait_seconds),

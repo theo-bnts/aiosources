@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 )
 
 func TestDeleteSourceDataPurgesOwnedDataWithoutBroadeningAccess(t *testing.T) {
@@ -56,7 +57,7 @@ func TestDeleteSourceDataPurgesOwnedDataWithoutBroadeningAccess(t *testing.T) {
 	if err = db.PutSecret(ctx, "shared-announce", []byte("encrypted-synthetic-value")); err != nil {
 		t.Fatal(err)
 	}
-	config := DefaultAIOConfig()
+	config := settings.DefaultAIOConfig()
 	config.Trackers = map[string]model.AIOTracker{"removed": {Private: true, AnnounceSecret: "shared-announce"}, "retained": {Private: true, AnnounceSecret: "shared-announce"}}
 	if err = db.SetAIOConfig(ctx, config); err != nil {
 		t.Fatal(err)

@@ -54,7 +54,7 @@ func (s *Queue) UpdateCollectionSettings(ctx context.Context, input model.Collec
 	}
 	defer postgres.Rollback(tx)
 	result, err := tx.Exec(ctx, `UPDATE aiosources.collection_settings SET workers=$1,max_quota_retries=$2,
-max_quota_wait_seconds=$3,no_progress_requests=$4,no_progress_action=$5,auto_resume_interrupted=COALESCE($7,auto_resume_interrupted),
+max_quota_wait_seconds=$3,no_progress_requests=$4,no_progress_action=$5,auto_resume_interrupted=$7,
 revision=revision+1 WHERE singleton AND revision=$6`,
 		input.Workers, input.MaxQuotaRetries, input.MaxQuotaWaitSeconds,
 		input.NoProgressRequests, input.NoProgressAction, input.Revision, input.AutoResumeInterrupted)

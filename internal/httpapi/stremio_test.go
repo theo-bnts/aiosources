@@ -40,7 +40,7 @@ func addonAPI(t testing.TB) (sharingAPIFixture, *aiosources.Service, *pgx.Conn) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := store.DefaultAIOConfig()
+	config := storetest.DefaultAIOConfig()
 	config.AutoSync, config.AutoMatch = false, false
 	if err := db.SetAIOConfig(ctx, config); err != nil {
 		t.Fatal(err)

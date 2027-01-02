@@ -186,7 +186,7 @@ func TestPublicAnnounceRoutesExposeNamesWithoutAdministratorCredentials(t *testi
 	if response := f.request("PUT", "/api/public-access", `{"revision":1,"enabled":true,"stremio_enabled":true}`, false, ""); response.Code != 401 {
 		t.Fatal("anonymous visitor changed source exposure")
 	}
-	if response := f.request("PUT", "/api/public-access", `{"revision":1,"enabled":true,"stremio_enabled":true}`, true, ""); response.Code != 204 {
+	if response := f.savePublicAccess(t, func(access *model.PublicAccess) { access.Enabled = true }); response.Code != 204 {
 		t.Fatal("public access could not be enabled", response.Code)
 	}
 	config(true)
@@ -201,7 +201,7 @@ func TestPublicAnnounceRoutesExposeNamesWithoutAdministratorCredentials(t *testi
 	if response := f.request("GET", manifestPath, "", false, ""); response.Code != 200 {
 		t.Fatal("new public manifest is unusable", response.Code)
 	}
-	if response := f.request("PUT", "/api/public-access", `{"revision":2,"enabled":false}`, true, ""); response.Code != 204 {
+	if response := f.savePublicAccess(t, func(access *model.PublicAccess) { access.Enabled = false }); response.Code != 204 {
 		t.Fatal("public access cannot be disabled", response.Code)
 	}
 	config(false)

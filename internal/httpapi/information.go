@@ -8,7 +8,6 @@ import (
 
 	"github.com/theo-bnts/aiosources/internal/aiosources"
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/store"
 )
 
 func (s *server) registerAIOStatusRoutes(mux *http.ServeMux) {
@@ -318,47 +317,9 @@ func (s *server) registerAIOSourcesRoutes(mux *http.ServeMux) {
 }
 
 func (s *server) aioConfig(w http.ResponseWriter, r *http.Request) {
-	defaults := store.DefaultAIOConfig()
-	c := model.AIOConfig{
-		AutoCache:                defaults.AutoCache,
-		IGDBMinutes:              defaults.IGDBMinutes,
-		IGDBRequestsPerSecond:    defaults.IGDBRequestsPerSecond,
-		IGDBReconcileDays:        defaults.IGDBReconcileDays,
-		SoftwareMinutes:          defaults.SoftwareMinutes,
-		SoftwareIncludeNVD:       defaults.SoftwareIncludeNVD,
-		SoftwareExcludePlugins:   defaults.SoftwareExcludePlugins,
-		SoftwareIncludeOS:        defaults.SoftwareIncludeOS,
-		SoftwareIncludeIcons:     defaults.SoftwareIncludeIcons,
-		SoftwarePlatforms:        defaults.SoftwarePlatforms,
-		OpenLibraryMinutes:       defaults.OpenLibraryMinutes,
-		OpenLibraryRelevantOnly:  defaults.OpenLibraryRelevantOnly,
-		OpenLibraryLanguages:     defaults.OpenLibraryLanguages,
-		MusicBrainzMinutes:       defaults.MusicBrainzMinutes,
-		MusicBrainzOfficialOnly:  defaults.MusicBrainzOfficialOnly,
-		MusicBrainzExcludeSpoken: defaults.MusicBrainzExcludeSpoken,
-		MusicBrainzIncludeCovers: defaults.MusicBrainzIncludeCovers,
-		MusicBrainzTypes:         defaults.MusicBrainzTypes,
-		MusicBrainzLanguages:     defaults.MusicBrainzLanguages,
-		TMDBRequestsPerSecond:    defaults.TMDBRequestsPerSecond,
-		MatchSeconds:             defaults.MatchSeconds,
-	}
-	input := struct {
-		*model.AIOConfig
-		AutoSeeders *bool `json:"auto_seeders"`
-	}{AIOConfig: &c}
-	if !decodeJSON(w, r, &input) {
+	var c model.AIOConfig
+	if !decodeCompleteJSON(w, r, &c) {
 		return
-	}
-	// Older configuration forms must not re-enable disabled tracker checks.
-	if input.AutoSeeders == nil {
-		current, err := s.options.Store.AIOConfig(r.Context())
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		c.AutoSeeders = current.AutoSeeders
-	} else {
-		c.AutoSeeders = *input.AutoSeeders
 	}
 	if err := s.options.AIOSources.SaveConfig(r.Context(), c); err != nil {
 		respondError(w, err)

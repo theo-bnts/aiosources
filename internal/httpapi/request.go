@@ -22,10 +22,45 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
 }
 
 func decodeJSONWithLimit(w http.ResponseWriter, r *http.Request, destination any, maxBytes int64) bool {
+	data, ok := readJSON(w, r, maxBytes)
+	return ok && decodeJSONFields(w, data, destination)
+}
+
+// decodeCompleteJSON reads settings that replace every saved value. A page opened
+// before an update can omit an option, which must not change it without an error.
+func decodeCompleteJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
+	data, ok := readJSON(w, r, defaultMaxJSONBodyBytes)
+	if !ok || !decodeJSONFields(w, data, destination) {
+		return false
+	}
+	if !completeJSONObject(data, destination) {
+		writeError(w, http.StatusBadRequest, "Some settings are missing. Reload the page and try again.")
+		return false
+	}
+	return true
+}
+
+// completeJSONObject reports whether data sets every field that decoded writes
+// back. A null that left a value unchanged counts as missing.
+func completeJSONObject(data []byte, decoded any) bool {
+	encoded, err := json.Marshal(decoded)
+	var sent, expected map[string]json.RawMessage
+	if err != nil || json.Unmarshal(data, &sent) != nil || json.Unmarshal(encoded, &expected) != nil {
+		return false
+	}
+	for name, value := range expected {
+		if got, ok := sent[name]; !ok || string(got) == "null" && string(value) != "null" {
+			return false
+		}
+	}
+	return true
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, bool) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, "A JSON request is required")
-		return false
+		return nil, false
 	}
 	if maxBytes <= 0 {
 		maxBytes = defaultMaxJSONBodyBytes
@@ -34,14 +69,18 @@ func decodeJSONWithLimit(w http.ResponseWriter, r *http.Request, destination any
 	data, err := io.ReadAll(r.Body)
 	if err != nil || !utf8.Valid(data) {
 		writeError(w, http.StatusBadRequest, "Invalid or oversized JSON body")
-		return false
+		return nil, false
 	}
 	// Validate the document before decoding into a command. encoding/json otherwise
 	// accepts duplicate keys and null objects, which can silently change intent.
 	if !uniqueJSONObject(data) {
 		writeError(w, http.StatusBadRequest, "A single JSON object with unique field names is required")
-		return false
+		return nil, false
 	}
+	return data, true
+}
+
+func decodeJSONFields(w http.ResponseWriter, data []byte, destination any) bool {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {

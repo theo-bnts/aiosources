@@ -82,6 +82,21 @@ func (f sharingAPIFixture) request(method, path, body string, admin bool, passwo
 	return w
 }
 
+// savePublicAccess sends the whole form at its current revision, like the page.
+func (f sharingAPIFixture) savePublicAccess(t testing.TB, change func(*model.PublicAccess)) *httptest.ResponseRecorder {
+	t.Helper()
+	value, err := f.db.PublicAccess(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(&value)
+	body, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.request(http.MethodPut, "/api/public-access", string(body), true, "")
+}
+
 func TestSharingAPIAdminCSRFAndCredentialIsolation(t *testing.T) {
 	fixture := sharingAPI(t, "https://owner.example")
 	input := `{"name":"Friend","scope":"selected","source_ids":["fixture"],"fields":["title","size"]}`

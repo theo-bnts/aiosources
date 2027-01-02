@@ -1,4 +1,4 @@
-// Package storetest supplies migrated databases to tests outside the store.
+// Package storetest supplies databases and defaults to tests outside the store.
 package storetest
 
 import (

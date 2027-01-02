@@ -159,7 +159,7 @@ test('public access reviews a competing revision while preserving the local choi
     (
       await page.request.put('/api/public-access', {
         headers,
-        data: { revision: initial.revision, enabled: false },
+        data: { ...initial, enabled: false },
       })
     ).status(),
   ).toBe(204)

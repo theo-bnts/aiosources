@@ -191,7 +191,7 @@ func TestUnlimitedPublicRequestsIgnoreBoundedVisitorCounterCapacity(t *testing.T
 
 func TestHeldPublicSetupBodiesDoNotBlockOtherVisitors(t *testing.T) {
 	f, _, _ := addonAPI(t)
-	if saved := f.request("PUT", "/api/public-access", `{"revision":1,"enabled":true,"search_enabled":true,"stremio_enabled":true}`, true, ""); saved.Code != http.StatusNoContent {
+	if saved := f.savePublicAccess(t, func(access *model.PublicAccess) { access.Enabled = true }); saved.Code != http.StatusNoContent {
 		t.Fatal(saved.Code, saved.Body)
 	}
 	started, release := make(chan struct{}, 50), make(chan struct{})

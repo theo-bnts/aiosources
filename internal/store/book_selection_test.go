@@ -2,6 +2,7 @@ package store
 
 import (
 	"github.com/theo-bnts/aiosources/internal/books"
+	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 	"testing"
 	"time"
 )
@@ -19,7 +20,7 @@ INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evide
 		if _, err := db.pool.Exec(ctx, `UPDATE aiosources.aio_match_reviews SET active=$1`, active); err != nil {
 			t.Fatal(err)
 		}
-		selection, err := db.Metadata.Books.BookImportSelection(ctx, DefaultAIOConfig())
+		selection, err := db.Metadata.Books.BookImportSelection(ctx, settings.DefaultAIOConfig())
 		if err != nil || selection.Allows(e) != active {
 			t.Fatal("bulk selection lost explicit book evidence", active, err)
 		}
@@ -32,7 +33,7 @@ INSERT INTO aiosources.aio_match_reviews(provider_id,source_id,fingerprint,evide
 
 func TestBookSelectionChangePreservesQueuedChangesAndDeletionEvidence(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	c := DefaultAIOConfig()
+	c := settings.DefaultAIOConfig()
 	if err := db.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}

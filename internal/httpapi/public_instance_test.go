@@ -204,7 +204,7 @@ func TestPublicInstanceRoutesCiphertextAndAdministrationIsolation(t *testing.T) 
 	if response := f.request("GET", "/api/public-access", "", false, ""); response.Code != 401 {
 		t.Fatal("public settings are not protected")
 	}
-	if response := f.request("PUT", "/api/public-access", `{"revision":1,"enabled":true,"stremio_enabled":true}`, true, ""); response.Code != 204 {
+	if response := f.savePublicAccess(t, func(access *model.PublicAccess) { access.Enabled = true }); response.Code != 204 {
 		t.Fatal("cannot enable public access", response.Code)
 	}
 	install := func(body string, origin string) *httptest.ResponseRecorder {
@@ -281,13 +281,13 @@ func TestPublicInstanceRoutesCiphertextAndAdministrationIsolation(t *testing.T) 
 		}
 		rows.Close()
 	}
-	if value := f.request("PUT", "/api/public-access", `{"revision":2,"enabled":false}`, true, ""); value.Code != 204 {
+	if value := f.savePublicAccess(t, func(access *model.PublicAccess) { access.Enabled = false }); value.Code != 204 {
 		t.Fatal("cannot disable public access")
 	}
 	if value := f.request("GET", path, "", false, ""); value.Code != 401 {
 		t.Fatal("disabled public manifest still accessible")
 	}
-	if value := f.request("PUT", "/api/public-access", `{"revision":3,"enabled":true,"stremio_enabled":true}`, true, ""); value.Code != 204 {
+	if value := f.savePublicAccess(t, func(access *model.PublicAccess) { access.Enabled = true }); value.Code != 204 {
 		t.Fatal("cannot reenable public access")
 	}
 	if value := f.request("GET", path, "", false, ""); value.Code != 401 {

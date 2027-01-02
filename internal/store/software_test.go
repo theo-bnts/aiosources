@@ -13,6 +13,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/software"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
+	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 )
 
 func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
@@ -168,7 +169,7 @@ func TestSoftwareStagingMergeProjectionAndCandidateSearch(t *testing.T) {
 
 func TestManualSoftwareChoicesFollowTheirProduct(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	sel := software.SelectionFromConfig(DefaultAIOConfig())
+	sel := software.SelectionFromConfig(settings.DefaultAIOConfig())
 	nvd := software.SourceEntry{Source: "nvd", ExternalID: "cpe:2.3:a:example:pixelweave", Name: "Example Pixelweave", Vendor: "Example", VendorNorm: "example", ProductNorm: "pixelweave", LatestVersion: "1.0"}
 	winget := software.SourceEntry{Source: "winget", ExternalID: "Example.Pixelweave", Name: "Pixelweave", Vendor: "Example", VendorNorm: "example", ProductNorm: "pixelweave", LatestVersion: "1.0"}
 	publish := func(entries ...software.SourceEntry) {
@@ -261,7 +262,7 @@ func TestSoftwareIconsMigrationPurgesLegacyRefsAndEnforcesConstraints(t *testing
 
 func TestSoftwareProjectionResumesFromSavedCursor(t *testing.T) {
 	ctx, db := sharingDatabase(t)
-	sel := software.SelectionFromConfig(DefaultAIOConfig())
+	sel := software.SelectionFromConfig(settings.DefaultAIOConfig())
 	gen, _, err := db.Metadata.Software.BeginSoftwareSync(ctx, sel, "")
 	if err != nil {
 		t.Fatal(err)

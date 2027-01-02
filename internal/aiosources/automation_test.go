@@ -12,13 +12,13 @@ import (
 	"time"
 
 	"github.com/theo-bnts/aiosources/internal/model"
-	"github.com/theo-bnts/aiosources/internal/store"
+	"github.com/theo-bnts/aiosources/internal/store/storetest"
 )
 
 func TestAutomationPlanUsesDurableProgressAndSavedChoices(t *testing.T) {
 	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
 	recent, expired, retry, gap := now.Add(-10*time.Minute), now.Add(-15*time.Minute), now.Add(time.Minute), now.Add(-15*24*time.Hour)
-	c := store.DefaultAIOConfig()
+	c := storetest.DefaultAIOConfig()
 	c.TMDBSecret = "tmdb"
 	for _, test := range []struct {
 		name                    string
@@ -82,7 +82,7 @@ func TestIdentificationPlanUsesSavedInterval(t *testing.T) {
 		{"running", 30, true, true, &last, "running", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			c := store.DefaultAIOConfig()
+			c := storetest.DefaultAIOConfig()
 			c.AutoMatch, c.MatchSeconds = test.enabled, test.seconds
 			p := AutomationPlan(c, model.AIOStatus{Works: 1, MatchingPending: 1, LastMatch: test.last}, false, test.running, now)
 			if p.Identification != test.decision || (p.NextIdentification == nil) != (test.next == nil) || p.NextIdentification != nil && !p.NextIdentification.Equal(*test.next) {

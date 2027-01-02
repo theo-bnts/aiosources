@@ -136,26 +136,6 @@ func TestPublicCredentialsWorkForStremioOnlyAccess(t *testing.T) {
 	}
 }
 
-func TestExistingPublicSettingsFormPreservesStremioUnlessExplicitlyChanged(t *testing.T) {
-	f, _, _ := addonAPI(t)
-	for _, stremio := range []bool{true, false} {
-		access, err := f.db.PublicAccess(f.ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		access.StremioEnabled = stremio
-		if err := f.db.SetPublicAccess(f.ctx, access); err != nil {
-			t.Fatal(err)
-		}
-		access, _ = f.db.PublicAccess(f.ctx)
-		response := f.request("PUT", "/api/public-access", fmt.Sprintf(`{"revision":%d,"enabled":true}`, access.Revision), true, "")
-		latest, err := f.db.PublicAccess(f.ctx)
-		if response.Code != 204 || err != nil || latest.StremioEnabled != stremio || latest.StremioGeneration != access.StremioGeneration {
-			t.Fatal("an older open form changed the Stremio policy", response.Code, err)
-		}
-	}
-}
-
 func TestPublicStremioDiscoveryManifestAndConfigure(t *testing.T) {
 	f, _, _ := addonAPI(t)
 	discoveryPaths := []string{"/manifest.json", "/configure"}

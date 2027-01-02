@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -130,5 +131,66 @@ func TestCollectionSettingsRejectUntrustedInvalidAndStaleWrites(t *testing.T) {
 	}
 	if got := readOverview(t); got != saved {
 		t.Fatalf("stale revision overwrote saved state: %+v", got)
+	}
+}
+
+func TestSettingsRefuseAnyMissingField(t *testing.T) {
+	f, _, _ := addonAPI(t)
+	if err := f.db.Runs.InitializeCollectionSettings(f.ctx, model.DefaultCollectionWorkers); err != nil {
+		t.Fatal(err)
+	}
+	for _, form := range []struct{ write, read, key, toggle string }{
+		{"/api/public-access", "/api/public-access", "", "use_instance_debrid"},
+		{"/api/settings/collections", "/api/settings/collections", "settings", "auto_resume_interrupted"},
+		{"/api/aiosources/config", "/api/aiosources/controls", "config", "auto_seeders"},
+	} {
+		t.Run(form.write, func(t *testing.T) {
+			read := func() map[string]json.RawMessage {
+				t.Helper()
+				response := f.request(http.MethodGet, form.read, "", true, "")
+				var fields map[string]json.RawMessage
+				if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &fields) != nil {
+					t.Fatalf("read settings: %d %s", response.Code, response.Body)
+				}
+				if form.key == "" {
+					return fields
+				}
+				var nested map[string]json.RawMessage
+				if err := json.Unmarshal(fields[form.key], &nested); err != nil {
+					t.Fatal(err)
+				}
+				return nested
+			}
+			save := func(fields map[string]json.RawMessage) *httptest.ResponseRecorder {
+				t.Helper()
+				body, err := json.Marshal(fields)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return f.request(http.MethodPut, form.write, string(body), true, "")
+			}
+			saved := read()
+			if _, ok := saved[form.toggle]; !ok {
+				t.Fatalf("%s is not read back", form.toggle)
+			}
+			for name := range saved {
+				partial := maps.Clone(saved)
+				delete(partial, name)
+				if response := save(partial); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Reload the page") {
+					t.Fatalf("form without %s: %d %s", name, response.Code, response.Body)
+				}
+			}
+			empty := maps.Clone(saved)
+			empty[form.toggle] = json.RawMessage("null")
+			if response := save(empty); response.Code != http.StatusBadRequest {
+				t.Fatalf("null %s: %d %s", form.toggle, response.Code, response.Body)
+			}
+			if got := read(); !maps.EqualFunc(got, saved, func(a, b json.RawMessage) bool { return string(a) == string(b) }) {
+				t.Fatalf("a refused form changed the settings: %s", got)
+			}
+			if response := save(saved); response.Code >= 300 {
+				t.Fatalf("complete form refused: %d %s", response.Code, response.Body)
+			}
+		})
 	}
 }

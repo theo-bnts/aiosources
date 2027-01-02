@@ -140,41 +140,10 @@ func (s *server) getPublicAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) updatePublicAccess(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		model.PublicAccess
-		SeedersEnabled  *bool `json:"seeders_enabled"`
-		TrendingEnabled *bool `json:"trending_enabled"`
-		StremioEnabled  *bool `json:"stremio_enabled"`
-		CatalogEnabled  *bool `json:"catalog_enabled"`
-	}
-	if !decodeJSON(w, r, &input) {
+	var value model.PublicAccess
+	if !decodeCompleteJSON(w, r, &value) {
 		return
 	}
-	value := input.PublicAccess
-	if input.SeedersEnabled == nil || input.TrendingEnabled == nil || input.StremioEnabled == nil || input.CatalogEnabled == nil {
-		// Keep permissions omitted by a form opened before the upgrade.
-		current, err := s.options.Store.PublicAccess(r.Context())
-		if err != nil {
-			respondError(w, err)
-			return
-		}
-		if input.SeedersEnabled == nil {
-			input.SeedersEnabled = &current.SeedersEnabled
-		}
-		if input.TrendingEnabled == nil {
-			input.TrendingEnabled = &current.TrendingEnabled
-		}
-		if input.StremioEnabled == nil {
-			input.StremioEnabled = &current.StremioEnabled
-		}
-		if input.CatalogEnabled == nil {
-			input.CatalogEnabled = &current.CatalogEnabled
-		}
-	}
-	value.SeedersEnabled = *input.SeedersEnabled
-	value.TrendingEnabled = *input.TrendingEnabled
-	value.StremioEnabled = *input.StremioEnabled
-	value.CatalogEnabled = *input.CatalogEnabled
 	if value.Enabled && !s.publicOriginAllowed() {
 		writeError(w, http.StatusBadRequest, "Set PUBLIC_URL to the external HTTPS origin before enabling public access.")
 		return
