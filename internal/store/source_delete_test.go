@@ -179,3 +179,151 @@ func TestDeleteSourceDataRejectsActiveWorkAndRollsBackRemovalFailure(t *testing.
 		t.Fatal("cancelled deletion continued")
 	}
 }
+
+func TestDeleteSourceDataSuppressesRowTriggersAndPrunesOnlyAffectedCorrespondences(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	_ = sharingGrant(t, ctx, db)
+
+	// Enable publication history alongside catalog tracking so both row-level
+	// triggers on torrents are active before source deletion.
+	overview, err := db.StorageOverview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview.Settings.Options.PublicationHistory = true
+	if err = db.UpdateStorageSettings(ctx, overview.Settings); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{"removed", "retained_a", "retained_b"} {
+		for _, sourceID := range []string{"s1", "s2", "s3"} {
+			publishSharingRow(t, ctx, db, id, sourceID, `{"title":"Synthetic Show S01E01 1080p"}`, nil)
+		}
+	}
+	if _, err = db.pool.Exec(ctx, `
+ INSERT INTO aiosources.metadata_queue(provider_id,source_id,published_at)
+ VALUES('removed','s1',now()),('removed','s2',now()),('retained_a','s1',now());
+ INSERT INTO aiosources.torrent_history_baselines(occurrence_id,provider_id,source_id,fields,origin,deleted)
+ SELECT occurrence_id,provider_id,source_id,fields,aiosources.catalog_origin(origin,provider_id,source_id),FALSE
+ FROM aiosources.torrents WHERE provider_id IN ('removed','retained_a') AND source_id='s1';
+ INSERT INTO aiosources.aio_release_groups(scope,scope_key,match_rule,match_key,confidence,canonical_title,member_count,provider_count)
+ VALUES
+  ('hash','hash-prune','exact_info_hash','key-prune','exact','Pruned group',2,2),
+  ('hash','hash-survive','exact_info_hash','key-survive','exact','Surviving group',3,3),
+  ('hash','hash-untouched','exact_info_hash','key-untouched','exact','Untouched group',2,2);
+ INSERT INTO aiosources.aio_release_group_members(group_id,provider_id,source_id,fingerprint,match_rule)
+ VALUES
+  ((SELECT id FROM aiosources.aio_release_groups WHERE match_key='key-prune'),'removed','s1','fp','exact_info_hash'),
+  ((SELECT id FROM aiosources.aio_release_groups WHERE match_key='key-prune'),'retained_a','s1','fp','exact_info_hash'),
+  ((SELECT id FROM aiosources.aio_release_groups WHERE match_key='key-survive'),'removed','s2','fp','exact_info_hash'),
+  ((SELECT id FROM aiosources.aio_release_groups WHERE match_key='key-survive'),'retained_a','s2','fp','exact_info_hash'),
+  ((SELECT id FROM aiosources.aio_release_groups WHERE match_key='key-survive'),'retained_b','s2','fp','exact_info_hash'),
+  ((SELECT id FROM aiosources.aio_release_groups WHERE match_key='key-untouched'),'retained_a','s3','fp','exact_info_hash'),
+  ((SELECT id FROM aiosources.aio_release_groups WHERE match_key='key-untouched'),'retained_b','s3','fp','exact_info_hash');
+ DELETE FROM aiosources.aio_release_correspondence_queue;`); err != nil {
+		t.Fatal(err)
+	}
+
+	var journalSeqBefore, historySeqBefore int64
+	if err = db.pool.QueryRow(ctx, `SELECT last_value FROM aiosources.catalog_journal_sequence_seq`).Scan(&journalSeqBefore); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.pool.QueryRow(ctx, `SELECT last_value FROM aiosources.torrent_history_id_seq`).Scan(&historySeqBefore); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = db.DeleteSourceData(ctx, "removed", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var journalSeqAfter, historySeqAfter int64
+	if err = db.pool.QueryRow(ctx, `SELECT last_value FROM aiosources.catalog_journal_sequence_seq`).Scan(&journalSeqAfter); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.pool.QueryRow(ctx, `SELECT last_value FROM aiosources.torrent_history_id_seq`).Scan(&historySeqAfter); err != nil {
+		t.Fatal(err)
+	}
+	// Only the single retention floor boundary increment is allowed on
+	// catalog_journal; per-torrent publication/history triggers must stay silent.
+	if journalSeqAfter-journalSeqBefore > 1 {
+		t.Fatalf("catalog_publication_record fired during source deletion: seq %d -> %d", journalSeqBefore, journalSeqAfter)
+	}
+	if historySeqAfter != historySeqBefore {
+		t.Fatalf("torrent_history_record fired during source deletion: seq %d -> %d", historySeqBefore, historySeqAfter)
+	}
+
+	// Verify correspondence groups: 2-provider group pruned, 3-provider group
+	// preserved without removed member, unrelated group untouched.
+	var remainingKeys []string
+	rows, err := db.pool.Query(ctx, `SELECT match_key FROM aiosources.aio_release_groups ORDER BY match_key`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var key string
+		if err = rows.Scan(&key); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		remainingKeys = append(remainingKeys, key)
+	}
+	rows.Close()
+	if !reflect.DeepEqual(remainingKeys, []string{"key-survive", "key-untouched"}) {
+		t.Fatalf("unexpected remaining correspondence groups: %v", remainingKeys)
+	}
+
+	var queuedKeys []string
+	qrows, err := db.pool.Query(ctx, `SELECT scope_key FROM aiosources.aio_release_correspondence_queue ORDER BY scope_key`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for qrows.Next() {
+		var key string
+		if err = qrows.Scan(&key); err != nil {
+			qrows.Close()
+			t.Fatal(err)
+		}
+		queuedKeys = append(queuedKeys, key)
+	}
+	qrows.Close()
+	if !reflect.DeepEqual(queuedKeys, []string{"hash-prune", "hash-survive"}) {
+		t.Fatalf("unexpected queued correspondence scopes: %v", queuedKeys)
+	}
+
+	for _, table := range []string{"metadata_queue", "torrent_episode_keys", "source_torrent_counts", "aio_release_group_members", "torrent_history", "torrent_history_baselines"} {
+		var count int
+		if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.`+table+` WHERE provider_id='removed'`).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("remaining removed rows in %s: %d %v", table, count, err)
+		}
+	}
+	var retainedQueue, retainedHistory, retainedBaseline int
+	if err = db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.metadata_queue WHERE provider_id='retained_a'),
+ (SELECT count(*) FROM aiosources.torrent_history WHERE provider_id='retained_a'),
+ (SELECT count(*) FROM aiosources.torrent_history_baselines WHERE provider_id='retained_a')`).Scan(&retainedQueue, &retainedHistory, &retainedBaseline); err != nil {
+		t.Fatal(err)
+	}
+	if retainedQueue != 1 || retainedHistory < 3 || retainedBaseline != 1 {
+		t.Fatalf("other source state damaged: queue=%d history=%d baseline=%d", retainedQueue, retainedHistory, retainedBaseline)
+	}
+
+	// Normal torrent writes must still record history and journal entries after
+	// storage_reset returns to 'off'.
+	publishSharingRow(t, ctx, db, "retained_a", "after-delete", `{"title":"After Delete S01E02"}`, nil)
+	var postHistorySeq, postJournalSeq int64
+	if err = db.pool.QueryRow(ctx, `SELECT last_value FROM aiosources.torrent_history_id_seq`).Scan(&postHistorySeq); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.pool.QueryRow(ctx, `SELECT last_value FROM aiosources.catalog_journal_sequence_seq`).Scan(&postJournalSeq); err != nil {
+		t.Fatal(err)
+	}
+	if postHistorySeq <= historySeqAfter || postJournalSeq <= journalSeqAfter {
+		t.Fatalf("triggers remained suppressed after DeleteSourceData: history %d->%d journal %d->%d", historySeqAfter, postHistorySeq, journalSeqAfter, postJournalSeq)
+	}
+
+	for _, idx := range []string{"torrent_history_provider", "torrent_history_baselines_provider"} {
+		var exists bool
+		if err = db.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='aiosources' AND indexname=$1)`, idx).Scan(&exists); err != nil || !exists {
+			t.Fatalf("expected index %s to exist: %v", idx, err)
+		}
+	}
+}

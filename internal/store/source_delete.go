@@ -115,10 +115,29 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		// authoritative Full, without retaining this source's old payloads or
 		// rebuilding any other source's journal. Sequence allocation is monotonic.
 		`UPDATE aiosources.catalog_retention SET floor=GREATEST(floor,nextval(pg_get_serial_sequence('aiosources.catalog_journal','sequence'))) WHERE singleton AND (EXISTS(SELECT 1 FROM aiosources.catalog_journal WHERE provider_id=$1) OR EXISTS(SELECT 1 FROM aiosources.catalog_baselines WHERE provider_id=$1))`,
+		// Queue and prune only correspondence groups touched by this source
+		// before removing its child rows and torrents in bulk.
+		`INSERT INTO aiosources.aio_release_correspondence_queue(scope,scope_key)
+ SELECT DISTINCT g.scope,g.scope_key
+ FROM aiosources.aio_release_group_members m
+ JOIN aiosources.aio_release_groups g ON g.id=m.group_id
+ WHERE m.provider_id=$1
+ ORDER BY g.scope DESC,g.scope_key
+ ON CONFLICT(scope,scope_key) DO UPDATE SET version=aiosources.aio_release_correspondence_queue.version+1`,
+		`DELETE FROM aiosources.aio_release_groups g
+ WHERE g.id IN (SELECT DISTINCT group_id FROM aiosources.aio_release_group_members WHERE provider_id=$1)
+ AND (SELECT count(DISTINCT m.provider_id) FROM aiosources.aio_release_group_members m WHERE m.group_id=g.id AND m.provider_id<>$1)<2`,
+		`DELETE FROM aiosources.metadata_queue WHERE provider_id=$1`,
+		`DELETE FROM aiosources.torrent_episode_keys WHERE provider_id=$1`,
+		`DELETE FROM aiosources.aio_matches WHERE provider_id=$1`,
+		`DELETE FROM aiosources.aio_match_queue WHERE provider_id=$1`,
+		`DELETE FROM aiosources.aio_match_reviews WHERE provider_id=$1`,
+		`DELETE FROM aiosources.aio_release_correspondence_exclusions WHERE provider_id=$1`,
+		`DELETE FROM aiosources.aio_release_group_members WHERE provider_id=$1`,
 		`DELETE FROM aiosources.torrents WHERE provider_id=$1`,
+		`DELETE FROM aiosources.source_torrent_counts WHERE provider_id=$1`,
 		`DELETE FROM aiosources.aio_trending_snapshots WHERE $1<>''`,
 		`DELETE FROM aiosources.aio_trending_state WHERE $1<>''`,
-		`DELETE FROM aiosources.aio_release_groups g WHERE $1<>'' AND (SELECT count(DISTINCT m.provider_id) FROM aiosources.aio_release_group_members m WHERE m.group_id=g.id)<2`,
 		`DELETE FROM aiosources.catalog_journal WHERE provider_id=$1`,
 		`DELETE FROM aiosources.catalog_baselines WHERE provider_id=$1`,
 		`DELETE FROM aiosources.torrent_history WHERE provider_id=$1 OR run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
@@ -126,11 +145,11 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
 		`DELETE FROM aiosources.stremio_requests WHERE results @> jsonb_build_array(jsonb_build_object('provider',$1::text))`,
 		`DELETE FROM aiosources.activity_logs WHERE provider_id=$1 OR run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
 		`DELETE FROM aiosources.events WHERE run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
-		`DELETE FROM aiosources.staged_torrents WHERE provider_id=$1 OR run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
+		`DELETE FROM aiosources.staged_torrents WHERE run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
 		`DELETE FROM aiosources.raw_records WHERE provider_id=$1`,
-		`DELETE FROM aiosources.pages WHERE provider_id=$1`,
+		`DELETE FROM aiosources.pages WHERE run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`,
 	}
-	for _, table := range []string{"run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_record_identities", "run_progress_identities"} {
+	for _, table := range []string{"run_catalog_entities", "run_scope_memberships", "run_scope_counts", "run_scope_refresh_candidates", "run_record_identities", "run_progress_identities"} {
 		queries = append(queries, `DELETE FROM aiosources.`+table+` WHERE run_id IN (SELECT id FROM aiosources.runs WHERE provider_id=$1)`)
 	}
 	queries = append(queries,

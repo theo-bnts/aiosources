@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/theo-bnts/aiosources/internal/connectors"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -131,6 +132,9 @@ func (s *server) deleteProvider(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
+	// Large sources can delete hundreds of thousands of records; lift the
+	// server's default write deadline like backup operations do.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	id := r.PathValue("id")
 	release, err := s.options.Jobs.HoldMetadata(r.Context())
 	if err != nil {
@@ -146,5 +150,6 @@ func (s *server) deleteProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.options.Jobs.Notify("provider", id)
+	s.options.Health.Refresh()
 	w.WriteHeader(http.StatusNoContent)
 }
