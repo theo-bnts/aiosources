@@ -220,9 +220,9 @@ func saveAIOMatches(ctx context.Context, tx pgx.Tx, found []model.AIOMatchResult
 	if err := postgres.JoinCatalogPolicy(ctx, tx); err != nil {
 		return nil, err
 	}
-	var published int64
-	if err := tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&published); err != nil {
-		return nil, postgres.Wrap("lock candidate generation", err)
+	published, err := postgres.JoinMetadata(ctx, tx, "lock candidate generation")
+	if err != nil {
+		return nil, err
 	}
 	providers, ids, fingerprints, titles := []string{}, []string{}, []string{}, []string{}
 	versions, reviews, workIDs, revisions := []int64{}, []int64{}, []int64{}, []int64{}

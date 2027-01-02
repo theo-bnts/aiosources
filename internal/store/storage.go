@@ -130,9 +130,13 @@ func (s *Store) resetSourceData(ctx context.Context, revision int64) error {
  SELECT revision FROM aiosources.trusted_catalog_policy WHERE singleton FOR UPDATE;
  SELECT id FROM aiosources.shares ORDER BY id FOR UPDATE;
  SELECT aiosources.clear_catalog_tracking();
- SELECT set_config('aiosources.storage_reset','on',TRUE);
- SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
- TRUNCATE aiosources.torrents,aiosources.torrent_episode_keys,aiosources.metadata_queue,aiosources.staged_torrents,aiosources.raw_records,aiosources.pages,
+ SELECT set_config('aiosources.storage_reset','on',TRUE);`); err != nil {
+		return postgres.Wrap("lock source data reset", err)
+	}
+	if err := postgres.LockMetadata(ctx, tx, "lock source data reset"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `TRUNCATE aiosources.torrents,aiosources.torrent_episode_keys,aiosources.metadata_queue,aiosources.staged_torrents,aiosources.raw_records,aiosources.pages,
  aiosources.aio_matches,aiosources.aio_match_queue,aiosources.aio_match_reviews,
  aiosources.aio_trending_snapshots,aiosources.aio_trending_state,
  aiosources.aio_release_groups,aiosources.aio_release_group_members,

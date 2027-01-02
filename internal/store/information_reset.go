@@ -57,14 +57,20 @@ func (s *Store) resetInformation(ctx context.Context, scope string) (err error) 
 	if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
-SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE;
-SELECT aiosources.lock_catalog_entity_writes();
-CREATE TEMP TABLE reset_information_records(provider_id TEXT,source_id TEXT,occurrence_id TEXT,hash TEXT,PRIMARY KEY(provider_id,source_id)) ON COMMIT DROP;
+	if err = postgres.LockMetadata(ctx, tx, "lock information reset"); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `SELECT cache_generation FROM aiosources.aio_cache_state WHERE singleton FOR UPDATE`); err != nil {
+		return postgres.Wrap("lock information reset", err)
+	}
+	if err = postgres.LockCatalogEntityWrites(ctx, tx); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `CREATE TEMP TABLE reset_information_records(provider_id TEXT,source_id TEXT,occurrence_id TEXT,hash TEXT,PRIMARY KEY(provider_id,source_id)) ON COMMIT DROP;
 CREATE TEMP TABLE reset_information_candidates(provider_id TEXT,source_id TEXT,PRIMARY KEY(provider_id,source_id)) ON COMMIT DROP;
 CREATE TEMP TABLE reset_information_hashes(hash TEXT PRIMARY KEY) ON COMMIT DROP;
 CREATE TEMP TABLE reset_information_operations(id TEXT PRIMARY KEY) ON COMMIT DROP;`); err != nil {
-		return postgres.Wrap("lock information reset", err)
+		return postgres.Wrap("prepare information reset", err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO reset_information_records
 SELECT t.provider_id,t.source_id,t.occurrence_id,t.search_info_hash

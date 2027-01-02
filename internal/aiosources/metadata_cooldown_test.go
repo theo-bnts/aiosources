@@ -81,8 +81,8 @@ func TestTMDBProviderCooldownSurvivesRestartAndManualRetry(t *testing.T) {
 	}
 }
 
-// Identification keeps the shared metadata row locked for a whole batch.
-func TestTMDBFailureKeepsItsRetryWhileTorrentsAreIdentified(t *testing.T) {
+// A catalog keeps the shared metadata row locked while it saves a batch.
+func TestTMDBFailureKeepsItsRetryWhileAnotherCatalogIsSaved(t *testing.T) {
 	ctx, s, conn := testService(t)
 	if err := s.Vault.Put(ctx, "tmdb", "synthetic-token"); err != nil {
 		t.Fatal(err)
@@ -94,19 +94,19 @@ func TestTMDBFailureKeepsItsRetryWhileTorrentsAreIdentified(t *testing.T) {
 	}))
 	defer server.Close()
 	s.Videos.TMDBBase, s.Videos.MetadataHTTP = server.URL, server.Client()
-	matching, err := conn.Begin(ctx)
+	update, err := conn.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = matching.Rollback(ctx) }()
-	if _, err = matching.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
+	defer func() { _ = update.Rollback(ctx) }()
+	if _, err = update.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		t.Fatal(err)
 	}
 	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	var remote *metadataError
 	if err = s.Videos.Sync(bounded, c); !errors.As(err, &remote) || remote.status != http.StatusTeapot {
-		t.Fatal("identification blocked the information update", err)
+		t.Fatal("another catalog blocked the information update", err)
 	}
 	status, err := s.DB.Metadata.Automation.AIOAutomationStatus(ctx)
 	if err != nil || status.SyncError == "" || status.SyncRetryAt == nil || !status.SyncRetryAt.After(time.Now()) {

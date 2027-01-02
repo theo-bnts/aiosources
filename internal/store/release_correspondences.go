@@ -215,8 +215,8 @@ func (s *Store) ProcessCorrespondenceBatch(ctx context.Context, scopes []model.C
 			return postgres.Wrap("begin correspondence batch", err)
 		}
 		defer postgres.Rollback(tx)
-		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
-			return postgres.Wrap("lock correspondence generation", err)
+		if _, err = postgres.JoinMetadata(ctx, tx, "lock correspondence generation"); err != nil {
+			return err
 		}
 		if err = lockCorrespondenceCandidatesTx(ctx, tx, orderedScopes); err != nil {
 			return err
@@ -780,8 +780,8 @@ func (s *Store) UnlinkReleaseCorrespondenceMember(ctx context.Context, groupID i
 			return postgres.Wrap("begin unlink correspondence", err)
 		}
 		defer postgres.Rollback(tx)
-		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
-			return postgres.Wrap("lock unlink correspondence", err)
+		if _, err = postgres.JoinMetadata(ctx, tx, "lock unlink correspondence"); err != nil {
+			return err
 		}
 		var scope, scopeKey string
 		err = tx.QueryRow(ctx, `SELECT g.scope,g.scope_key
@@ -894,8 +894,8 @@ func (s *Store) RestoreReleaseCorrespondence(ctx context.Context, occurrenceID s
 			return postgres.Wrap("begin restore correspondence", err)
 		}
 		defer postgres.Rollback(tx)
-		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
-			return postgres.Wrap("lock restore correspondence", err)
+		if _, err = postgres.JoinMetadata(ctx, tx, "lock restore correspondence"); err != nil {
+			return err
 		}
 		var providerID, sourceID, hash string
 		var workID *int64

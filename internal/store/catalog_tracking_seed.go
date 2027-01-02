@@ -115,8 +115,8 @@ func (s *Store) restartCatalogBaselineSeed(ctx context.Context) error {
 		return postgres.Wrap("begin catalog baseline resize", err)
 	}
 	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, postgres.MigrationLockNamespace, postgres.CatalogPublicationLockID); err != nil {
-		return postgres.Wrap("lock catalog baseline resize", err)
+	if err = postgres.LockCatalogPublication(ctx, tx, "lock catalog baseline resize"); err != nil {
+		return err
 	}
 	if _, err = tx.Exec(ctx, `DO $$
 DECLARE

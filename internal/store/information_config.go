@@ -241,8 +241,10 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 func (s *Store) ResetAIOMapping(ctx context.Context) error {
 	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
 		return postgres.WithTx(ctx, s.workerPool(), "reset correspondence", func(tx pgx.Tx) error {
+			if err := postgres.LockMetadata(ctx, tx, "lock correspondence reset"); err != nil {
+				return err
+			}
 			for _, statement := range []string{
-				`SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`,
 				`DELETE FROM aiosources.aio_release_groups`,
 				`DELETE FROM aiosources.aio_release_correspondence_queue`,
 				`DELETE FROM aiosources.aio_matches`,

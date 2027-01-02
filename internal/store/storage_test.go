@@ -444,7 +444,7 @@ func TestSourceResetAndAnAdmittedCatalogExportCompleteWithoutALockCycle(t *testi
 		t.Fatal(err)
 	}
 	defer postgres.Rollback(metadata)
-	if _, err := metadata.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+	if err := postgres.LockMetadata(ctx, metadata, "hold another update"); err != nil {
 		t.Fatal(err)
 	}
 	settings, _ := db.StorageOverview(ctx)

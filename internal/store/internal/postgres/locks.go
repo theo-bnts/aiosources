@@ -73,6 +73,13 @@ func LockMetadata(ctx context.Context, tx pgx.Tx, operation string) error {
 	return Wrap(operation, err)
 }
 
+// JoinMetadata holds off catalog updates while tx relies on what they published,
+// and returns the generation it relies on. Several transactions can share it.
+func JoinMetadata(ctx context.Context, tx pgx.Tx, operation string) (generation int64, err error) {
+	err = tx.QueryRow(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`).Scan(&generation)
+	return generation, Wrap(operation, err)
+}
+
 func LockCatalogEntityWrites(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `SELECT aiosources.lock_catalog_entity_writes()`)
 	return Wrap("lock shared data publication", err)

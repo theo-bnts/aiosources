@@ -75,10 +75,12 @@ func (s *Store) DeleteSourceData(ctx context.Context, providerID string, remove 
  SELECT revision FROM aiosources.trusted_catalog_policy WHERE singleton FOR UPDATE;
  SELECT id FROM aiosources.shares ORDER BY id FOR UPDATE;
  SELECT id FROM aiosources.trusted_users ORDER BY id FOR UPDATE;
- SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE;
  SELECT set_config('aiosources.history_retention','on',TRUE);
  SELECT set_config('aiosources.storage_reset','on',TRUE);`); err != nil {
 		return postgres.Wrap("lock source publication", err)
+	}
+	if err = postgres.LockMetadata(ctx, tx, "lock source publication"); err != nil {
+		return err
 	}
 
 	// Removing the final explicit source revokes public catalog access before

@@ -208,8 +208,8 @@ func (s *Store) SaveAIOReview(ctx context.Context, occurrence string, input mode
 		if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR SHARE`); err != nil {
-			return postgres.Wrap("lock reviewed information", err)
+		if _, err = postgres.JoinMetadata(ctx, tx, "lock reviewed information"); err != nil {
+			return err
 		}
 		record, err := catalog.ScanRecord(tx.QueryRow(ctx, `SELECT `+catalog.RecordColumns+` FROM aiosources.torrents t WHERE occurrence_id=$1 FOR UPDATE`, occurrence))
 		if errors.Is(err, pgx.ErrNoRows) {

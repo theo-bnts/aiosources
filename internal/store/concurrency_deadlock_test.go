@@ -614,7 +614,7 @@ func TestSourceRemovalAndIdentificationWaitForEachOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer postgres.Rollback(update)
-	if _, err = update.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+	if err = postgres.LockMetadata(ctx, update, "hold another update"); err != nil {
 		t.Fatal(err)
 	}
 	waiting := func(count int) {
