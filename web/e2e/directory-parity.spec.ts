@@ -235,7 +235,6 @@ test('saved connection summaries expose the same applied controls and credential
   const { headers } = await seedDirectories(page, server.origin, server.sourceURL)
   const preferences = {
     max_results: 80,
-    max_cached: 20,
     response_seconds: 12,
     sorting: [
       { field: 'cached', direction: 'desc' },
@@ -259,7 +258,7 @@ test('saved connection summaries expose the same applied controls and credential
       ...base,
       fields: stremioFields,
       name: 'Configured Stremio',
-      stream_preferences: { language: 'en', mode: 'all', ...preferences },
+      stream_preferences: { language: 'en', mode: 'all', max_cached: 20, ...preferences },
     },
   })
   expect(stremio.ok()).toBe(true)
@@ -308,8 +307,8 @@ test('saved connection summaries expose the same applied controls and credential
   ).toBe(true)
   await page.reload()
   const card = page.getByRole('region', { name: 'Access Configured Torznab', exact: true })
-  await expect(card.getByText('Up to 20 cached results', { exact: true })).toBeVisible()
-  await expect(card.getByText('Up to 80 results', { exact: true })).toHaveCount(0)
+  await expect(card.getByText('Cached only', { exact: false })).toBeVisible()
+  await expect(card.getByText('Up to 80 results', { exact: true })).toBeVisible()
   const replace = card.getByRole('button', { name: 'Replace API key', exact: true })
   await expect(replace).toHaveAttribute('data-variant', 'warning')
   await replace.click()

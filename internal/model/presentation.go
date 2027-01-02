@@ -12,6 +12,9 @@ import (
 // An empty mode preserves older installations which did not select a language.
 type StreamPreferences struct {
 	ResultPreferences
+	// MaxCached ends new checks once enough cached results are known. It never
+	// limits the list. Zero follows the instance.
+	MaxCached      int      `json:"max_cached,omitempty"`
 	Language       string   `json:"language"`
 	Mode           string   `json:"mode"`
 	Sources        []string `json:"sources,omitempty"`
@@ -22,6 +25,11 @@ type StreamPreferences struct {
 	HideErrors     bool     `json:"hide_errors,omitempty"`
 	// ExtraChecks is unset to follow the instance: zero stops at the response.
 	ExtraChecks *int `json:"extra_checks,omitempty"`
+}
+
+// Customized reports options that a link cannot carry with its language alone.
+func (p StreamPreferences) Customized() bool {
+	return len(p.Sources) > 0 || len(p.Services) > 0 || len(p.Types) > 0 || p.CachedOnly || p.SkipCacheCheck || p.HideErrors || p.MaxCached > 0 || p.ExtraChecks != nil || !p.ResultPreferences.Empty()
 }
 
 var sourceIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -75,7 +83,7 @@ func validPlaybackPreferences(p StreamPreferences, seeders bool) bool {
 	if !validSort || p.ResponseSeconds > 60 || len(p.Sources) > 1000 || len(p.Services) > len(DebridServices())+1 || len(p.Types) > 3 {
 		return false
 	}
-	if p.ExtraChecks != nil && (*p.ExtraChecks < 0 || *p.ExtraChecks > MaxExtraChecks) {
+	if p.MaxCached < 0 || p.MaxCached > 10000 || p.ExtraChecks != nil && (*p.ExtraChecks < 0 || *p.ExtraChecks > MaxExtraChecks) {
 		return false
 	}
 	if p.Language == "" && slices.ContainsFunc(p.Sorting, func(rule ResultSort) bool { return rule.Field == "language" }) {

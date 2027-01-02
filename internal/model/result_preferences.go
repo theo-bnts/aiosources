@@ -14,7 +14,6 @@ type ResultSort struct {
 type ResultPreferences struct {
 	Sorting         []ResultSort `json:"sorting,omitempty"`
 	MaxResults      int          `json:"max_results,omitempty"`
-	MaxCached       int          `json:"max_cached,omitempty"`
 	ResponseSeconds int          `json:"response_seconds,omitempty"`
 }
 
@@ -27,7 +26,7 @@ func (p ResultPreferences) ValidForCatalog(language bool) bool {
 }
 
 func (p ResultPreferences) valid(language, seeders bool) bool {
-	if len(p.Sorting) > 3 || p.MaxResults < 0 || p.MaxResults > 10000 || p.MaxCached < 0 || p.MaxCached > 10000 || p.ResponseSeconds < 0 || p.ResponseSeconds > 600 {
+	if len(p.Sorting) > 3 || p.MaxResults < 0 || p.MaxResults > 10000 || p.ResponseSeconds < 0 || p.ResponseSeconds > 600 {
 		return false
 	}
 	fields := []string{"cached", "size", "published", "age", "name", "source"}
@@ -52,12 +51,5 @@ func (p ResultPreferences) valid(language, seeders bool) bool {
 }
 
 func (p ResultPreferences) Empty() bool {
-	return len(p.Sorting) == 0 && p.MaxResults == 0 && p.MaxCached == 0 && p.ResponseSeconds == 0
-}
-
-func (p ResultPreferences) ResultLimit(cachedOnly bool) int {
-	if cachedOnly {
-		return p.MaxCached
-	}
-	return p.MaxResults
+	return len(p.Sorting) == 0 && p.MaxResults == 0 && p.ResponseSeconds == 0
 }

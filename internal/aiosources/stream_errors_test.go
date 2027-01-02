@@ -379,7 +379,7 @@ func TestLimitedAvailabilityChecksServicesConcurrentlyAndCancelsSlowService(t *t
 	s.Providers.ADBase, s.Providers.TBBase, s.Providers.Client = upstream.URL, upstream.URL, upstream.Client()
 
 	visitor := &PublicInstallation{
-		Preferences: model.StreamPreferences{Mode: "all", ResultPreferences: model.ResultPreferences{MaxCached: 1}},
+		Preferences: model.StreamPreferences{Mode: "all", MaxCached: 1},
 		Services:    map[string]string{"alldebrid": "visitor-ad", "torbox": "visitor-tb"},
 	}
 	start := time.Now()
@@ -503,7 +503,7 @@ func TestPerItemAndCleanupErrorsDoNotEmitServiceWideNotices(t *testing.T) {
 			s.Providers.ADBase, s.Providers.Client = upstream.URL, upstream.Client()
 
 			visitor := &PublicInstallation{
-				Preferences: model.StreamPreferences{Mode: "all", ResultPreferences: model.ResultPreferences{MaxCached: 1}},
+				Preferences: model.StreamPreferences{Mode: "all", MaxCached: 1},
 				Services:    map[string]string{"alldebrid": "visitor-ad-per-item"},
 			}
 			streams, err := s.Player.PublicStreams(ctx, "https://public.example", "cfg", "movie", "tt1234567", visitor)

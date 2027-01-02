@@ -48,7 +48,12 @@ func TestResultPreferenceBoundsAndDistinctPriorities(t *testing.T) {
 			t.Fatal("unexpected bound for extra checks", extra)
 		}
 	}
-	if q := (TorznabQuery{CachedOnly: true}).WithPreferences(TorznabPreferences{ResultPreferences: ResultPreferences{MaxResults: 80, MaxCached: 20}}); q.MaxResults != 20 {
-		t.Fatal("Torznab cached-only did not use its cached limit", q)
+	for target, valid := range map[int]bool{-1: false, 10000: true, 10001: false} {
+		if ValidStreamPreferences(StreamPreferences{MaxCached: target}) != valid {
+			t.Fatal("unexpected bound for the cached results target", target)
+		}
+	}
+	if q := (TorznabQuery{CachedOnly: true}).WithPreferences(TorznabPreferences{ResultPreferences: ResultPreferences{MaxResults: 80}}); q.MaxResults != 80 {
+		t.Fatal("Torznab cached-only ignored the result limit", q)
 	}
 }

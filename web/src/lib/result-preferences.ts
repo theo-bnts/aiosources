@@ -6,7 +6,6 @@ export type SortRule = { field: SortField; direction: 'asc' | 'desc' }
 export type ResultPreferences = {
   sorting?: SortRule[]
   max_results?: number
-  max_cached?: number
   response_seconds?: number
 }
 
@@ -25,7 +24,6 @@ export function resultPreferences(value: ResultPreferences): ResultPreferences {
   return {
     ...(value.sorting?.length ? { sorting: value.sorting } : {}),
     ...(value.max_results ? { max_results: value.max_results } : {}),
-    ...(value.max_cached ? { max_cached: value.max_cached } : {}),
     ...(value.response_seconds ? { response_seconds: value.response_seconds } : {}),
   }
 }
@@ -71,11 +69,6 @@ export function resultPreferencesError(options: ResultPreferences, maxSeconds = 
       options.max_results > 10000)
   )
     return 'Enter a maximum result count between 1 and 10,000.'
-  if (
-    options.max_cached !== undefined &&
-    (!Number.isInteger(options.max_cached) || options.max_cached < 0 || options.max_cached > 10000)
-  )
-    return 'Enter a cached result count between 1 and 10,000.'
   if (
     options.response_seconds !== undefined &&
     (!Number.isInteger(options.response_seconds) ||

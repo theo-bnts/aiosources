@@ -149,12 +149,24 @@ func WithPublicTorznabOptions(credential string, options model.PublicTorznabOpti
 	return value, nil
 }
 func PublicTorznabOptions(value string) (string, model.PublicTorznabOptions, error) {
-	var options model.PublicTorznabOptions
+	// Installed links cannot be migrated. Those created up to 2.8 may limit
+	// cached results separately, and must keep working with the same limit.
+	var link struct {
+		model.PublicTorznabOptions
+		MaxCached int `json:"max_cached"`
+	}
 	parts := strings.Split(value, "~")
 	if len(parts) == 1 {
-		return value, options, nil
+		return value, link.PublicTorznabOptions, nil
 	}
-	if len(parts) != 3 || parts[0] == "" || parts[1] != "v1" || !decodeVersionedURLJSON(parts[2], &options) || !ValidPublicTorznabOptions(options) {
+	if len(parts) != 3 || parts[0] == "" || parts[1] != "v1" || !decodeVersionedURLJSON(parts[2], &link) {
+		return "", model.PublicTorznabOptions{}, model.ErrInvalid
+	}
+	options := link.PublicTorznabOptions
+	if options.CachedOnly && link.MaxCached != 0 {
+		options.MaxResults = link.MaxCached
+	}
+	if !ValidPublicTorznabOptions(options) {
 		return "", options, model.ErrInvalid
 	}
 	return parts[0], options, nil

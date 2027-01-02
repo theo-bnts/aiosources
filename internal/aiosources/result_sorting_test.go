@@ -2,6 +2,7 @@ package aiosources
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -90,16 +91,16 @@ func TestStreamPriorityAndLimitKeepHistoryInExactResponseOrder(t *testing.T) {
 		}
 	}
 	p.CachedOnly = true
-	p.MaxResults = 1
-	p.MaxCached = 2
+	p.MaxResults = 2
+	p.MaxCached = 1
 	out, details = sortStreamResults(streams, history, ranks, p)
 	if len(out) != 2 || len(details) != 2 || out[0].Name != "3" || out[1].Name != "2" {
-		t.Fatal("cached-only did not replace the general result limit", out, details)
+		t.Fatal("cached-only did not keep the result limit", out, details)
 	}
 }
 
 func TestPublicPreferenceRoundTripIncludesResultControls(t *testing.T) {
-	p := model.StreamPreferences{Language: "fr", Mode: "all", ResultPreferences: model.ResultPreferences{MaxCached: 20, MaxResults: 80, ResponseSeconds: 12, Sorting: []model.ResultSort{{Field: "cached", Direction: "desc"}, {Field: "language", Direction: "desc"}, {Field: "size", Direction: "asc"}}}}
+	p := model.StreamPreferences{Language: "fr", Mode: "all", MaxCached: 20, ResultPreferences: model.ResultPreferences{MaxResults: 80, ResponseSeconds: 12, Sorting: []model.ResultSort{{Field: "cached", Direction: "desc"}, {Field: "language", Direction: "desc"}, {Field: "size", Direction: "asc"}}}}
 	token, err := WithInstallationPreferences("example", p)
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +117,25 @@ func TestPublicPreferenceRoundTripIncludesResultControls(t *testing.T) {
 	_, decoded, err := PublicTorznabOptions(encoded)
 	if err != nil || !reflect.DeepEqual(decoded, tz) {
 		t.Fatal(decoded, err)
+	}
+}
+
+func TestInstalledTorznabLinksKeepTheirFormerCachedLimit(t *testing.T) {
+	for options, want := range map[string]int{
+		`{"max_results":80,"max_cached":20,"cached_only":true}`: 20,
+		`{"max_cached":20,"cached_only":true}`:                  20,
+		`{"max_results":80,"cached_only":true}`:                 80,
+		`{"max_results":80,"max_cached":20}`:                    80,
+	} {
+		base, got, err := PublicTorznabOptions("example~v1~" + base64.RawURLEncoding.EncodeToString([]byte(options)))
+		if err != nil || base != "example" || got.MaxResults != want {
+			t.Errorf("%s: %+v %v", options, got, err)
+		}
+	}
+	for _, options := range []string{`{"max_cached":10001,"cached_only":true}`, `{"max_other":1}`} {
+		if _, _, err := PublicTorznabOptions("example~v1~" + base64.RawURLEncoding.EncodeToString([]byte(options))); err == nil {
+			t.Error("accepted invalid options", options)
+		}
 	}
 }
 
@@ -209,12 +229,12 @@ func TestCachedOnlyStreamLimitReusesAllKnownEvidenceWithoutLosingOtherLanguages(
 		t.Error("known local cache started a provider request")
 		w.WriteHeader(500)
 	})
-	p := model.StreamPreferences{Mode: "all", CachedOnly: true, ResultPreferences: model.ResultPreferences{MaxResults: 1, MaxCached: 2, Sorting: []model.ResultSort{{Field: "size", Direction: "desc"}}}}
+	p := model.StreamPreferences{Mode: "all", CachedOnly: true, MaxCached: 1, ResultPreferences: model.ResultPreferences{MaxResults: 2, Sorting: []model.ResultSort{{Field: "size", Direction: "desc"}}}}
 	token := testPrivateToken(t, ctx, s)
 	setTestInstallationPreferences(t, ctx, s, token, p)
 	streams, err := s.Player.Streams(ctx, "http://local", token, "movie", "tt1234567")
 	if err != nil || len(streams) != 2 || streams[0].Hints.Size != 300 || streams[1].Hints.Size != 200 {
-		t.Fatal("cached-only used the disabled general limit", streams, err)
+		t.Fatal("cached-only did not apply the result limit", streams, err)
 	}
 	visitor := &PublicInstallation{Services: map[string]string{"torbox": "synthetic-visitor-key"}, Preferences: p}
 	streams, err = s.Player.PublicStreams(ctx, "http://local", "synthetic-capability", "movie", "tt1234567", visitor)
@@ -343,6 +363,7 @@ func TestStremioStreamsApplyInstanceDefaultsAndAllowOverrides(t *testing.T) {
 		override        int
 		extra           *int
 		cachedOnly      bool
+		maxResults      int
 		public          bool
 		wantChecked     int
 		wantReturned    int
@@ -352,7 +373,8 @@ func TestStremioStreamsApplyInstanceDefaultsAndAllowOverrides(t *testing.T) {
 		{name: "admin inherits defaults", instanceDefault: 10, instanceExtra: 50, wantChecked: 10, wantReturned: 14, wantLater: 14, wantNext: 14},
 		{name: "visitor inherits defaults", instanceDefault: 10, instanceExtra: 50, public: true, wantChecked: 10, wantReturned: 14, wantLater: 14, wantNext: 14},
 		{name: "cached-only inherits defaults", instanceDefault: 10, instanceExtra: 50, cachedOnly: true, wantChecked: 10, wantReturned: 10, wantLater: 14, wantNext: 14},
-		{name: "cached-only keeps its own limit", instanceDefault: 10, instanceExtra: 50, override: 3, cachedOnly: true, wantChecked: 3, wantReturned: 3, wantLater: 14, wantNext: 3},
+		{name: "cached-only target never limits the list", instanceDefault: 10, instanceExtra: 50, override: 3, cachedOnly: true, wantChecked: 3, wantReturned: 3, wantLater: 14, wantNext: 14},
+		{name: "cached-only keeps the result limit", instanceDefault: 10, instanceExtra: 50, cachedOnly: true, maxResults: 4, wantChecked: 4, wantReturned: 4, wantLater: 14, wantNext: 4},
 		{name: "instance without extra checks", instanceDefault: 10, wantChecked: 10, wantReturned: 14, wantLater: 10, wantNext: 14},
 		{name: "override below default", instanceDefault: 10, instanceExtra: 50, override: 3, extra: &none, wantChecked: 3, wantReturned: 14, wantLater: 3, wantNext: 14},
 		{name: "override above default", instanceDefault: 10, override: 12, extra: &two, wantChecked: 12, wantReturned: 14, wantLater: 14, wantNext: 14},
@@ -419,7 +441,8 @@ func TestStremioStreamsApplyInstanceDefaultsAndAllowOverrides(t *testing.T) {
 			prefs := model.StreamPreferences{
 				Mode:              "all",
 				CachedOnly:        tc.cachedOnly,
-				ResultPreferences: model.ResultPreferences{MaxCached: tc.override},
+				MaxCached:         tc.override,
+				ResultPreferences: model.ResultPreferences{MaxResults: tc.maxResults},
 				ExtraChecks:       tc.extra,
 			}
 			token := ""

@@ -167,15 +167,12 @@ export function connectionSummary(
   if (stremio && language?.hide_errors) filters.push('Error notices hidden')
 
   const limits: string[] = []
-  if (value?.cached_only) {
-    if (value.max_cached) limits.push(`Up to ${number(value.max_cached)} cached results`)
-  } else {
-    if (value?.max_results) limits.push(`Up to ${number(value.max_results)} results`)
-    if (stremio && !language?.skip_cache_check && value?.max_cached)
-      limits.push(`Cached results target: ${number(value.max_cached)}`)
+  if (value?.max_results) limits.push(`Up to ${number(value.max_results)} results`)
+  if (stremio && !language?.skip_cache_check) {
+    if (language?.max_cached) limits.push(`Cached results target: ${number(language.max_cached)}`)
+    if (language?.extra_checks !== undefined)
+      limits.push(`Extra checks: ${number(language.extra_checks)}`)
   }
-  if (stremio && !language?.skip_cache_check && language?.extra_checks !== undefined)
-    limits.push(`Extra checks: ${number(language.extra_checks)}`)
   return {
     filters: filters.join(' · ') || 'All results',
     sorting: value?.sorting

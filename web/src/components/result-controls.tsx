@@ -229,7 +229,7 @@ export function QuerySorting({
 }
 
 export function ResultLimits<
-  T extends ResultPreferences & { cached_only?: boolean; extra_checks?: number },
+  T extends ResultPreferences & { max_cached?: number; extra_checks?: number },
 >({
   value,
   onChange,
@@ -242,17 +242,16 @@ export function ResultLimits<
   localOnly?: boolean
 }) {
   const id = useId()
+  const unused = 'Not used with saved cache checks only. The value is kept for later.'
   return (
     <div className="form-grid">
       <div className="field min-w-0">
         <Label
           htmlFor={`${id}-results`}
           help={
-            value.cached_only
-              ? 'Not used with Cached results only. The value is kept for later.'
-              : cache
-                ? 'Limits returned results and candidates for new cache checks.'
-                : 'Limits apply across all pages.'
+            cache
+              ? 'Limits returned results. Without Cached results only, releases beyond this limit are not checked either.'
+              : 'The limit applies across all pages.'
           }
         >
           Maximum results
@@ -264,65 +263,68 @@ export function ResultLimits<
           max={10000}
           step={1}
           placeholder="No limit"
-          disabled={value.cached_only}
           value={value.max_results || ''}
           onChange={(event) =>
             onChange({ ...value, max_results: Number(event.target.value) || undefined })
           }
         />
       </div>
-      <div className="field min-w-0">
-        <Label
-          htmlFor={`${id}-cached`}
-          help={
-            localOnly
-              ? 'Only saved checks are used. A number set here limits the list with Cached results only.'
-              : cache
-                ? 'New checks stop once this many cached results are known; the others stay Cache unverified. A number set here also limits the list with Cached results only. Leave empty to use the instance default, which never limits the list.'
-                : 'The cached limit applies only with Cached results only.'
-          }
-        >
-          {cache ? 'Cached results target' : 'Maximum cached results'}
-        </Label>
-        <Input
-          id={`${id}-cached`}
-          type="number"
-          min={0}
-          max={10000}
-          step={1}
-          placeholder={cache && !localOnly ? 'Instance default' : 'No limit'}
-          disabled={(!cache || localOnly) && !value.cached_only}
-          value={value.max_cached || ''}
-          onChange={(event) =>
-            onChange({ ...value, max_cached: Number(event.target.value) || undefined })
-          }
-        />
-      </div>
       {cache && (
-        <div className="field min-w-0">
-          <Label
-            htmlFor={`${id}-extra`}
-            help="Releases each debrid service still checks in the background after the response. This answer does not change, but later requests know more cached results. Use 0 to stop at the response. Leave empty to use the instance default."
-          >
-            Extra checks after the response
-          </Label>
-          <Input
-            id={`${id}-extra`}
-            type="number"
-            min={0}
-            max={runtimeFields.stremio.extra_checks[1]}
-            step={1}
-            placeholder="Instance default"
-            disabled={localOnly}
-            value={value.extra_checks ?? ''}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                extra_checks: event.target.value === '' ? undefined : Number(event.target.value),
-              })
-            }
-          />
-        </div>
+        <>
+          <div className="field min-w-0">
+            <Label
+              htmlFor={`${id}-cached`}
+              help={
+                localOnly
+                  ? unused
+                  : 'New checks stop once this many cached results are known; the others stay Cache unverified. It never limits the list. Leave empty to use the instance default.'
+              }
+            >
+              Cached results target
+            </Label>
+            <Input
+              id={`${id}-cached`}
+              type="number"
+              min={0}
+              max={10000}
+              step={1}
+              placeholder="Instance default"
+              disabled={localOnly}
+              value={value.max_cached || ''}
+              onChange={(event) =>
+                onChange({ ...value, max_cached: Number(event.target.value) || undefined })
+              }
+            />
+          </div>
+          <div className="field min-w-0">
+            <Label
+              htmlFor={`${id}-extra`}
+              help={
+                localOnly
+                  ? unused
+                  : 'Releases each debrid service still checks in the background after the response. This answer does not change, but later requests know more cached results. Use 0 to stop at the response. Leave empty to use the instance default.'
+              }
+            >
+              Extra checks after the response
+            </Label>
+            <Input
+              id={`${id}-extra`}
+              type="number"
+              min={0}
+              max={runtimeFields.stremio.extra_checks[1]}
+              step={1}
+              placeholder="Instance default"
+              disabled={localOnly}
+              value={value.extra_checks ?? ''}
+              onChange={(event) =>
+                onChange({
+                  ...value,
+                  extra_checks: event.target.value === '' ? undefined : Number(event.target.value),
+                })
+              }
+            />
+          </div>
+        </>
       )}
       <ResponseTimeout
         value={value.response_seconds}

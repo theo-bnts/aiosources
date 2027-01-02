@@ -42,7 +42,6 @@ test('directory matching and natural name order are shared without modifying the
 function access(format: 'stremio' | 'torznab', cachedOnly = false): CatalogShare {
   const preferences = {
     max_results: 80,
-    max_cached: 20,
     response_seconds: 12,
     cached_only: cachedOnly,
     sorting: [{ field: 'size' as const, direction: 'desc' as const }],
@@ -63,24 +62,22 @@ function access(format: 'stremio' | 'torznab', cachedOnly = false): CatalogShare
     url: '',
     format,
     ...(format === 'stremio'
-      ? { stream_preferences: { language: 'fr', mode: 'all', ...preferences } }
+      ? { stream_preferences: { language: 'fr', mode: 'all', max_cached: 20, ...preferences } }
       : { torznab_preferences: preferences }),
   }
 }
 
 test('connection summaries show applied limits with the actual protocol semantics', () => {
-  assert.equal(
-    connectionSummary(access('stremio'))?.limits,
-    'Up to 80 results · Cached results target: 20',
-  )
-  assert.equal(connectionSummary(access('torznab'))?.limits, 'Up to 80 results')
-  for (const format of ['stremio', 'torznab'] as const) {
-    const record = access(format, true)
-    assert.equal(connectionSummary(record)?.limits, 'Up to 20 cached results')
-    assert.equal(connectionSummary(record)?.sorting, 'Size (descending)')
-    assert.equal(connectionSummary(record)?.response, '12 seconds')
-    assert.equal((record.stream_preferences ?? record.torznab_preferences)?.max_results, 80)
-  }
+  for (const cachedOnly of [false, true])
+    for (const [format, limits] of [
+      ['stremio', 'Up to 80 results · Cached results target: 20'],
+      ['torznab', 'Up to 80 results'],
+    ] as const) {
+      const summary = connectionSummary(access(format, cachedOnly))
+      assert.equal(summary?.limits, limits)
+      assert.equal(summary?.sorting, 'Size (descending)')
+      assert.equal(summary?.response, '12 seconds')
+    }
 })
 
 test('connection summaries use the same media, service and language labels as their controls', () => {
@@ -112,10 +109,11 @@ test('saved-only Stremio summaries hide inactive check budgets but retain their 
   assert.equal(connectionSummary(record)?.limits, 'Up to 80 results')
   assert.equal(connectionSummary(record)?.response, undefined)
   assert.equal(record.stream_preferences!.response_seconds, 12)
-  record.stream_preferences!.cached_only = true
-  assert.equal(connectionSummary(record)?.limits, 'Up to 20 cached results')
   record.stream_preferences!.skip_cache_check = false
-  assert.equal(connectionSummary(record)?.limits, 'Up to 20 cached results · Extra checks: 0')
+  assert.equal(
+    connectionSummary(record)?.limits,
+    'Up to 80 results · Cached results target: 20 · Extra checks: 0',
+  )
 })
 
 test('catalog field labels stay readable while unrecognized future fields remain distinguishable', () => {

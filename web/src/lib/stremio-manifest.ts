@@ -19,6 +19,7 @@ export type InstallationOptions = ResultPreferences & {
   cached_only?: boolean
   skip_cache_check?: boolean
   hide_errors?: boolean
+  max_cached?: number
   extra_checks?: number
 }
 
@@ -31,6 +32,11 @@ export function preferenceManifestError(
   if ((options.sources?.length ?? 0) > 100) return 'Select up to 100 sources, or use All sources.'
   const prefErr = resultPreferencesError(options, 60)
   if (prefErr) return prefErr
+  if (
+    options.max_cached !== undefined &&
+    (!Number.isInteger(options.max_cached) || options.max_cached < 0 || options.max_cached > 10000)
+  )
+    return 'Enter a cached results target between 1 and 10,000.'
   const maxExtra = runtimeFields.stremio.extra_checks[1]
   if (
     options.extra_checks !== undefined &&
@@ -67,6 +73,7 @@ export function preferenceManifest(
       options.cached_only ||
       options.skip_cache_check ||
       options.hide_errors ||
+      options.max_cached ||
       options.extra_checks !== undefined ||
       Object.keys(resultPreferences(options)).length)
   ) {

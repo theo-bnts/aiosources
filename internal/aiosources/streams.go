@@ -152,8 +152,6 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 	if preferences.ResponseSeconds > 0 {
 		c.ResponseSeconds = preferences.ResponseSeconds
 	}
-	// The instance target only ends the checks. Cached results only shows every
-	// known one, unless the connection sets its own limit.
 	target := preferences.MaxCached
 	if target == 0 {
 		target, err = s.DB.Runtime.RuntimeValue(ctx, "stremio", "max_cached")
@@ -214,6 +212,7 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 	})
 	// Bound the candidate set before contacting any provider. Cache ordering can
 	// reuse all local evidence; unknown candidates follow the remaining rules.
+	// Cached results only cannot tell yet which candidates it will return.
 	if !preferences.CachedOnly && preferences.MaxResults > 0 && len(eligible) > preferences.MaxResults {
 		eligible = eligible[:preferences.MaxResults]
 	}

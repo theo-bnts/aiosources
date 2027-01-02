@@ -27,7 +27,6 @@ func (p TorznabPreferences) Valid() bool {
 func (q TorznabQuery) WithPreferences(p TorznabPreferences) TorznabQuery {
 	q.ResultPreferences = p.ResultPreferences
 	q.CachedOnly = q.CachedOnly || p.CachedOnly
-	q.MaxResults = p.ResultLimit(q.CachedOnly)
 	if len(p.Services) == 0 {
 		return q
 	}

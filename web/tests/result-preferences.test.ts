@@ -10,16 +10,13 @@ import { preferenceManifest } from '../src/lib/stremio-manifest.ts'
 import { torznabPreferenceKey } from '../src/features/connections/lib/torznab-preferences.ts'
 
 test('empty result controls stay optional and sorting priorities round-trip in both URL formats', () => {
-  assert.deepEqual(
-    resultPreferences({ sorting: [], max_results: 0, max_cached: 0, response_seconds: 0 }),
-    {},
-  )
+  assert.deepEqual(resultPreferences({ sorting: [], max_results: 0, response_seconds: 0 }), {})
   const sorting: SortRule[] = [
     { field: 'cached', direction: 'desc' },
     { field: 'size', direction: 'asc' },
     { field: 'name', direction: 'asc' },
   ]
-  const options = { sorting, max_results: 80, max_cached: 20, response_seconds: 12 }
+  const options = { sorting, max_results: 80, response_seconds: 12 }
   const manifest = preferenceManifest(
     '/public/stremio/sealed/manifest.json',
     { language: 'fr', mode: 'all' },

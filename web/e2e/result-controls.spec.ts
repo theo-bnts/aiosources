@@ -1,7 +1,7 @@
 import { openDisclosure } from './disclosures'
 import { test, expect, saveSettings } from './fixtures'
 
-test('Stremio saves independent sorting priorities, optional limits and a timeout, keeping the disabled limit', async ({
+test('Stremio saves independent sorting priorities, optional limits and a timeout, keeping the unused values', async ({
   page,
 }) => {
   await page.goto('/addon/settings')
@@ -33,9 +33,13 @@ test('Stremio saves independent sorting priorities, optional limits and a timeou
     editor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }),
   ).not.toBeChecked()
   await editor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }).check()
-  for (const label of ['Extra checks after the response', 'Stream response timeout (seconds)'])
+  for (const label of [
+    'Cached results target',
+    'Extra checks after the response',
+    'Stream response timeout (seconds)',
+  ])
     await expect(editor.getByLabel(label, { exact: true })).toBeDisabled()
-  await expect(editor.getByLabel('Maximum results', { exact: true })).toBeDisabled()
+  await expect(editor.getByLabel('Maximum results', { exact: true })).toBeEnabled()
   await expect(editor.getByLabel('Maximum results', { exact: true })).toHaveValue('80')
   await editor.locator('summary', { hasText: /^Sorting$/ }).click()
   await editor.getByLabel('Sort by', { exact: true }).selectOption('cached')
@@ -121,14 +125,12 @@ test('public Stremio and Torznab use the same optional controls without creating
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   try {
-    for (const [path, cachedLabel] of [
-      ['/public', 'Cached results target'],
-      ['/public/torznab', 'Maximum cached results'],
-    ]) {
+    for (const path of ['/public', '/public/torznab']) {
       await visitor.goto(path)
       await visitor.locator('summary', { hasText: /^Filters$/ }).click()
+      const checks = ['Cached results target', 'Extra checks after the response']
       if (path === '/public') {
-        for (const label of [cachedLabel, 'Extra checks after the response'])
+        for (const label of checks)
           await expect(visitor.getByLabel(label, { exact: true })).toHaveAttribute(
             'placeholder',
             'Instance default',
@@ -139,20 +141,20 @@ test('public Stremio and Torznab use the same optional controls without creating
         await visitor
           .getByRole('switch', { name: 'Use saved cache checks only', exact: true })
           .check()
-      } else
+        for (const label of checks)
+          await expect(visitor.getByLabel(label, { exact: true })).toBeDisabled()
+      } else {
         await expect(
           visitor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }),
         ).toHaveCount(0)
-      for (const label of ['Maximum results', cachedLabel]) {
-        await expect(visitor.getByLabel(label, { exact: true })).toHaveValue('')
-        await expect(visitor.getByLabel(label, { exact: true })).toHaveAttribute(
-          'placeholder',
-          'No limit',
-        )
+        for (const label of checks)
+          await expect(visitor.getByLabel(label, { exact: true })).toHaveCount(0)
       }
+      const limit = visitor.getByLabel('Maximum results', { exact: true })
+      await expect(limit).toHaveValue('')
+      await expect(limit).toHaveAttribute('placeholder', 'No limit')
       await visitor.getByRole('switch', { name: 'Cached results only', exact: true }).check()
-      await expect(visitor.getByLabel('Maximum results', { exact: true })).toBeDisabled()
-      await expect(visitor.getByLabel(cachedLabel, { exact: true })).toBeEnabled()
+      await expect(limit).toBeEnabled()
       await visitor.locator('summary', { hasText: /^Sorting$/ }).click()
       await visitor.getByLabel('Sort by', { exact: true }).selectOption('size')
       await expect(

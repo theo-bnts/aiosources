@@ -123,8 +123,8 @@ func sortStreamResults(streams []stremio.Stream, history []model.StremioResult, 
 		indices[i] = i
 	}
 	slices.SortStableFunc(indices, func(i, j int) int { return compareResults(ranks[i], ranks[j], p.Sorting) })
-	if limit := p.ResultLimit(p.CachedOnly); limit > 0 && len(indices) > limit {
-		indices = indices[:limit]
+	if p.MaxResults > 0 && len(indices) > p.MaxResults {
+		indices = indices[:p.MaxResults]
 	}
 	out := make([]stremio.Stream, 0, len(indices))
 	results := make([]model.StremioResult, 0, len(indices))

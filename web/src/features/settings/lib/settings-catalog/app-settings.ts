@@ -850,7 +850,7 @@ export function buildAppSettings(): Setting[] {
               [`${entity}.max-cached`, 'Cached results target', 'maximum limit'],
               [`${entity}.extra-checks`, 'Extra checks after the response', 'background'],
             ] as const)
-          : ([[`${entity}.max-cached`, 'Maximum cached results']] as const)),
+          : []),
         [
           `${entity}.response`,
           entity === 'stremio' ? 'Stream response timeout (seconds)' : 'Response timeout (seconds)',
