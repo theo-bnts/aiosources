@@ -35,6 +35,7 @@ type SystemHealth struct {
 	Disk                   HealthDisk                `json:"disk"`
 	NextCheckAt            time.Time                 `json:"next_check_at"`
 	SourceStorage          []SourceStorageEstimate   `json:"source_storage,omitempty"`
+	SourceStorageAvailable bool                      `json:"source_storage_available"`
 	MetadataStorage        []MetadataStorageEstimate `json:"metadata_storage,omitempty"`
 	RetainedImports        []ImportStorageEstimate   `json:"retained_imports,omitempty"`
 	RetainedImportCount    int64                     `json:"retained_import_count"`

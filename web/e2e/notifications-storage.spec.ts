@@ -196,6 +196,7 @@ for (const width of [1440, 390]) {
             available_bytes: 8000000000,
           },
           source_storage: [{ provider_id: 'local-synthetic', bytes: 1500000000 }],
+          source_storage_available: true,
           metadata_storage: [
             {
               type: 'books',

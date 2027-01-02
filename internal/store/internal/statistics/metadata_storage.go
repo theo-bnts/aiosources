@@ -85,7 +85,13 @@ WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') AND c.relname IN (
 		if statsTx, err := tx.Begin(ctx); err == nil {
 			shares := map[string]float64{}
 			var totalShare float64
-			srows, qerr := statsTx.Query(ctx, `SELECT CASE d.value
+			srows, qerr := statsTx.Query(ctx, `WITH stats AS MATERIALIZED (
+ SELECT s.null_frac,s.most_common_vals,s.most_common_freqs,s.histogram_bounds,
+  COALESCE((SELECT sum(f) FROM unnest(s.most_common_freqs) f),0) AS mcv_freq_sum
+ FROM pg_stats s
+ WHERE s.schemaname='aiosources' AND s.tablename='aio_works' AND s.attname='media_type' AND NOT s.inherited
+)
+SELECT CASE d.value
  WHEN 'movie' THEN 'videos'
  WHEN 'tv' THEN 'videos'
  WHEN 'game' THEN 'games'
@@ -94,8 +100,7 @@ WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') AND c.relname IN (
  WHEN 'book' THEN 'books'
  ELSE '' END AS kind,
 SUM(GREATEST(d.frequency,0))::double precision
-FROM pg_stats s`+storageDistributionSQL+`
-WHERE s.schemaname='aiosources' AND s.tablename='aio_works' AND s.attname='media_type' AND NOT s.inherited
+FROM stats s`+storageDistributionSQL+`
 GROUP BY kind`)
 			if qerr == nil {
 				for srows.Next() {

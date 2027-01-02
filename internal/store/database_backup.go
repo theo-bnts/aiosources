@@ -752,16 +752,26 @@ COMMENT ON SCHEMA aiosources IS 'AIOSources application data'`); err != nil {
 	s.ResetPools()
 
 	// Refresh planner statistics across restored application tables without
-	// failing the completed restore if ANALYZE is interrupted.
-	analyzeCtx, analyzeCancel := context.WithTimeout(commitCtx, 60*time.Second)
+	// failing the completed restore if ANALYZE is interrupted. Run each table in
+	// its own statement so completed tables keep their stats on timeout.
+	analyzeCtx, analyzeCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer analyzeCancel()
-	_, _ = adminConn.Exec(analyzeCtx, `DO $$
-DECLARE r record;
-BEGIN
- FOR r IN SELECT tablename FROM pg_tables WHERE schemaname='aiosources' LOOP
-  EXECUTE format('ANALYZE aiosources.%I', r.tablename);
- END LOOP;
-END $$`)
+	if tableRows, err := adminConn.Query(analyzeCtx, `SELECT tablename FROM pg_tables WHERE schemaname='aiosources' ORDER BY tablename`); err == nil {
+		var tables []string
+		for tableRows.Next() {
+			var name string
+			if scanErr := tableRows.Scan(&name); scanErr == nil {
+				tables = append(tables, name)
+			}
+		}
+		tableRows.Close()
+		for _, table := range tables {
+			if analyzeCtx.Err() != nil {
+				break
+			}
+			_, _ = adminConn.Exec(analyzeCtx, `ANALYZE aiosources.`+pgx.Identifier{table}.Sanitize())
+		}
+	}
 
 	_ = s.Activity.RecordActivity(commitCtx, "info", "storage.database_imported", "", "", nil)
 	return nil

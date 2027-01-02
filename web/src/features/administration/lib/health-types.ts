@@ -8,6 +8,7 @@ export type SystemHealth = {
     categories: StorageCategory[]
   }
   source_storage?: Array<{ provider_id: string; bytes: number }>
+  source_storage_available?: boolean
   metadata_storage?: MetadataStorageEstimate[]
   retained_import_count?: number
   cancelled_import_count?: number

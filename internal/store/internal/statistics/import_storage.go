@@ -18,9 +18,15 @@ func ImportStorageEstimates(ctx context.Context, tx pgx.Tx) ([]model.ImportStora
  relations AS MATERIALIZED (
  SELECT c.relname,pg_total_relation_size(c.oid) AS bytes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
  WHERE n.nspname='aiosources' AND c.relkind='r' AND (c.relname='staged_torrents' OR c.relname LIKE 'run\_%' ESCAPE '\')
-), sizes AS (
+), stats AS MATERIALIZED (
+ SELECT s.tablename,s.null_frac,s.most_common_vals,s.most_common_freqs,s.histogram_bounds,
+  COALESCE((SELECT sum(f) FROM unnest(s.most_common_freqs) f),0) AS mcv_freq_sum
+ FROM pg_stats s
+ WHERE s.schemaname='aiosources' AND NOT s.inherited AND s.attname='run_id'
+  AND s.tablename=ANY(ARRAY(SELECT relname FROM relations))
+), sizes AS MATERIALIZED (
  SELECT d.value AS run_id,sum(rel.bytes*GREATEST(d.frequency,0))::bigint AS bytes
- FROM relations rel JOIN pg_stats s ON s.schemaname='aiosources' AND s.tablename=rel.relname AND s.attname='run_id' AND NOT s.inherited
+ FROM relations rel JOIN stats s ON s.tablename=rel.relname
 `+storageDistributionSQL+` GROUP BY d.value
 ), retained AS (
  SELECT r.id,r.provider_id,r.provider_name,r.status,r.created_at,s.bytes

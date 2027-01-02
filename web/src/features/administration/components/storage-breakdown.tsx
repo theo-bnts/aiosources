@@ -248,7 +248,11 @@ function SourceStorageDetails({ report }: { report: SystemHealth }) {
             separate.
           </InfoTip>
         </div>
-        {totalSourceBytes > 0 ? (
+        {report.source_storage_available === false ? (
+          <p className="notice notice-warning" role="status">
+            Source storage estimates are currently unavailable.
+          </p>
+        ) : totalSourceBytes > 0 ? (
           <SegmentedBar
             size="lg"
             label="Estimated storage allocation by source"

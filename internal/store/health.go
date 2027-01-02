@@ -116,7 +116,10 @@ WHERE n.nspname='aiosources' AND c.relkind IN ('r','m') GROUP BY category,purpos
 		if err != nil {
 			return nil, err
 		}
-		return func() { report.SourceStorage = estimates }, nil
+		return func() {
+			report.SourceStorage = estimates
+			report.SourceStorageAvailable = true
+		}, nil
 	})
 	runOptionalStorageEstimate(ctx, pool, optionalStorageEstimateTimeout, func(estimateCtx context.Context, estimateTx pgx.Tx) (func(), error) {
 		estimates, err := statistics.MetadataStorageEstimates(estimateCtx, estimateTx)
