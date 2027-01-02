@@ -76,7 +76,10 @@ test('a notification channel changed elsewhere can be saved after reloading', as
     name: 'Example channel',
     type: 'ntfy',
     enabled: true,
+    is_default: false,
     config: { server_url: 'https://ntfy.example', topic: 'example' },
+    secret_ref: '',
+    header_secret_ref: '',
   }
   const created = await page.request.post('/api/notifications/channels', {
     headers: await mutationHeaders(page),

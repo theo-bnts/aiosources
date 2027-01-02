@@ -35,16 +35,17 @@ func (p TrustedPermissions) Allows(feature string) bool {
 	return false
 }
 
+// Server-owned fields are left out when empty: a saved form need not send them.
 type TrustedUser struct {
 	TrustedPermissions
-	ID           string    `json:"id"`
+	ID           string    `json:"id,omitempty"`
 	Email        string    `json:"email"`
 	Enabled      bool      `json:"enabled"`
 	ActiveAlerts int64     `json:"active_alerts,omitempty"` // Only counted in the account list.
 	Revision     int64     `json:"revision"`
 	Generation   int64     `json:"-"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	CreatedAt    time.Time `json:"created_at,omitzero"`
+	UpdatedAt    time.Time `json:"updated_at,omitzero"`
 }
 
 // A grant is constructed inside the server after verifying a session or an

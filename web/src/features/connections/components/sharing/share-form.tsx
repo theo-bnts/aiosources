@@ -114,17 +114,12 @@ export function ShareForm({
         throw new Error('Choose a valid expiration date and time.')
       const body = {
         format,
-        ...(!connection ? { catalog_entities: normalizeCatalogEntities(catalogEntities) } : {}),
+        catalog_entities: connection ? {} : normalizeCatalogEntities(catalogEntities),
         media_types: torznab ? mediaTypes : [],
-        ...(torznab ? { torznab_preferences: torznabPreferences } : {}),
-        ...(stremio
-          ? {
-              stream_preferences: {
-                ...streamPreferences,
-                language: resolvedLanguage(streamPreferences),
-              },
-            }
-          : {}),
+        torznab_preferences: torznab ? torznabPreferences : null,
+        stream_preferences: stremio
+          ? { ...streamPreferences, language: resolvedLanguage(streamPreferences) }
+          : null,
         name: name.trim(),
         enabled: original?.enabled ?? false,
         scope: sourceIDs.length ? 'selected' : 'all',

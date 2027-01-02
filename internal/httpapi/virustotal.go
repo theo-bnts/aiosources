@@ -53,7 +53,7 @@ func (s *server) getVirusTotalSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) updateVirusTotalSettings(w http.ResponseWriter, r *http.Request) {
 	var input model.VirusTotalSettings
-	if !decodeJSONWithLimit(w, r, &input, 256<<10) {
+	if !decodeCompleteJSONWithLimit(w, r, &input, 256<<10) {
 		return
 	}
 	if input.UserOverrides == nil {

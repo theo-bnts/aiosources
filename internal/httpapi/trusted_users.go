@@ -26,33 +26,18 @@ func (s *server) registerTrustedUsersRoutes(mux *http.ServeMux) {
 		writeItems(w, items)
 	}))
 	save := s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
+		input := struct {
 			model.TrustedUser
-			TrendingEnabled      *bool  `json:"trending_enabled"`
-			SeedersEnabled       *bool  `json:"seeders_enabled"`
-			SearchEnabled        *bool  `json:"search_enabled"`
-			TorznabEnabled       *bool  `json:"torznab_enabled"`
-			StremioEnabled       *bool  `json:"stremio_enabled"`
-			CatalogEnabled       *bool  `json:"catalog_enabled"`
-			AlertsEnabled        *bool  `json:"alerts_enabled"`
-			Password             string `json:"password"`
-			UseInstanceDebrid    *bool  `json:"use_instance_debrid"`
-			UseInstanceAnnounces *bool  `json:"use_instance_announces"`
-		}
-		if !decodeJSONWithLimit(w, r, &input, 8192) {
+			Password string `json:"password,omitempty"`
+		}{TrustedUser: model.TrustedUser{TrustedPermissions: model.TrustedPermissions{
+			CredentialPolicy: model.CredentialPolicy{UseInstanceDebrid: true, UseInstanceAnnounces: true},
+			TrendingEnabled:  true, SeedersEnabled: true, SearchEnabled: true,
+			StremioEnabled: true, TorznabEnabled: true, CatalogEnabled: true,
+		}}}
+		if !decodeCompleteJSONWithLimit(w, r, &input, 8192) {
 			return
 		}
 		input.ID = r.PathValue("id")
-		defaultEnabled := input.ID == ""
-		input.TrustedUser.TrendingEnabled = boolOrDefault(input.TrendingEnabled, defaultEnabled)
-		input.TrustedUser.SeedersEnabled = boolOrDefault(input.SeedersEnabled, defaultEnabled)
-		input.TrustedUser.SearchEnabled = boolOrDefault(input.SearchEnabled, defaultEnabled)
-		input.TrustedUser.TorznabEnabled = boolOrDefault(input.TorznabEnabled, defaultEnabled)
-		input.TrustedUser.StremioEnabled = boolOrDefault(input.StremioEnabled, defaultEnabled)
-		input.TrustedUser.CatalogEnabled = boolOrDefault(input.CatalogEnabled, defaultEnabled)
-		input.TrustedUser.AlertsEnabled = boolOrDefault(input.AlertsEnabled, false)
-		input.TrustedUser.UseInstanceDebrid = boolOrDefault(input.UseInstanceDebrid, defaultEnabled)
-		input.TrustedUser.UseInstanceAnnounces = boolOrDefault(input.UseInstanceAnnounces, defaultEnabled)
 		if _, err := store.NormalizeTrustedEmail(input.Email); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, "Enter a valid email address")
 			return
@@ -121,13 +106,6 @@ func (s *server) registerTrustedUsersRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("/trusted/torznab/api", s.publicTorznabFeed)
 		mux.HandleFunc("/trusted/catalogs/{configuration}", s.publicCatalogFeed)
 	}
-}
-
-func boolOrDefault(value *bool, fallback bool) bool {
-	if value == nil {
-		return fallback
-	}
-	return *value
 }
 
 func trustedGrant(r *http.Request) model.TrustedGrant {

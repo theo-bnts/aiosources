@@ -16,10 +16,10 @@ func TestPublicCatalogShareKeepsOnlyPermittedData(t *testing.T) {
 	metadata := model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Metadata: true}
 	withCache := metadata
 	withCache.Availability, withCache.AvailabilityServices = true, mixed.AvailabilityServices
-	policy := model.PublicCatalogPolicy{PublicCatalogOptions: model.PublicCatalogOptions{
+	policy := model.PublicCatalogPolicy{
 		Sources: []string{"alpha"}, Fields: []string{"title"},
 		CatalogEntities: model.CatalogEntities{Metadata: true, Files: true},
-	}}
+	}
 	for _, tc := range []struct {
 		name     string
 		fields   []string

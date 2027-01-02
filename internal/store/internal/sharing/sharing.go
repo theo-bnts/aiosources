@@ -235,7 +235,7 @@ func (s *Grants) CreateShare(ctx context.Context, input model.ShareInput) (model
 			return model.ShareCredential{}, err
 		}
 	}
-	result.Share, err = ScanShare(tx.QueryRow(ctx, `INSERT INTO aiosources.shares(id,name,enabled,scope,source_ids,fields,password_hash,expires_at,requests_per_minute,max_concurrent_downloads,format,media_types,stream_preferences,torznab_preferences,catalog_entities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,COALESCE($14::jsonb,'{}'::jsonb),$15::jsonb) RETURNING `+ShareColumns, id, input.Name, input.Enabled, input.Scope, input.SourceIDs, input.Fields, hash, input.ExpiresAt, requests, concurrent, shareFormat(input.Format), input.MediaTypes, sharePreferencesJSON(input), torznabPreferencesJSON(input), EntitiesJSON(input.CatalogEntities)))
+	result.Share, err = ScanShare(tx.QueryRow(ctx, `INSERT INTO aiosources.shares(id,name,enabled,scope,source_ids,fields,password_hash,expires_at,requests_per_minute,max_concurrent_downloads,format,media_types,stream_preferences,torznab_preferences,catalog_entities) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb) RETURNING `+ShareColumns, id, input.Name, input.Enabled, input.Scope, input.SourceIDs, input.Fields, hash, input.ExpiresAt, requests, concurrent, shareFormat(input.Format), input.MediaTypes, sharePreferencesJSON(input), torznabPreferencesJSON(input), EntitiesJSON(input.CatalogEntities)))
 	if err != nil {
 		return model.ShareCredential{}, postgres.Wrap("create share", err)
 	}
@@ -282,7 +282,8 @@ func lockShareRevision(ctx context.Context, tx pgx.Tx, id string, expected int64
 }
 
 func (s *Grants) UpdateShare(ctx context.Context, id string, input model.ShareInput) (model.Share, error) {
-	if input.RequestsPerMinute == nil || input.MaxConcurrentDownloads == nil {
+	// Without its preferences, a Torznab access would offer every result again.
+	if input.RequestsPerMinute == nil || input.MaxConcurrentDownloads == nil || input.Format == "torznab" && input.TorznabPreferences == nil {
 		return model.Share{}, model.ErrInvalid
 	}
 	if err := ValidateShare(input); err != nil {
@@ -306,7 +307,7 @@ func (s *Grants) UpdateShare(ctx context.Context, id string, input model.ShareIn
 	if input.MediaTypes == nil {
 		input.MediaTypes = []string{}
 	}
-	item, err := ScanShare(tx.QueryRow(ctx, `UPDATE aiosources.shares SET name=$2,enabled=$3,scope=$4,source_ids=$5,fields=$6,expires_at=$7,requests_per_minute=$8,max_concurrent_downloads=$9,revision=revision+1,updated_at=NOW(),media_types=$11,stream_preferences=$12,torznab_preferences=COALESCE($13::jsonb,torznab_preferences),catalog_entities=$14::jsonb WHERE id=$1 AND format=$10 RETURNING `+ShareColumns, id, input.Name, input.Enabled, input.Scope, input.SourceIDs, input.Fields, input.ExpiresAt, *input.RequestsPerMinute, *input.MaxConcurrentDownloads, shareFormat(input.Format), input.MediaTypes, sharePreferencesJSON(input), torznabPreferencesJSON(input), EntitiesJSON(input.CatalogEntities)))
+	item, err := ScanShare(tx.QueryRow(ctx, `UPDATE aiosources.shares SET name=$2,enabled=$3,scope=$4,source_ids=$5,fields=$6,expires_at=$7,requests_per_minute=$8,max_concurrent_downloads=$9,revision=revision+1,updated_at=NOW(),media_types=$11,stream_preferences=$12,torznab_preferences=$13::jsonb,catalog_entities=$14::jsonb WHERE id=$1 AND format=$10 RETURNING `+ShareColumns, id, input.Name, input.Enabled, input.Scope, input.SourceIDs, input.Fields, input.ExpiresAt, *input.RequestsPerMinute, *input.MaxConcurrentDownloads, shareFormat(input.Format), input.MediaTypes, sharePreferencesJSON(input), torznabPreferencesJSON(input), EntitiesJSON(input.CatalogEntities)))
 	if err != nil {
 		return item, postgres.Wrap("update share", err)
 	}
@@ -390,7 +391,7 @@ func sharePreferencesJSON(input model.ShareInput) []byte {
 
 func torznabPreferencesJSON(input model.ShareInput) []byte {
 	if input.TorznabPreferences == nil {
-		return nil
+		return []byte(`{}`)
 	}
 	data, _ := json.Marshal(input.TorznabPreferences)
 	return data

@@ -42,8 +42,12 @@ func (s *server) runtimeSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) saveRuntimeSettings(w http.ResponseWriter, r *http.Request) {
-	var input model.RuntimeSection
-	if !decodeJSON(w, r, &input) {
+	// Listing every limit lets an omitted one be noticed.
+	input := model.RuntimeSection{Values: map[string]int{}}
+	for name := range model.RuntimeFields(r.PathValue("section")) {
+		input.Values[name] = 0
+	}
+	if !decodeCompleteJSON(w, r, &input) {
 		return
 	}
 	if err := s.options.Store.Runtime.UpdateRuntimeSection(r.Context(), r.PathValue("section"), input); err != nil {

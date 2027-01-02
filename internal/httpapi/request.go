@@ -28,32 +28,55 @@ func decodeJSONWithLimit(w http.ResponseWriter, r *http.Request, destination any
 
 // decodeCompleteJSON reads settings that replace every saved value. A page opened
 // before an update can omit an option, which must not change it without an error.
+// A creation (POST) replaces nothing: omitted fields keep destination's defaults.
 func decodeCompleteJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
-	data, ok := readJSON(w, r, defaultMaxJSONBodyBytes)
+	return decodeCompleteJSONWithLimit(w, r, destination, defaultMaxJSONBodyBytes)
+}
+
+func decodeCompleteJSONWithLimit(w http.ResponseWriter, r *http.Request, destination any, maxBytes int64) bool {
+	data, ok := readJSON(w, r, maxBytes)
 	if !ok || !decodeJSONFields(w, data, destination) {
 		return false
 	}
-	if !completeJSONObject(data, destination) {
-		writeError(w, http.StatusBadRequest, "Some settings are missing. Reload the page and try again.")
+	if r.Method != http.MethodPost && !completeJSON(data, destination) {
+		writeIncompleteForm(w)
 		return false
 	}
 	return true
 }
 
-// completeJSONObject reports whether data sets every field that decoded writes
-// back. A null that left a value unchanged counts as missing.
-func completeJSONObject(data []byte, decoded any) bool {
+func writeIncompleteForm(w http.ResponseWriter) {
+	writeError(w, http.StatusBadRequest, "Some settings are missing. Reload the page and try again.")
+}
+
+// completeJSON reports whether data sets every field that decoded writes back,
+// at any depth. A null that left a value unchanged counts as missing.
+func completeJSON(data []byte, decoded any) bool {
 	encoded, err := json.Marshal(decoded)
-	var sent, expected map[string]json.RawMessage
-	if err != nil || json.Unmarshal(data, &sent) != nil || json.Unmarshal(encoded, &expected) != nil {
-		return false
-	}
-	for name, value := range expected {
-		if got, ok := sent[name]; !ok || string(got) == "null" && string(value) != "null" {
-			return false
+	var sent, expected any
+	return err == nil && json.Unmarshal(data, &sent) == nil && json.Unmarshal(encoded, &expected) == nil && coversJSON(sent, expected)
+}
+
+func coversJSON(sent, expected any) bool {
+	switch expected := expected.(type) {
+	case nil:
+		return true
+	case map[string]any:
+		fields, _ := sent.(map[string]any)
+		for name, value := range expected {
+			if got, ok := fields[name]; !ok || !coversJSON(got, value) {
+				return false
+			}
+		}
+	case []any:
+		items, _ := sent.([]any)
+		for i, value := range expected {
+			if i >= len(items) || !coversJSON(items[i], value) {
+				return false
+			}
 		}
 	}
-	return true
+	return sent != nil
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, bool) {

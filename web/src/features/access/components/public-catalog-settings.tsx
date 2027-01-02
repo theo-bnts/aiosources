@@ -20,25 +20,17 @@ import { Disclosure } from '@/components/ui/disclosure'
 import { ErrorNotice, Loading } from '@/components/common'
 import { RevisionFormFooter } from '@/components/revision-form-footer'
 
-type CatalogSettingsResponse = {
+type CatalogSettings = {
   policy: {
     revision: number
-    sources?: string[]
-    fields?: string[]
-    catalog_entities?: CatalogEntities
+    sources: string[]
+    fields: string[]
+    catalog_entities: CatalogEntities
   }
   fields: string[]
   sources: { id: string; name: string }[]
 }
 
-async function loadCatalogSettings(endpoint: string, signal?: AbortSignal) {
-  const data = await api<CatalogSettingsResponse>(endpoint, { signal })
-  // The API omits catalog_entities for basic torrents and fields when torrents are off.
-  const { fields = [], catalog_entities = {} } = data.policy
-  return { ...data, policy: { ...data.policy, fields, catalog_entities } }
-}
-
-type CatalogSettings = Awaited<ReturnType<typeof loadCatalogSettings>>
 type Policy = CatalogSettings['policy']
 type PolicyAudience = 'public' | 'trusted'
 
@@ -61,7 +53,7 @@ const policyMeta = {
   },
 } as const
 
-const selectionKey = (values?: string[]) => [...(values ?? [])].sort().join('\n')
+const selectionKey = (values: string[]) => [...values].sort().join('\n')
 function changed(value: Policy, base: Policy) {
   return (
     selectionKey(value.sources) !== selectionKey(base.sources) ||
@@ -83,7 +75,7 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
   const meta = policyMeta[audience]
   const query = useQuery({
     queryKey: meta.queryKey,
-    queryFn: ({ signal }) => loadCatalogSettings(meta.endpoint, signal),
+    queryFn: ({ signal }) => api<CatalogSettings>(meta.endpoint, { signal }),
     refetchInterval: LIVE_REFRESH_INTERVAL,
   })
   const [edits, setEdits] = useState<{ base: Policy; value: Policy }>()
@@ -129,7 +121,7 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
     },
   })
   const review = useMutation({
-    mutationFn: () => loadCatalogSettings(meta.endpoint),
+    mutationFn: () => api<CatalogSettings>(meta.endpoint),
     onSuccess: async (latest) => {
       await queryClient.cancelQueries({ queryKey: meta.queryKey })
       queryClient.setQueryData(meta.queryKey, latest)
@@ -193,7 +185,7 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
                 <SourceFilter
                   id={`${meta.idPrefix}-sources`}
                   sources={query.data.sources}
-                  value={current.sources ?? []}
+                  value={current.sources}
                   onChange={(sources) => change({ sources })}
                 />
                 <CatalogDataControls

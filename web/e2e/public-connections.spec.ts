@@ -30,7 +30,10 @@ test('public connections share the shell and encrypted Torznab filters without v
     (
       await page.request.put('/api/aiosources/config', {
         headers,
-        data: { ...config, trackers: { 'private-example': { private: true } } },
+        data: {
+          ...config,
+          trackers: { 'private-example': { private: true, announce_secret: '' } },
+        },
       })
     ).status(),
   ).toBe(204)

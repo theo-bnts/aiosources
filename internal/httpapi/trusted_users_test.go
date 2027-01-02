@@ -193,7 +193,10 @@ func TestTrustedUserPermissionsAndPasswordReplacement(t *testing.T) {
 	if got := f.request("POST", "/api/trusted-users", `{"email":"reader@mail.example","password":"another synthetic password"}`, true, ""); got.Code != 409 {
 		t.Fatal("duplicate email accepted", got.Code)
 	}
-	encoded, _ := json.Marshal(map[string]any{"email": user.Email, "enabled": true, "search_enabled": true, "revision": user.Revision, "password": "replacement synthetic password"})
+	encoded, _ := json.Marshal(struct {
+		model.TrustedUser
+		Password string `json:"password"`
+	}{user, "replacement synthetic password"})
 	if got := f.request("PUT", "/api/trusted-users/"+user.ID, string(encoded), true, ""); got.Code != 200 {
 		t.Fatal("password replacement failed", got.Code, got.Body)
 	}

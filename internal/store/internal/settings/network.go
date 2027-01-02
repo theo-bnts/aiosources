@@ -68,6 +68,9 @@ func (s *Connections) UpdateNetworkSettings(ctx context.Context, input model.Net
 	}
 	input.RoleRouting = cleanScopedRouting(input.RoleRouting)
 	input.UserRouting = cleanScopedRouting(input.UserRouting)
+	if input.Incoming == nil || input.PublicLimits == nil {
+		return model.ErrInvalid
+	}
 	if err := input.Validate(); err != nil {
 		return err
 	}
@@ -87,23 +90,17 @@ func (s *Connections) UpdateNetworkSettings(ctx context.Context, input model.Net
 	if err != nil {
 		return model.ErrInvalid
 	}
-	var incoming []byte
-	if input.Incoming != nil {
-		value := *input.Incoming
-		if value.TrustedProxies == nil {
-			value.TrustedProxies = []string{}
-		}
-		incoming, err = json.Marshal(value)
-		if err != nil {
-			return model.ErrInvalid
-		}
+	value := *input.Incoming
+	if value.TrustedProxies == nil {
+		value.TrustedProxies = []string{}
 	}
-	var limits []byte
-	if input.PublicLimits != nil {
-		limits, err = json.Marshal(input.PublicLimits)
-		if err != nil {
-			return model.ErrInvalid
-		}
+	incoming, err := json.Marshal(value)
+	if err != nil {
+		return model.ErrInvalid
+	}
+	limits, err := json.Marshal(input.PublicLimits)
+	if err != nil {
+		return model.ErrInvalid
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -124,7 +121,7 @@ func (s *Connections) UpdateNetworkSettings(ctx context.Context, input model.Net
 	if err := postgres.LockSecretReferences(ctx, tx, references, model.ErrInvalid, "lock proxy credential"); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE aiosources.network_settings SET revision=revision+1,default_route=$1,proxies=$2,overrides=$3,role_routing=$4,user_routing=$5,incoming=COALESCE($6,incoming),public_limits=COALESCE($7,public_limits) WHERE singleton`, input.Default, proxies, overrides, roleRouting, userRouting, incoming, limits); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE aiosources.network_settings SET revision=revision+1,default_route=$1,proxies=$2,overrides=$3,role_routing=$4,user_routing=$5,incoming=$6,public_limits=$7 WHERE singleton`, input.Default, proxies, overrides, roleRouting, userRouting, incoming, limits); err != nil {
 		return postgres.Wrap("update network settings", err)
 	}
 	if err := auditlog.RecordTx(ctx, tx, "info", "network.settings_changed", "", "", nil); err != nil {

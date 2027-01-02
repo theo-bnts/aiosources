@@ -51,7 +51,7 @@ export function adminOverrideFor(
   settings: Pick<NetworkSettings, 'overrides' | 'role_routing'>,
   target: string,
 ): string {
-  return settings.role_routing?.admin?.[target] || settings.overrides?.[target] || ''
+  return settings.role_routing.admin?.[target] || settings.overrides?.[target] || ''
 }
 
 export function resolveRouteFor(
@@ -60,9 +60,9 @@ export function resolveRouteFor(
   target: string,
 ): string {
   const userRoutes =
-    actor.role === 'trusted' && actor.userID ? settings.user_routing?.[actor.userID] : undefined
-  const roleRoutes = actor.role ? settings.role_routing?.[actor.role] : undefined
-  const adminRoutes = settings.role_routing?.admin
+    actor.role === 'trusted' && actor.userID ? settings.user_routing[actor.userID] : undefined
+  const roleRoutes = actor.role ? settings.role_routing[actor.role] : undefined
+  const adminRoutes = settings.role_routing.admin
   const baseRoutes = settings.overrides
 
   if (target.startsWith('download:') || target.startsWith('stremio:')) {
@@ -103,14 +103,14 @@ export function inheritedCellFallback(
   if (scope.kind === 'admin') {
     const overrides = { ...settings.overrides }
     delete overrides[target]
-    const adminMap = { ...(settings.role_routing?.admin ?? {}) }
+    const adminMap = { ...(settings.role_routing.admin ?? {}) }
     delete adminMap[target]
     return {
       route: resolveRouteFor(
         {
           ...settings,
           overrides,
-          role_routing: { ...(settings.role_routing ?? {}), admin: adminMap },
+          role_routing: { ...settings.role_routing, admin: adminMap },
         },
         { role: 'admin' },
         target,
@@ -119,13 +119,13 @@ export function inheritedCellFallback(
     }
   }
   if (scope.kind === 'trusted-default') {
-    const trustedMap = { ...(settings.role_routing?.trusted ?? {}) }
+    const trustedMap = { ...(settings.role_routing.trusted ?? {}) }
     delete trustedMap[target]
     return {
       route: resolveRouteFor(
         {
           ...settings,
-          role_routing: { ...(settings.role_routing ?? {}), trusted: trustedMap },
+          role_routing: { ...settings.role_routing, trusted: trustedMap },
         },
         { role: 'trusted' },
         target,
@@ -134,13 +134,13 @@ export function inheritedCellFallback(
     }
   }
   if (scope.kind === 'trusted-user') {
-    const userMap = { ...(settings.user_routing?.[scope.userID] ?? {}) }
+    const userMap = { ...(settings.user_routing[scope.userID] ?? {}) }
     delete userMap[target]
     return {
       route: resolveRouteFor(
         {
           ...settings,
-          user_routing: { ...(settings.user_routing ?? {}), [scope.userID]: userMap },
+          user_routing: { ...settings.user_routing, [scope.userID]: userMap },
         },
         { role: 'trusted', userID: scope.userID },
         target,
@@ -149,13 +149,13 @@ export function inheritedCellFallback(
     }
   }
   // public debrid API inherits admin/default server route
-  const publicMap = { ...(settings.role_routing?.public ?? {}) }
+  const publicMap = { ...(settings.role_routing.public ?? {}) }
   delete publicMap[target]
   return {
     route: resolveRouteFor(
       {
         ...settings,
-        role_routing: { ...(settings.role_routing ?? {}), public: publicMap },
+        role_routing: { ...settings.role_routing, public: publicMap },
       },
       { role: 'public' },
       target,

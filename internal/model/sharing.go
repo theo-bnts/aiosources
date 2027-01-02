@@ -35,11 +35,11 @@ type Share struct {
 }
 
 type ShareInput struct {
-	CatalogEntities        CatalogEntities     `json:"catalog_entities,omitzero"`
-	TorznabPreferences     *TorznabPreferences `json:"torznab_preferences,omitempty"`
-	StreamPreferences      *StreamPreferences  `json:"stream_preferences,omitempty"`
+	CatalogEntities        CatalogEntities     `json:"catalog_entities"`
+	TorznabPreferences     *TorznabPreferences `json:"torznab_preferences"`
+	StreamPreferences      *StreamPreferences  `json:"stream_preferences"`
 	Format                 string              `json:"format,omitempty"`
-	MediaTypes             []string            `json:"media_types,omitempty"`
+	MediaTypes             []string            `json:"media_types"`
 	Name                   string              `json:"name"`
 	Enabled                bool                `json:"enabled"`
 	Scope                  string              `json:"scope"`

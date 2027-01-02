@@ -1,9 +1,6 @@
 package model
 
 import (
-	"bytes"
-	"encoding/json"
-	"errors"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -76,10 +73,10 @@ type NetworkSettings struct {
 	Default      string                       `json:"default"`
 	Proxies      []NetworkProxy               `json:"proxies"`
 	Overrides    map[string]string            `json:"overrides"`
-	RoleRouting  map[string]map[string]string `json:"role_routing,omitempty"`
-	UserRouting  map[string]map[string]string `json:"user_routing,omitempty"`
-	Incoming     *IncomingNetwork             `json:"incoming,omitempty"`
-	PublicLimits *PublicLimits                `json:"public_limits,omitempty"`
+	RoleRouting  map[string]map[string]string `json:"role_routing"`
+	UserRouting  map[string]map[string]string `json:"user_routing"`
+	Incoming     *IncomingNetwork             `json:"incoming"`
+	PublicLimits *PublicLimits                `json:"public_limits"`
 }
 
 func validateScopedRouteEntry(known map[string]NetworkProxy, target, route string) error {
@@ -245,30 +242,11 @@ func (s NetworkSettings) RouteFor(actor NetworkActor, target string) string {
 	return s.Default
 }
 
+// Zero disables a limit.
 type PublicLimits struct {
 	SetupPerMinute    int `json:"setup_per_minute"`
 	RequestsPerMinute int `json:"requests_per_minute"`
 	Concurrent        int `json:"concurrent"`
-}
-
-// Zero explicitly disables a limit. An omitted or null value must not turn a
-// partially filled settings object into unrestricted public access.
-func (l *PublicLimits) UnmarshalJSON(data []byte) error {
-	var value struct {
-		SetupPerMinute    *int `json:"setup_per_minute"`
-		RequestsPerMinute *int `json:"requests_per_minute"`
-		Concurrent        *int `json:"concurrent"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil {
-		return err
-	}
-	if value.SetupPerMinute == nil || value.RequestsPerMinute == nil || value.Concurrent == nil {
-		return errors.New("Set all three public request limits explicitly")
-	}
-	*l = PublicLimits{SetupPerMinute: *value.SetupPerMinute, RequestsPerMinute: *value.RequestsPerMinute, Concurrent: *value.Concurrent}
-	return nil
 }
 
 func DefaultPublicLimits() PublicLimits {

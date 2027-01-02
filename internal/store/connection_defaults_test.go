@@ -48,6 +48,7 @@ func TestPrivateConnectionsHaveNoImplicitPerAccessLimits(t *testing.T) {
 			one, zero := 1, 0
 			input.RequestsPerMinute = &zero
 			input.MaxConcurrentDownloads = &one
+			input.TorznabPreferences = grant.Share.TorznabPreferences
 			updated, err := db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
 			if err != nil {
 				t.Fatal(err)

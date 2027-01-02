@@ -65,12 +65,12 @@ export function isRoutingScopeDirty(scope: RoutingScope, draft: RoutingDraft | u
       const edits = draft.roleEdits?.[role]
       if (!edits) continue
       for (const [target, val] of Object.entries(edits)) {
-        if ((draft.base.role_routing?.[role]?.[target] ?? '') !== val) return true
+        if ((draft.base.role_routing[role]?.[target] ?? '') !== val) return true
       }
     }
     for (const [userID, edits] of Object.entries(draft.userEdits ?? {})) {
       for (const [target, val] of Object.entries(edits)) {
-        if ((draft.base.user_routing?.[userID]?.[target] ?? '') !== val) return true
+        if ((draft.base.user_routing[userID]?.[target] ?? '') !== val) return true
       }
     }
     return false
@@ -88,7 +88,7 @@ export function applyRoutingScope(scope: RoutingScope, draft: RoutingDraft): Net
   if (scope === 'debrid') {
     const roleRouting: Partial<Record<NetworkAudience, Record<string, string>>> = {}
     for (const role of ['admin', 'trusted', 'public'] as const) {
-      const existing = cleanMap(draft.base.role_routing?.[role])
+      const existing = cleanMap(draft.base.role_routing[role])
       if (Object.keys(existing).length > 0) roleRouting[role] = existing
     }
     for (const [target, val] of Object.entries(draft.overrides)) {
@@ -113,7 +113,7 @@ export function applyRoutingScope(scope: RoutingScope, draft: RoutingDraft): Net
       else delete roleRouting[role]
     }
     const userRouting: Record<string, Record<string, string>> = {}
-    for (const [userID, existing] of Object.entries(draft.base.user_routing ?? {})) {
+    for (const [userID, existing] of Object.entries(draft.base.user_routing)) {
       const cleaned = cleanMap(existing)
       if (Object.keys(cleaned).length > 0) userRouting[userID] = cleaned
     }

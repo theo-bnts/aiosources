@@ -58,7 +58,7 @@ func (s *server) networkSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) updateNetworkSettings(w http.ResponseWriter, r *http.Request) {
 	var input model.NetworkSettings
-	if !decodeJSON(w, r, &input) {
+	if !decodeCompleteJSON(w, r, &input) {
 		return
 	}
 	if err := s.options.Store.Connections.UpdateNetworkSettings(r.Context(), input); err != nil {

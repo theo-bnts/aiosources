@@ -41,7 +41,7 @@ func (s *server) registerCatalogPolicyRoutes(mux *http.ServeMux, path string, tr
 	}))
 	mux.HandleFunc("PUT "+path, s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		var policy model.PublicCatalogPolicy
-		if !decodeJSON(w, r, &policy) {
+		if !decodeCompleteJSON(w, r, &policy) {
 			return
 		}
 		if len(policy.Sources) > 0 {

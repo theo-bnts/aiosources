@@ -18,7 +18,8 @@ func useFullStorage(t *testing.T, ctx context.Context, db *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current.Settings.Mode = model.StorageFull
+	options := model.LegacyStorageOptions(model.StorageFull)
+	current.Settings.Mode, current.Settings.Options = model.StorageFull, &options
 	if err := db.UpdateStorageSettings(ctx, current.Settings); err != nil {
 		t.Fatal(err)
 	}

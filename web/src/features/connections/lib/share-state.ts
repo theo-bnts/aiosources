@@ -12,10 +12,10 @@ import type {
 export function shareBody(share: CatalogShare) {
   return {
     format: share.format,
-    catalog_entities: share.catalog_entities,
+    catalog_entities: share.catalog_entities ?? {},
     media_types: share.media_types,
-    stream_preferences: share.stream_preferences,
-    torznab_preferences: share.torznab_preferences,
+    stream_preferences: share.stream_preferences ?? null,
+    torznab_preferences: share.torznab_preferences ?? null,
     name: share.name,
     enabled: share.enabled,
     scope: share.scope,

@@ -9,9 +9,13 @@ type PublicCatalogOptions struct {
 }
 
 // One administrator-owned ceiling per instance, never a visitor profile.
+// Unlike a visitor's options, an empty selection is always written out: an
+// omitted one must not widen what is shared.
 type PublicCatalogPolicy struct {
-	PublicCatalogOptions
-	Revision int64 `json:"revision"`
+	Sources         []string        `json:"sources"`
+	Fields          []string        `json:"fields"`
+	CatalogEntities CatalogEntities `json:"catalog_entities"`
+	Revision        int64           `json:"revision"`
 }
 
 // The HTTP service constructs this grant only after authenticating its sealed

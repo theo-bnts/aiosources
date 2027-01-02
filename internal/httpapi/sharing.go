@@ -229,7 +229,7 @@ func (s *server) updateShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.RequestsPerMinute == nil || input.MaxConcurrentDownloads == nil {
-		writeError(w, http.StatusUnprocessableEntity, "Provide requests_per_minute and max_concurrent_downloads when updating a share")
+		writeIncompleteForm(w)
 		return
 	}
 	result, err := s.options.Store.Sharing.UpdateShare(r.Context(), r.PathValue("id"), input)
@@ -278,7 +278,7 @@ func (s *server) deleteShare(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) decodeShare(w http.ResponseWriter, r *http.Request, input *model.ShareInput) bool {
-	if !decodeJSON(w, r, input) {
+	if !decodeCompleteJSON(w, r, input) {
 		return false
 	}
 	format := shareRequestFormat(r)

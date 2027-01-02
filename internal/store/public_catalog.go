@@ -88,17 +88,18 @@ func (s *Store) catalogPolicy(ctx context.Context, trusted bool) (model.PublicCa
 }
 
 func (s *Store) setCatalogPolicy(ctx context.Context, trusted bool, value model.PublicCatalogPolicy) error {
-	if value.Revision < 1 || !validPublicCatalogOptions(value.PublicCatalogOptions, 1000, 128<<10) {
+	options := model.PublicCatalogOptions{Sources: value.Sources, Fields: value.Fields, CatalogEntities: value.CatalogEntities}
+	if value.Revision < 1 || !validPublicCatalogOptions(options, 1000, 128<<10) {
 		return model.ErrInvalid
 	}
-	value.PublicCatalogOptions = NormalizePublicCatalogOptions(value.PublicCatalogOptions)
-	if !value.CatalogEntities.IncludesTorrents() {
-		value.Fields = []string{}
-	} else if len(value.Fields) == 0 {
-		value.Fields = CatalogFields()
+	options = NormalizePublicCatalogOptions(options)
+	if !options.CatalogEntities.IncludesTorrents() {
+		options.Fields = []string{}
+	} else if len(options.Fields) == 0 {
+		options.Fields = CatalogFields()
 	}
-	if value.Sources == nil {
-		value.Sources = []string{}
+	if options.Sources == nil {
+		options.Sources = []string{}
 	}
 	table, auditKind := catalogPolicyTable(trusted)
 	tx, err := s.pool.Begin(ctx)
@@ -109,7 +110,7 @@ func (s *Store) setCatalogPolicy(ctx context.Context, trusted bool, value model.
 	if err = postgres.LockCatalogPolicy(ctx, tx, "lock catalog policy"); err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE `+table+` SET revision=revision+1,source_ids=$1,fields=$2,catalog_entities=$3 WHERE singleton AND revision=$4`, value.Sources, value.Fields, sharing.EntitiesJSON(value.CatalogEntities), value.Revision)
+	tag, err := tx.Exec(ctx, `UPDATE `+table+` SET revision=revision+1,source_ids=$1,fields=$2,catalog_entities=$3 WHERE singleton AND revision=$4`, options.Sources, options.Fields, sharing.EntitiesJSON(options.CatalogEntities), value.Revision)
 	if err != nil {
 		return postgres.Wrap("save catalog policy", err)
 	}

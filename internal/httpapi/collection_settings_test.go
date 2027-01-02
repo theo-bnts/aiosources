@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -134,63 +135,154 @@ func TestCollectionSettingsRejectUntrustedInvalidAndStaleWrites(t *testing.T) {
 	}
 }
 
+// requireCompleteForm checks that a saved form is refused without any one of its
+// options, then accepted whole. Its revision proves that no refusal saved anything.
+func (f sharingAPIFixture) requireCompleteForm(t *testing.T, path string, form map[string]any, nested ...string) {
+	t.Helper()
+	save := func(fields map[string]any) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.request(http.MethodPut, path, string(body), true, "")
+	}
+	refused := func(name string, fields map[string]any) {
+		t.Helper()
+		if response := save(fields); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Reload the page") {
+			t.Fatalf("form without %s: %d %s", name, response.Code, response.Body)
+		}
+	}
+	withoutEach := func(prefix string, fields map[string]any, wrap func(map[string]any) map[string]any) {
+		t.Helper()
+		if len(fields) == 0 {
+			t.Fatalf("no option to remove in %q", prefix)
+		}
+		for name, value := range fields {
+			partial := maps.Clone(fields)
+			delete(partial, name)
+			refused(prefix+name, wrap(partial))
+			if _, ok := value.(bool); ok {
+				partial[name] = nil
+				refused("a value for "+prefix+name, wrap(partial))
+			}
+		}
+	}
+	withoutEach("", form, func(fields map[string]any) map[string]any { return fields })
+	for _, group := range nested {
+		options, _ := form[group].(map[string]any)
+		withoutEach(group+".", options, func(fields map[string]any) map[string]any {
+			whole := maps.Clone(form)
+			whole[group] = fields
+			return whole
+		})
+	}
+	if response := save(form); response.Code >= 300 {
+		t.Fatalf("complete form refused: %d %s", response.Code, response.Body)
+	}
+}
+
 func TestSettingsRefuseAnyMissingField(t *testing.T) {
 	f, _, _ := addonAPI(t)
 	if err := f.db.Runs.InitializeCollectionSettings(f.ctx, model.DefaultCollectionWorkers); err != nil {
 		t.Fatal(err)
 	}
-	for _, form := range []struct{ write, read, key, toggle string }{
-		{"/api/public-access", "/api/public-access", "", "use_instance_debrid"},
-		{"/api/settings/collections", "/api/settings/collections", "settings", "auto_resume_interrupted"},
-		{"/api/aiosources/config", "/api/aiosources/controls", "config", "auto_seeders"},
+	for _, form := range []struct {
+		write, read, key string
+		nested           []string
+	}{
+		{write: "/api/public-access"},
+		{write: "/api/settings/collections", key: "settings"},
+		{write: "/api/aiosources/config", read: "/api/aiosources/controls", key: "config"},
+		{write: "/api/settings/network", nested: []string{"incoming", "public_limits"}},
+		{write: "/api/settings/security/virustotal", key: "settings"},
+		{write: "/api/public-catalog", key: "policy"},
+		{write: "/api/trusted-catalog", key: "policy"},
+		{write: "/api/settings/storage", key: "settings", nested: []string{"options"}},
+		{write: "/api/settings/storage/indexes", nested: []string{"values"}},
+		{write: "/api/settings/storage/retention", nested: []string{"days"}},
+		{write: "/api/settings/runtime/debrid", nested: []string{"values"}},
 	} {
 		t.Run(form.write, func(t *testing.T) {
-			read := func() map[string]json.RawMessage {
-				t.Helper()
-				response := f.request(http.MethodGet, form.read, "", true, "")
-				var fields map[string]json.RawMessage
-				if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &fields) != nil {
-					t.Fatalf("read settings: %d %s", response.Code, response.Body)
-				}
-				if form.key == "" {
-					return fields
-				}
-				var nested map[string]json.RawMessage
-				if err := json.Unmarshal(fields[form.key], &nested); err != nil {
-					t.Fatal(err)
-				}
-				return nested
+			if form.read == "" {
+				form.read = form.write
 			}
-			save := func(fields map[string]json.RawMessage) *httptest.ResponseRecorder {
-				t.Helper()
-				body, err := json.Marshal(fields)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return f.request(http.MethodPut, form.write, string(body), true, "")
+			response := f.request(http.MethodGet, form.read, "", true, "")
+			var saved map[string]any
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &saved) != nil {
+				t.Fatalf("read settings: %d %s", response.Code, response.Body)
 			}
-			saved := read()
-			if _, ok := saved[form.toggle]; !ok {
-				t.Fatalf("%s is not read back", form.toggle)
+			if form.key != "" {
+				saved, _ = saved[form.key].(map[string]any)
 			}
-			for name := range saved {
-				partial := maps.Clone(saved)
-				delete(partial, name)
-				if response := save(partial); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Reload the page") {
-					t.Fatalf("form without %s: %d %s", name, response.Code, response.Body)
-				}
+			delete(saved, "status") // Reported with the indexes, never saved.
+			f.requireCompleteForm(t, form.write, saved, form.nested...)
+		})
+	}
+}
+
+func TestCompleteFormCoversListsAndNamedEntries(t *testing.T) {
+	type form struct {
+		Trackers map[string]model.AIOTracker `json:"trackers"`
+		Proxies  []model.NetworkProxy        `json:"proxies"`
+	}
+	const tracker, proxy = `"private":true,"announce_secret":"example"`, `"id":"relay","name":"Relay","url":"http://127.0.0.1:9"`
+	for _, test := range []struct {
+		name, tracker, proxy string
+		want                 bool
+	}{
+		{"complete", tracker, proxy + `,"enabled":false`, true},
+		{"announce secret missing", `"private":true`, proxy + `,"enabled":false`, false},
+		{"proxy state missing", tracker, proxy, false},
+		{"proxy state without a value", tracker, proxy + `,"enabled":null`, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			data := []byte(fmt.Sprintf(`{"trackers":{"source":{%s}},"proxies":[{%s}]}`, test.tracker, test.proxy))
+			var decoded form
+			if err := json.Unmarshal(data, &decoded); err != nil {
+				t.Fatal(err)
 			}
-			empty := maps.Clone(saved)
-			empty[form.toggle] = json.RawMessage("null")
-			if response := save(empty); response.Code != http.StatusBadRequest {
-				t.Fatalf("null %s: %d %s", form.toggle, response.Code, response.Body)
-			}
-			if got := read(); !maps.EqualFunc(got, saved, func(a, b json.RawMessage) bool { return string(a) == string(b) }) {
-				t.Fatalf("a refused form changed the settings: %s", got)
-			}
-			if response := save(saved); response.Code >= 300 {
-				t.Fatalf("complete form refused: %d %s", response.Code, response.Body)
+			if got := completeJSON(data, &decoded); got != test.want {
+				t.Fatalf("complete: %t", got)
 			}
 		})
 	}
+}
+
+func TestSavedItemsRefuseAnyMissingField(t *testing.T) {
+	f, _, conn := addonAPI(t)
+	if response := f.request(http.MethodPut, "/api/secrets/hook", `{"value":"https://alerts.example/hook","revision":0}`, true, ""); response.Code != http.StatusNoContent {
+		t.Fatalf("save secret: %d %s", response.Code, response.Body)
+	}
+	create := func(t *testing.T, path, body string) (id string, form map[string]any) {
+		t.Helper()
+		response := f.request(http.MethodPost, path, body, true, "")
+		var created map[string]any
+		if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &created) != nil || json.Unmarshal([]byte(body), &form) != nil {
+			t.Fatalf("create: %d %s", response.Code, response.Body)
+		}
+		if share, ok := created["share"].(map[string]any); ok {
+			created = share
+		}
+		form["revision"] = created["revision"]
+		return created["id"].(string), form
+	}
+	for _, item := range []struct{ path, body string }{
+		{"/api/trusted-users", `{"email":"reader@mail.example","enabled":false,"trending_enabled":true,"seeders_enabled":true,"search_enabled":true,"stremio_enabled":true,"torznab_enabled":true,"catalog_enabled":true,"alerts_enabled":true,"use_instance_debrid":true,"use_instance_announces":true,"password":"synthetic trusted password"}`},
+		{"/api/notifications/channels", `{"name":"Example","type":"webhook","enabled":true,"is_default":true,"allow_trusted":false,"config":{},"secret_ref":"hook","header_secret_ref":""}`},
+		{"/api/shares", `{"catalog_entities":{"metadata":true},"torznab_preferences":null,"stream_preferences":null,"media_types":[],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":["title"],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`},
+		{"/api/torznab/endpoints", `{"catalog_entities":{},"torznab_preferences":{"cached_only":true},"stream_preferences":null,"media_types":["movie"],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":[],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`},
+		{"/api/stremio/connections", `{"catalog_entities":{},"torznab_preferences":null,"stream_preferences":{"language":"","mode":"all"},"media_types":[],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":[],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`},
+	} {
+		t.Run(item.path, func(t *testing.T) {
+			id, form := create(t, item.path, item.body)
+			delete(form, "password") // Left empty to keep the saved one.
+			f.requireCompleteForm(t, item.path+"/"+id, form)
+		})
+	}
+	channel, _ := create(t, "/api/notifications/channels", `{"name":"Alerts","type":"webhook","config":{},"secret_ref":"hook"}`)
+	movie := insertTestWork(t, f, conn, "movie", "90001", "Example Voyage", 2028)
+	alert, form := create(t, "/api/alerts", fmt.Sprintf(`{"work_id":%d,"channel_id":%q,"filters":{"language":"fr"}}`, movie, channel))
+	delete(form, "work_id") // An alert keeps its title.
+	f.requireCompleteForm(t, "/api/alerts/"+alert, form)
 }

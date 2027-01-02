@@ -133,11 +133,11 @@ export function NetworkRoutingPage() {
     let total = 0
     for (const target of matrixTargets(kind)) {
       if (adminOverrideFor(previewSettings, target)) total++
-      if (previewSettings.role_routing?.trusted?.[target]) total++
-      if (previewSettings.role_routing?.public?.[target]) total++
+      if (previewSettings.role_routing.trusted?.[target]) total++
+      if (previewSettings.role_routing.public?.[target]) total++
     }
     let customUsers = 0
-    for (const map of Object.values(previewSettings.user_routing ?? {})) {
+    for (const map of Object.values(previewSettings.user_routing)) {
       const c = countScopedOverrides(map, prefix)
       if (c > 0) {
         customUsers++
@@ -151,7 +151,7 @@ export function NetworkRoutingPage() {
     if (!previewSettings) return null
     const prefix = kind ? matrixPrefixes[kind] : undefined
     const selectedUserOverrideCount = activeTrustedID
-      ? countScopedOverrides(previewSettings.user_routing?.[activeTrustedID], prefix)
+      ? countScopedOverrides(previewSettings.user_routing[activeTrustedID], prefix)
       : 0
     const clearTarget = kind
       ? { api: 'API', downloads: 'Downloads', stremio: 'Stremio playback' }[kind]
@@ -173,10 +173,7 @@ export function NetworkRoutingPage() {
           >
             <option value="">Default</option>
             {trustedUsers.map((user) => {
-              const userCount = countScopedOverrides(
-                previewSettings.user_routing?.[user.id],
-                prefix,
-              )
+              const userCount = countScopedOverrides(previewSettings.user_routing[user.id], prefix)
               return (
                 <option key={user.id} value={user.id}>
                   {user.email}
@@ -221,9 +218,8 @@ export function NetworkRoutingPage() {
   const playbackCounts = countMatrixOverrides('stremio')
   const debridTotalOverrides = apiCounts.total + downloadCounts.total + playbackCounts.total
   const debridCustomUsers = previewSettings
-    ? Object.values(previewSettings.user_routing ?? {}).filter(
-        (map) => countScopedOverrides(map) > 0,
-      ).length
+    ? Object.values(previewSettings.user_routing).filter((map) => countScopedOverrides(map) > 0)
+        .length
     : 0
   const debridConfigured = debridTotalOverrides > 0
   const debridSummary = debridConfigured

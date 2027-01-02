@@ -88,7 +88,7 @@ export function useRoutingDrafts(saved: NetworkSettings | undefined) {
         roleEdits[role],
         target,
         value,
-        draft.base.role_routing?.[role]?.[target],
+        draft.base.role_routing[role]?.[target],
       )
       if (Object.keys(edits).length) roleEdits[role] = edits
       else delete roleEdits[role]
@@ -100,7 +100,7 @@ export function useRoutingDrafts(saved: NetworkSettings | undefined) {
       const userEdits = { ...draft.userEdits }
       let edits = userEdits[userID]
       for (const target of targets)
-        edits = editOverride(edits, target, value, draft.base.user_routing?.[userID]?.[target])
+        edits = editOverride(edits, target, value, draft.base.user_routing[userID]?.[target])
       if (Object.keys(edits).length) userEdits[userID] = edits
       else delete userEdits[userID]
       return { ...draft, userEdits }
@@ -130,13 +130,13 @@ export function useRoutingDrafts(saved: NetworkSettings | undefined) {
   function roleValue(role: 'trusted' | 'public', target: string) {
     const edits = drafts.debrid?.roleEdits?.[role]
     if (edits && target in edits) return edits[target]
-    return saved?.role_routing?.[role]?.[target] ?? ''
+    return saved?.role_routing[role]?.[target] ?? ''
   }
 
   function userValue(userID: string, target: string) {
     const edits = drafts.debrid?.userEdits?.[userID]
     if (edits && target in edits) return edits[target]
-    return saved?.user_routing?.[userID]?.[target] ?? ''
+    return saved?.user_routing[userID]?.[target] ?? ''
   }
 
   // Merged live preview snapshot so every "Inherit (...)" option updates immediately across cards.

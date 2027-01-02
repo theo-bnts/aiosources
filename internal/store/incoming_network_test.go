@@ -44,21 +44,21 @@ func TestIncomingTrustAndPublicLimitsPreserveExistingConnectionsAndGenerations(t
 			t.Fatal("invalid limits were accepted", err)
 		}
 	}
-	// Omitted fields in an older outgoing-only client preserve incoming policies.
 	saved.Incoming = &model.IncomingNetwork{Enabled: true, IPHeader: "CF-Connecting-IP", Format: "single", TrustedProxies: []string{"10.0.0.2", "2001:db8::/32"}}
 	if err = db.Connections.UpdateNetworkSettings(ctx, saved); err != nil {
 		t.Fatal(err)
 	}
 	previous := saved.Incoming
 	saved, _ = db.Connections.NetworkSettings(ctx)
-	saved.Incoming = nil
-	saved.PublicLimits = nil
-	if err = db.Connections.UpdateNetworkSettings(ctx, saved); err != nil {
-		t.Fatal(err)
+	withoutIncoming, withoutLimits := saved, saved
+	withoutIncoming.Incoming, withoutLimits.PublicLimits = nil, nil
+	for _, incomplete := range []model.NetworkSettings{withoutIncoming, withoutLimits} {
+		if err = db.Connections.UpdateNetworkSettings(ctx, incomplete); !errors.Is(err, model.ErrInvalid) {
+			t.Fatal("incomplete network settings were accepted", err)
+		}
 	}
-	saved, _ = db.Connections.NetworkSettings(ctx)
 	if !reflect.DeepEqual(previous, saved.Incoming) || *saved.PublicLimits != *network.PublicLimits || saved.Default != network.Default {
-		t.Fatal("unrelated save changed incoming trust, quotas or outgoing routing")
+		t.Fatal("incomplete save changed incoming trust, quotas or outgoing routing")
 	}
 	saved.Incoming.Enabled = false
 	saved.Incoming.TrustedProxies = nil
@@ -86,7 +86,7 @@ func TestIncomingTrustAndPublicLimitsPreserveExistingConnectionsAndGenerations(t
 		t.Fatal("failed quota save changed the live policy")
 	}
 	var logs int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.activity_logs WHERE kind='network.settings_changed' AND service='network' AND data='{}'::jsonb`).Scan(&logs); err != nil || logs != 4 {
+	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.activity_logs WHERE kind='network.settings_changed' AND service='network' AND data='{}'::jsonb`).Scan(&logs); err != nil || logs != 3 {
 		t.Fatal("network audit events missing, duplicated or contain unrelated data", logs, err)
 	}
 }

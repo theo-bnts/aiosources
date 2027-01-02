@@ -18,7 +18,7 @@ func (mode StorageMode) Valid() bool { return mode == StorageCompact || mode == 
 type StorageSettings struct {
 	Mode     StorageMode     `json:"mode"`
 	Revision int64           `json:"revision"`
-	Options  *StorageOptions `json:"options,omitempty"`
+	Options  *StorageOptions `json:"options"`
 }
 
 type StorageOptions struct {
@@ -50,13 +50,6 @@ func (o StorageOptions) Valid() bool {
 
 func LegacyStorageOptions(mode StorageMode) StorageOptions {
 	return StorageOptions{AllFields: mode == StorageFull, SuccessfulRecords: mode == StorageFull, PublicationHistory: true, AdditionalFields: []string{}}
-}
-
-func (s StorageSettings) EffectiveOptions() StorageOptions {
-	if s.Options != nil {
-		return *s.Options
-	}
-	return LegacyStorageOptions(s.Mode)
 }
 
 func (r Run) EffectiveStorageOptions() StorageOptions {

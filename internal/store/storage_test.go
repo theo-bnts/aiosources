@@ -20,8 +20,8 @@ func setStorageMode(t *testing.T, ctx context.Context, db *Store, mode model.Sto
 	if err != nil {
 		t.Fatal(err)
 	}
-	current.Settings.Mode = mode
-	current.Settings.Options = nil // Exercise the previous mode-based API as well.
+	options := model.LegacyStorageOptions(mode)
+	current.Settings.Mode, current.Settings.Options = mode, &options
 	if err := db.UpdateStorageSettings(ctx, current.Settings); err != nil {
 		t.Fatal(err)
 	}

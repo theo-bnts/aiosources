@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -119,14 +120,13 @@ func TestTorznabSavedCachePolicyAppliesToExistingKeyAndCannotBeRelaxed(t *testin
 	if got := read(model.TorznabQuery{Services: []string{"alldebrid"}}); got != 0 {
 		t.Fatal("disjoint cache services expanded back to all services", got)
 	}
-	// Omitted settings on an older management client must not silently widen an
-	// existing grant. An explicit empty object is the intentional reset to All.
+	// Omitted settings must not silently widen an existing grant. An explicit
+	// empty object is the intentional reset to All.
 	input.Revision, input.TorznabPreferences = updated.Revision, nil
-	updated, err = db.Sharing.UpdateShare(ctx, grant.Share.ID, input)
-	if err != nil || read(model.TorznabQuery{}) != 1 {
+	if _, err = db.Sharing.UpdateShare(ctx, grant.Share.ID, input); !errors.Is(err, model.ErrInvalid) || read(model.TorznabQuery{}) != 1 {
 		t.Fatal("omitted preferences discarded a saved cache policy", err)
 	}
-	input.Revision, input.TorznabPreferences = updated.Revision, &model.TorznabPreferences{}
+	input.TorznabPreferences = &model.TorznabPreferences{}
 	if _, err = db.Sharing.UpdateShare(ctx, grant.Share.ID, input); err != nil || read(model.TorznabQuery{}) != 3 {
 		t.Fatal("explicit reset to All did not restore uncached records", err)
 	}

@@ -53,15 +53,20 @@ func TestStorageSettingsAndResetRequireAdminCSRFValidInputAndCurrentRevision(t *
 	if err != nil || initial.Settings.Mode != model.StorageCompact {
 		t.Fatalf("default storage: %+v %v", initial, err)
 	}
+	options, revision := initial.Settings.Options, initial.Settings.Revision
 	for _, body := range []any{
-		map[string]any{"mode": "unknown", "revision": initial.Settings.Revision},
-		map[string]any{"mode": "full"},
-		map[string]any{"mode": nil, "revision": initial.Settings.Revision},
-		map[string]any{"mode": "compact", "revision": initial.Settings.Revision, "extra": true},
+		map[string]any{"mode": "unknown", "revision": revision, "options": options},
+		map[string]any{"mode": "compact", "options": options},
+		map[string]any{"mode": "compact", "revision": revision},
+		map[string]any{"mode": nil, "revision": revision, "options": options},
+		map[string]any{"mode": "compact", "revision": revision, "options": options, "extra": true},
 	} {
 		if response := fixture.request("PUT", path, body, cookie); response.Code != http.StatusBadRequest {
 			t.Fatalf("invalid storage settings accepted: %d", response.Code)
 		}
+	}
+	if response := fixture.request("PUT", path, map[string]any{"mode": "full", "revision": revision, "options": options}, cookie); response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("mode contradicting its options accepted: %d", response.Code)
 	}
 	request := httptest.NewRequest("PUT", "https://admin.example"+path, strings.NewReader(`{"mode":"full","revision":1}`)).WithContext(fixture.ctx)
 	request.AddCookie(cookie)
@@ -73,7 +78,8 @@ func TestStorageSettingsAndResetRequireAdminCSRFValidInputAndCurrentRevision(t *
 		t.Fatalf("storage write without CSRF: %d", response.Code)
 	}
 	desired := initial.Settings
-	desired.Mode = model.StorageFull
+	full := model.LegacyStorageOptions(model.StorageFull)
+	desired.Mode, desired.Options = model.StorageFull, &full
 	if response := fixture.request("PUT", path, desired, cookie); response.Code != http.StatusOK {
 		t.Fatalf("storage save failed: %d %s", response.Code, response.Body.String())
 	}

@@ -267,8 +267,10 @@ test('saved connection summaries expose the same applied controls and credential
     ...base,
     fields: torznabFields,
     name: 'Configured Torznab',
+    catalog_entities: {},
     media_types: ['movie', 'tv'],
     torznab_preferences: preferences,
+    stream_preferences: null,
   }
   const response = await page.request.post('/api/torznab/endpoints', { headers, data: body })
   expect(response.ok()).toBe(true)

@@ -32,6 +32,6 @@ export type NetworkSettings = {
   default: string
   proxies: NetworkProxy[]
   overrides: Record<string, string>
-  role_routing?: Partial<Record<NetworkAudience, Record<string, string>>>
-  user_routing?: Record<string, Record<string, string>>
+  role_routing: Partial<Record<NetworkAudience, Record<string, string>>>
+  user_routing: Record<string, Record<string, string>>
 }

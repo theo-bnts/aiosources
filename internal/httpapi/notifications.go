@@ -59,29 +59,28 @@ func (s *server) listTrustedNotificationChannels(w http.ResponseWriter, r *http.
 }
 
 func (s *server) saveNotificationChannel(w http.ResponseWriter, r *http.Request) {
-	var input struct {
+	input := struct {
 		Name            string                          `json:"name"`
 		Type            string                          `json:"type"`
-		Enabled         *bool                           `json:"enabled"`
+		Enabled         bool                            `json:"enabled"`
 		IsDefault       bool                            `json:"is_default"`
-		AllowTrusted    *bool                           `json:"allow_trusted"`
+		AllowTrusted    bool                            `json:"allow_trusted"`
 		Config          model.NotificationChannelConfig `json:"config"`
 		SecretRef       string                          `json:"secret_ref"`
 		HeaderSecretRef string                          `json:"header_secret_ref"`
 		Revision        int64                           `json:"revision"`
-	}
-	if !decodeJSONWithLimit(w, r, &input, 16384) {
+	}{Enabled: true, AllowTrusted: true}
+	if !decodeCompleteJSONWithLimit(w, r, &input, 16384) {
 		return
 	}
 	id := r.PathValue("id")
-	creating := id == ""
 	channel := model.NotificationChannel{
 		ID:              id,
 		Name:            input.Name,
 		Type:            input.Type,
-		Enabled:         boolOrDefault(input.Enabled, creating),
+		Enabled:         input.Enabled,
 		IsDefault:       input.IsDefault,
-		AllowTrusted:    boolOrDefault(input.AllowTrusted, true),
+		AllowTrusted:    input.AllowTrusted,
 		Config:          input.Config,
 		SecretRef:       input.SecretRef,
 		HeaderSecretRef: input.HeaderSecretRef,
@@ -93,7 +92,7 @@ func (s *server) saveNotificationChannel(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	status := http.StatusOK
-	if creating {
+	if id == "" {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, saved)
@@ -136,12 +135,12 @@ type alertFiltersJSON struct {
 }
 
 type alertRequestJSON struct {
-	WorkID    int64            `json:"work_id"`
+	WorkID    int64            `json:"work_id,omitempty"`
 	Season    *int             `json:"season,omitempty"`
 	Episode   *int             `json:"episode,omitempty"`
 	ChannelID string           `json:"channel_id"`
 	Filters   alertFiltersJSON `json:"filters"`
-	Revision  int64            `json:"revision,omitempty"`
+	Revision  int64            `json:"revision"`
 }
 
 func parseOptionalByteSize(raw json.RawMessage) (*int64, error) {
@@ -179,7 +178,7 @@ func parseOptionalByteSize(raw json.RawMessage) (*int64, error) {
 
 func decodeReleaseAlertInput(w http.ResponseWriter, r *http.Request) (model.ReleaseAlertInput, bool) {
 	var raw alertRequestJSON
-	if !decodeJSONWithLimit(w, r, &raw, 16384) {
+	if !decodeCompleteJSONWithLimit(w, r, &raw, 16384) {
 		return model.ReleaseAlertInput{}, false
 	}
 	minSize, err := parseOptionalByteSize(raw.Filters.MinSize)

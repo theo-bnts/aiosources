@@ -515,7 +515,7 @@ func TestCachedOnlyAlertsNeedInstanceDebridAndTheEpisodeFile(t *testing.T) {
 
 	// Only an account allowed to use the instance debrid accounts can wait for cached results.
 	movie := insertTestWork(t, f, conn, "movie", "92001", "Example Voyage", 2028)
-	const account = `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true,"alerts_enabled":true,"use_instance_debrid":%t,"revision":%d}`
+	const account = `{"email":"reader@mail.example","password":"synthetic trusted password","enabled":true,"trending_enabled":true,"seeders_enabled":true,"search_enabled":true,"stremio_enabled":true,"torznab_enabled":true,"catalog_enabled":true,"alerts_enabled":true,"use_instance_debrid":%t,"use_instance_announces":true,"revision":%d}`
 	var user model.TrustedUser
 	saveUser := func(method, path string, allowed bool) {
 		t.Helper()

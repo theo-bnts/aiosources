@@ -449,7 +449,12 @@ for (const format of ['stremio', 'torznab'] as const) {
         requests_per_minute: access.requests_per_minute,
         max_concurrent_downloads: access.max_concurrent_downloads,
         revision: access.revision,
-        ...(format === 'stremio' ? { stream_preferences: access.stream_preferences } : {}),
+        fields: access.fields,
+        catalog_entities: {},
+        media_types: access.media_types,
+        torznab_preferences: access.torznab_preferences ?? null,
+        stream_preferences: access.stream_preferences ?? null,
+        expires_at: access.expires_at,
       },
     })
     expect(widened.status()).toBe(200)

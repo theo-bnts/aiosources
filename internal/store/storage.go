@@ -29,25 +29,11 @@ func (s *Store) StorageOverview(ctx context.Context) (model.StorageOverview, err
 }
 
 func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.StorageSettings) error {
-	if !settings.Mode.Valid() || settings.Revision < 1 {
+	if !settings.Mode.Valid() || settings.Revision < 1 || settings.Options == nil || !settings.Options.Valid() || settings.Options.AllFields != (settings.Mode == model.StorageFull) {
 		return model.ErrInvalid
 	}
-	opts := settings.EffectiveOptions()
-	// Older browser bundles round-trip newly returned fields while changing
-	// only mode. Honour that explicit legacy edit without discarding unrelated
-	// history choices introduced by a newer client.
-	if settings.Options != nil && opts.AllFields != (settings.Mode == model.StorageFull) {
-		opts.AllFields = settings.Mode == model.StorageFull
-		opts.SuccessfulRecords = opts.AllFields
-	}
-	if !opts.Valid() {
-		return model.ErrInvalid
-	}
+	opts := *settings.Options
 	opts.AdditionalFields = append([]string{}, opts.AdditionalFields...)
-	mode := model.StorageCompact
-	if opts.AllFields {
-		mode = model.StorageFull
-	}
 	encoded, err := json.Marshal(opts)
 	if err != nil {
 		return model.ErrInvalid
@@ -72,7 +58,7 @@ func (s *Store) UpdateStorageSettings(ctx context.Context, settings model.Storag
 			return err
 		}
 	}
-	result, err := tx.Exec(ctx, `UPDATE aiosources.storage_settings SET mode=$1,options=$3,revision=revision+1 WHERE singleton AND revision=$2`, mode, settings.Revision, encoded)
+	result, err := tx.Exec(ctx, `UPDATE aiosources.storage_settings SET mode=$1,options=$3,revision=revision+1 WHERE singleton AND revision=$2`, settings.Mode, settings.Revision, encoded)
 	if err != nil {
 		return postgres.Wrap("save storage settings", err)
 	}

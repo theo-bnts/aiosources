@@ -27,8 +27,12 @@ func (s *server) storageRetention(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, value)
 }
 func (s *server) updateStorageRetention(w http.ResponseWriter, r *http.Request) {
-	var value model.StorageRetentionSettings
-	if !decodeJSON(w, r, &value) {
+	// Listing every group lets an omitted one be noticed.
+	value := model.StorageRetentionSettings{Days: map[string]int{}}
+	for _, group := range model.StorageRetentionGroups {
+		value.Days[group] = 0
+	}
+	if !decodeCompleteJSON(w, r, &value) {
 		return
 	}
 	if err := s.options.Store.Retention.UpdateStorageRetention(r.Context(), value); err != nil {
@@ -97,8 +101,14 @@ func (s *server) storageIndexes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 func (s *server) updateStorageIndexes(w http.ResponseWriter, r *http.Request) {
-	var input model.StorageIndexSettings
-	if !decodeJSON(w, r, &input) {
+	// Listing every index lets an omitted one be noticed.
+	saved, err := s.options.Store.StorageIndexes(r.Context())
+	if err != nil {
+		respondError(w, err)
+		return
+	}
+	input := model.StorageIndexSettings{Values: saved.Values}
+	if !decodeCompleteJSON(w, r, &input) {
 		return
 	}
 	if err := s.options.Store.UpdateStorageIndexes(r.Context(), input); err != nil {
@@ -110,7 +120,7 @@ func (s *server) updateStorageIndexes(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) updateStorageSettings(w http.ResponseWriter, r *http.Request) {
 	var input model.StorageSettings
-	if !decodeJSON(w, r, &input) {
+	if !decodeCompleteJSON(w, r, &input) {
 		return
 	}
 	if !input.Mode.Valid() || input.Revision < 1 {

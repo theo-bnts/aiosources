@@ -14,6 +14,11 @@ test('confirmation wording and its action stay on the same revision until the di
     scope: 'all',
     source_ids: [],
     fields: ['title'],
+    catalog_entities: {},
+    media_types: [],
+    torznab_preferences: null,
+    stream_preferences: null,
+    expires_at: null,
     requests_per_minute: 120,
     max_concurrent_downloads: 2,
   }
