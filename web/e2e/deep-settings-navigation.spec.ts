@@ -48,9 +48,17 @@ test.beforeEach(async ({ page }) => {
     data: {
       ...network,
       proxies: [
-        { id: 'proxy-alpha', name: 'Alpha gateway', url: proxyAddress, enabled: false },
-        { id: 'proxy-beta', name: 'Beta gateway', url: proxyAddress, enabled: false },
-      ],
+        { id: 'proxy-alpha', name: 'Alpha gateway' },
+        { id: 'proxy-beta', name: 'Beta gateway' },
+      ].map((proxy) => ({
+        ...proxy,
+        url: proxyAddress,
+        enabled: false,
+        type: '',
+        username_ref: '',
+        password_ref: '',
+        api_password_ref: '',
+      })),
     },
   })
   expect(response.status()).toBe(200)

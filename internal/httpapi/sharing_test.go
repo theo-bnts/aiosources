@@ -118,8 +118,7 @@ func TestSharingAPIAdminCSRFAndCredentialIsolation(t *testing.T) {
 		t.Fatalf("disabled share exported records: %d", response.Code)
 	}
 	update := model.ShareInput{Name: grant.Share.Name, Enabled: true, Scope: "selected", SourceIDs: grant.Share.SourceIDs, Fields: grant.Share.Fields, Revision: grant.Share.Revision, RequestsPerMinute: &grant.Share.RequestsPerMinute, MaxConcurrentDownloads: &grant.Share.MaxConcurrentDownloads}
-	encoded, _ := json.Marshal(update)
-	response := fixture.request(http.MethodPut, "/api/shares/"+grant.Share.ID, string(encoded), true, "")
+	response := fixture.request(http.MethodPut, "/api/shares/"+grant.Share.ID, completeForm(t, update), true, "")
 	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &grant.Share) != nil {
 		t.Fatalf("enable share failed: %d %s", response.Code, response.Body.String())
 	}
@@ -269,8 +268,7 @@ func TestSharingAPICanDisableAfterSelectedProviderDisappears(t *testing.T) {
 		t.Fatalf("remove provider file: %v", err)
 	}
 	input := model.ShareInput{Name: grant.Share.Name, Enabled: false, Scope: grant.Share.Scope, SourceIDs: grant.Share.SourceIDs, Fields: grant.Share.Fields, Revision: grant.Share.Revision, RequestsPerMinute: &grant.Share.RequestsPerMinute, MaxConcurrentDownloads: &grant.Share.MaxConcurrentDownloads}
-	body, _ := json.Marshal(input)
-	disabled := fixture.request(http.MethodPut, "/api/shares/"+grant.Share.ID, string(body), true, "")
+	disabled := fixture.request(http.MethodPut, "/api/shares/"+grant.Share.ID, completeForm(t, input), true, "")
 	var saved model.Share
 	if disabled.Code != http.StatusOK || json.Unmarshal(disabled.Body.Bytes(), &saved) != nil || saved.Enabled {
 		t.Fatalf("missing provider prevented disabling access: %d %s", disabled.Code, disabled.Body.String())
@@ -279,8 +277,7 @@ func TestSharingAPICanDisableAfterSelectedProviderDisappears(t *testing.T) {
 		t.Fatalf("disabled grant remained accessible: %d", response.Code)
 	}
 	input.Enabled, input.Revision = true, saved.Revision
-	body, _ = json.Marshal(input)
-	if response := fixture.request(http.MethodPut, "/api/shares/"+grant.Share.ID, string(body), true, ""); response.Code != http.StatusUnprocessableEntity {
+	if response := fixture.request(http.MethodPut, "/api/shares/"+grant.Share.ID, completeForm(t, input), true, ""); response.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("missing provider could be re-enabled: %d", response.Code)
 	}
 }

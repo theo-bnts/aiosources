@@ -536,7 +536,7 @@ func TestCachedOnlyAlertsNeedInstanceDebridAndTheEpisodeFile(t *testing.T) {
 		return nil
 	}
 	alert := func(work int64, episode string, cached bool, revision int64) string {
-		return fmt.Sprintf(`{"work_id":%d%s,"channel_id":%q,"filters":{"cached_only":%t},"revision":%d}`, work, episode, ch.ID, cached, revision)
+		return fmt.Sprintf(`{"work_id":%d%s,"channel_id":%q,"filters":{"providers":null,"language":null,"language_mode":null,"min_size":null,"max_size":null,"cached_only":%t},"revision":%d}`, work, episode, ch.ID, cached, revision)
 	}
 	saveUser("POST", "/api/trusted-users", false)
 	cookie := login()

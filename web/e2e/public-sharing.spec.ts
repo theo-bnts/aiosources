@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { savedCatalogEntities } from '../src/features/connections/lib/saved-options'
 import {
   test,
   httpsTest,
@@ -197,7 +198,11 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
     data: {
       ...latest.policy,
       fields: ['title'],
-      catalog_entities: { ...latest.policy.catalog_entities, availability: false, files: false },
+      catalog_entities: savedCatalogEntities({
+        ...latest.policy.catalog_entities,
+        availability: false,
+        files: false,
+      }),
     },
   })
   expect(response.status()).toBe(204)
@@ -234,11 +239,11 @@ test('public catalog permissions preserve drafts while reviewing a concurrent ad
     headers: { 'X-CSRF-Token': session.csrf_token },
     data: {
       ...saved.policy,
-      catalog_entities: {
+      catalog_entities: savedCatalogEntities({
         ...saved.policy.catalog_entities,
         availability: true,
         availability_services: ['alldebrid'],
-      },
+      }),
     },
   })
   expect(updated.status()).toBe(204)

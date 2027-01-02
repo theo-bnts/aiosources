@@ -23,6 +23,7 @@ import {
   type ReleaseAlert,
   type ReleaseAlertFilters,
 } from '@/lib/alerts'
+import { everyOption } from '@/lib/every-option'
 import { useNotification } from '@/lib/notifications'
 import { rebaseDraft } from '@/lib/rebase-draft'
 import type { Items } from '@/lib/types'
@@ -245,6 +246,14 @@ function ReleaseAlertForm({
       }
       const sizeError = minError ?? maxError ?? sizeOrderError
       if (sizeError) throw new Error(sizeError)
+      const savedFilters = everyOption(filters, {
+        providers: true,
+        language: true,
+        language_mode: true,
+        min_size: true,
+        max_size: true,
+        cached_only: true,
+      })
 
       if (editingAlert) {
         return api<ReleaseAlert>(
@@ -253,7 +262,7 @@ function ReleaseAlertForm({
             method: 'PUT',
             body: JSON.stringify({
               channel_id: activeChannel,
-              filters,
+              filters: savedFilters,
               revision: editingAlert.revision,
             }),
           },
@@ -266,7 +275,7 @@ function ReleaseAlertForm({
           work_id: workID,
           ...(isTV ? { season: parsedSeason, episode: parsedEpisode } : {}),
           channel_id: activeChannel,
-          filters,
+          filters: savedFilters,
         }),
       })
     },

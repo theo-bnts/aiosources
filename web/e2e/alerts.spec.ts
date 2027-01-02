@@ -130,7 +130,18 @@ test('a release alert opened from a title is the own one of the person signed in
   )
   const changed = await page.request.put(`/api/alerts/${own.id}`, {
     headers: await mutationHeaders(page),
-    data: { channel_id: 'alerts', filters: { min_size: 5_000_000_000 }, revision: own.revision },
+    data: {
+      channel_id: 'alerts',
+      filters: {
+        providers: null,
+        language: null,
+        language_mode: null,
+        min_size: 5_000_000_000,
+        max_size: null,
+        cached_only: null,
+      },
+      revision: own.revision,
+    },
   })
   expect(changed.status()).toBe(200)
   const refreshed = page.waitForResponse((response) => response.url().includes('/api/alerts?'))

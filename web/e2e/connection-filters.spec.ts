@@ -1,3 +1,8 @@
+import {
+  savedCatalogEntities,
+  savedStremioPreferences,
+  savedTorznabPreferences,
+} from '../src/features/connections/lib/saved-options'
 import { test, expect, selectMultiple } from './fixtures'
 import { openDisclosure } from './disclosures'
 import type { SharePassword } from '../src/features/connections/lib/catalog-types'
@@ -450,10 +455,14 @@ for (const format of ['stremio', 'torznab'] as const) {
         max_concurrent_downloads: access.max_concurrent_downloads,
         revision: access.revision,
         fields: access.fields,
-        catalog_entities: {},
+        catalog_entities: savedCatalogEntities(),
         media_types: access.media_types,
-        torznab_preferences: access.torznab_preferences ?? null,
-        stream_preferences: access.stream_preferences ?? null,
+        torznab_preferences: access.torznab_preferences
+          ? savedTorznabPreferences(access.torznab_preferences)
+          : null,
+        stream_preferences: access.stream_preferences
+          ? savedStremioPreferences(access.stream_preferences)
+          : null,
         expires_at: access.expires_at,
       },
     })

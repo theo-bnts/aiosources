@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -135,6 +136,22 @@ func TestCollectionSettingsRejectUntrustedInvalidAndStaleWrites(t *testing.T) {
 	}
 }
 
+// completeForm writes a form as the page does: null for each option not set.
+func completeForm(t *testing.T, form any) string {
+	t.Helper()
+	compact, err := json.Marshal(form)
+	var fields any
+	if err != nil || json.Unmarshal(compact, &fields) != nil {
+		t.Fatal("invalid form", err)
+	}
+	expectOmittedFields(fields, reflect.TypeOf(form))
+	body, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
 // requireCompleteForm checks that a saved form is refused without any one of its
 // options, then accepted whole. Its revision proves that no refusal saved anything.
 func (f sharingAPIFixture) requireCompleteForm(t *testing.T, path string, form map[string]any, nested ...string) {
@@ -182,6 +199,9 @@ func (f sharingAPIFixture) requireCompleteForm(t *testing.T, path string, form m
 	}
 }
 
+// The shared data types of a saved form, none of them chosen.
+const unsetEntities = `{"torrents":null,"metadata":null,"availability":null,"availability_services":null,"identifiers":null,"languages":null,"technical":null,"files":null}`
+
 func TestSettingsRefuseAnyMissingField(t *testing.T) {
 	f, _, _ := addonAPI(t)
 	if err := f.db.Runs.InitializeCollectionSettings(f.ctx, model.DefaultCollectionWorkers); err != nil {
@@ -196,8 +216,8 @@ func TestSettingsRefuseAnyMissingField(t *testing.T) {
 		{write: "/api/aiosources/config", read: "/api/aiosources/controls", key: "config"},
 		{write: "/api/settings/network", nested: []string{"incoming", "public_limits"}},
 		{write: "/api/settings/security/virustotal", key: "settings"},
-		{write: "/api/public-catalog", key: "policy"},
-		{write: "/api/trusted-catalog", key: "policy"},
+		{write: "/api/public-catalog", key: "policy", nested: []string{"catalog_entities"}},
+		{write: "/api/trusted-catalog", key: "policy", nested: []string{"catalog_entities"}},
 		{write: "/api/settings/storage", key: "settings", nested: []string{"options"}},
 		{write: "/api/settings/storage/indexes", nested: []string{"values"}},
 		{write: "/api/settings/storage/retention", nested: []string{"days"}},
@@ -216,6 +236,13 @@ func TestSettingsRefuseAnyMissingField(t *testing.T) {
 				saved, _ = saved[form.key].(map[string]any)
 			}
 			delete(saved, "status") // Reported with the indexes, never saved.
+			if form.key == "policy" {
+				var entities map[string]any
+				if err := json.Unmarshal([]byte(unsetEntities), &entities); err != nil {
+					t.Fatal(err)
+				}
+				saved["catalog_entities"] = entities
+			}
 			f.requireCompleteForm(t, form.write, saved, form.nested...)
 		})
 	}
@@ -226,7 +253,7 @@ func TestCompleteFormCoversListsAndNamedEntries(t *testing.T) {
 		Trackers map[string]model.AIOTracker `json:"trackers"`
 		Proxies  []model.NetworkProxy        `json:"proxies"`
 	}
-	const tracker, proxy = `"private":true,"announce_secret":"example"`, `"id":"relay","name":"Relay","url":"http://127.0.0.1:9"`
+	const tracker, proxy = `"private":true,"announce_secret":"example"`, `"id":"relay","name":"Relay","url":"http://127.0.0.1:9","type":"","username_ref":"","password_ref":"","api_password_ref":""`
 	for _, test := range []struct {
 		name, tracker, proxy string
 		want                 bool
@@ -267,22 +294,25 @@ func TestSavedItemsRefuseAnyMissingField(t *testing.T) {
 		form["revision"] = created["revision"]
 		return created["id"].(string), form
 	}
-	for _, item := range []struct{ path, body string }{
-		{"/api/trusted-users", `{"email":"reader@mail.example","enabled":false,"trending_enabled":true,"seeders_enabled":true,"search_enabled":true,"stremio_enabled":true,"torznab_enabled":true,"catalog_enabled":true,"alerts_enabled":true,"use_instance_debrid":true,"use_instance_announces":true,"password":"synthetic trusted password"}`},
-		{"/api/notifications/channels", `{"name":"Example","type":"webhook","enabled":true,"is_default":true,"allow_trusted":false,"config":{},"secret_ref":"hook","header_secret_ref":""}`},
-		{"/api/shares", `{"catalog_entities":{"metadata":true},"torznab_preferences":null,"stream_preferences":null,"media_types":[],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":["title"],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`},
-		{"/api/torznab/endpoints", `{"catalog_entities":{},"torznab_preferences":{"cached_only":true},"stream_preferences":null,"media_types":["movie"],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":[],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`},
-		{"/api/stremio/connections", `{"catalog_entities":{},"torznab_preferences":null,"stream_preferences":{"language":"","mode":"all"},"media_types":[],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":[],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`},
+	for _, item := range []struct {
+		path, body string
+		nested     []string
+	}{
+		{"/api/trusted-users", `{"email":"reader@mail.example","enabled":false,"trending_enabled":true,"seeders_enabled":true,"search_enabled":true,"stremio_enabled":true,"torznab_enabled":true,"catalog_enabled":true,"alerts_enabled":true,"use_instance_debrid":true,"use_instance_announces":true,"password":"synthetic trusted password"}`, nil},
+		{"/api/notifications/channels", `{"name":"Example","type":"webhook","enabled":true,"is_default":true,"allow_trusted":false,"config":{"username":null,"server_url":null,"topic":null,"priority":null,"chat_id":null,"thread_id":null,"header_name":null},"secret_ref":"hook","header_secret_ref":""}`, []string{"config"}},
+		{"/api/shares", `{"catalog_entities":` + unsetEntities + `,"torznab_preferences":null,"stream_preferences":null,"media_types":[],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":["title"],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`, []string{"catalog_entities"}},
+		{"/api/torznab/endpoints", `{"catalog_entities":` + unsetEntities + `,"torznab_preferences":{"sorting":null,"max_results":80,"response_seconds":null,"services":["torbox"],"cached_only":null},"stream_preferences":null,"media_types":["movie"],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":[],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`, []string{"catalog_entities", "torznab_preferences"}},
+		{"/api/stremio/connections", `{"catalog_entities":` + unsetEntities + `,"torznab_preferences":null,"stream_preferences":{"language":"","mode":"all","sorting":null,"max_results":80,"max_cached":null,"response_seconds":null,"sources":null,"services":null,"types":null,"cached_only":null,"skip_cache_check":null,"hide_errors":null,"extra_checks":null},"media_types":[],"name":"Example","enabled":true,"scope":"all","source_ids":[],"fields":[],"expires_at":null,"requests_per_minute":60,"max_concurrent_downloads":2}`, []string{"catalog_entities", "stream_preferences"}},
 	} {
 		t.Run(item.path, func(t *testing.T) {
 			id, form := create(t, item.path, item.body)
 			delete(form, "password") // Left empty to keep the saved one.
-			f.requireCompleteForm(t, item.path+"/"+id, form)
+			f.requireCompleteForm(t, item.path+"/"+id, form, item.nested...)
 		})
 	}
 	channel, _ := create(t, "/api/notifications/channels", `{"name":"Alerts","type":"webhook","config":{},"secret_ref":"hook"}`)
 	movie := insertTestWork(t, f, conn, "movie", "90001", "Example Voyage", 2028)
-	alert, form := create(t, "/api/alerts", fmt.Sprintf(`{"work_id":%d,"channel_id":%q,"filters":{"language":"fr"}}`, movie, channel))
+	alert, form := create(t, "/api/alerts", fmt.Sprintf(`{"work_id":%d,"channel_id":%q,"filters":{"providers":null,"language":"fr","language_mode":"preferred","min_size":null,"max_size":null,"cached_only":null}}`, movie, channel))
 	delete(form, "work_id") // An alert keeps its title.
-	f.requireCompleteForm(t, "/api/alerts/"+alert, form)
+	f.requireCompleteForm(t, "/api/alerts/"+alert, form, "filters")
 }

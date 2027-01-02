@@ -6,7 +6,6 @@ import {
   hasAnyCatalogEntity,
   mergeCatalogEntities,
   newCatalogEntities,
-  normalizeCatalogEntities,
   type CatalogEntities,
 } from '@/features/connections/lib/catalog-types'
 import {
@@ -24,6 +23,11 @@ import {
   stremioPreferencesKey,
 } from '@/features/connections/components/stremio-connection-filters'
 import { resolvedLanguage } from '@/lib/language-preferences'
+import {
+  savedCatalogEntities,
+  savedStremioPreferences,
+  savedTorznabPreferences,
+} from '@/features/connections/lib/saved-options'
 import { torznabCachePreferences } from '@/features/connections/lib/torznab-preferences'
 import { ErrorNotice } from '@/components/common'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
@@ -114,11 +118,14 @@ export function ShareForm({
         throw new Error('Choose a valid expiration date and time.')
       const body = {
         format,
-        catalog_entities: connection ? {} : normalizeCatalogEntities(catalogEntities),
+        catalog_entities: savedCatalogEntities(connection ? undefined : catalogEntities),
         media_types: torznab ? mediaTypes : [],
-        torznab_preferences: torznab ? torznabPreferences : null,
+        torznab_preferences: torznab ? savedTorznabPreferences(torznabPreferences) : null,
         stream_preferences: stremio
-          ? { ...streamPreferences, language: resolvedLanguage(streamPreferences) }
+          ? savedStremioPreferences({
+              ...streamPreferences,
+              language: resolvedLanguage(streamPreferences),
+            })
           : null,
         name: name.trim(),
         enabled: original?.enabled ?? false,

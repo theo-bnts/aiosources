@@ -9,7 +9,9 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -39,22 +41,57 @@ func decodeCompleteJSONWithLimit(w http.ResponseWriter, r *http.Request, destina
 		return false
 	}
 	if r.Method != http.MethodPost && !completeJSON(data, destination) {
-		writeIncompleteForm(w)
+		writeError(w, http.StatusBadRequest, "Some settings are missing. Reload the page and try again.")
 		return false
 	}
 	return true
 }
 
-func writeIncompleteForm(w http.ResponseWriter) {
-	writeError(w, http.StatusBadRequest, "Some settings are missing. Reload the page and try again.")
-}
-
-// completeJSON reports whether data sets every field that decoded writes back,
-// at any depth. A null that left a value unchanged counts as missing.
+// completeJSON reports whether data sets every field of decoded, at any depth.
+// A null that left a value unchanged counts as missing, except for an option
+// that compact JSON omits when it is not set: there, null says so.
 func completeJSON(data []byte, decoded any) bool {
 	encoded, err := json.Marshal(decoded)
 	var sent, expected any
-	return err == nil && json.Unmarshal(data, &sent) == nil && json.Unmarshal(encoded, &expected) == nil && coversJSON(sent, expected)
+	if err != nil || json.Unmarshal(data, &sent) != nil || json.Unmarshal(encoded, &expected) != nil {
+		return false
+	}
+	expectOmittedFields(expected, reflect.TypeOf(decoded))
+	return coversJSON(sent, expected)
+}
+
+// expectOmittedFields adds the fields that the JSON of form left out. Only those
+// tagged form:"optional" may be absent: they are not options of the saved form.
+func expectOmittedFields(expected any, form reflect.Type) {
+	switch form.Kind() {
+	case reflect.Pointer:
+		expectOmittedFields(expected, form.Elem())
+	case reflect.Map:
+		entries, _ := expected.(map[string]any)
+		for _, entry := range entries {
+			expectOmittedFields(entry, form.Elem())
+		}
+	case reflect.Slice:
+		items, _ := expected.([]any)
+		for _, item := range items {
+			expectOmittedFields(item, form.Elem())
+		}
+	case reflect.Struct:
+		fields, ok := expected.(map[string]any)
+		if !ok {
+			return
+		}
+		for field := range form.Fields() {
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if field.Anonymous && name == "" {
+				expectOmittedFields(expected, field.Type)
+			} else if value, written := fields[name]; written {
+				expectOmittedFields(value, field.Type)
+			} else if name != "-" && field.Tag.Get("form") != "optional" {
+				fields[name] = nil
+			}
+		}
+	}
 }
 
 func coversJSON(sent, expected any) bool {

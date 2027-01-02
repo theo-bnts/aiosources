@@ -1,3 +1,8 @@
+import {
+  savedCatalogEntities,
+  savedTorznabPreferences,
+} from '../src/features/connections/lib/saved-options'
+import type { TorznabPreferences } from '../src/features/connections/lib/catalog-types'
 import { remoteDraft, remoteJSON } from '../src/features/sources/lib/remote-config'
 import type { Page } from '@playwright/test'
 import pg from 'pg'
@@ -93,6 +98,10 @@ async function seedDirectories(page: Page, origin: string, sourceURL: string, lo
             name: source.name,
             url: `socks5://proxy-${source.id}:40000`,
             enabled: false,
+            type: '',
+            username_ref: '',
+            password_ref: '',
+            api_password_ref: '',
           })),
         },
       })
@@ -233,7 +242,7 @@ test('saved connection summaries expose the same applied controls and credential
   server,
 }) => {
   const { headers } = await seedDirectories(page, server.origin, server.sourceURL)
-  const preferences = {
+  const preferences: TorznabPreferences = {
     max_results: 80,
     response_seconds: 12,
     sorting: [
@@ -266,7 +275,7 @@ test('saved connection summaries expose the same applied controls and credential
     ...base,
     fields: torznabFields,
     name: 'Configured Torznab',
-    catalog_entities: {},
+    catalog_entities: savedCatalogEntities(),
     media_types: ['movie', 'tv'],
     torznab_preferences: preferences,
     stream_preferences: null,
@@ -300,7 +309,7 @@ test('saved connection summaries expose the same applied controls and credential
         data: {
           ...body,
           revision: saved.share.revision,
-          torznab_preferences: { ...preferences, cached_only: true },
+          torznab_preferences: savedTorznabPreferences({ ...preferences, cached_only: true }),
         },
       })
     ).ok(),

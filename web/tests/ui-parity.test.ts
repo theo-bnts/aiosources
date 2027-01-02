@@ -2,6 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compareListLabels, compareListNames, matchesListQuery } from '../src/lib/list-view.ts'
 import {
+  savedCatalogEntities,
+  savedStremioPreferences,
+  savedTorznabPreferences,
+} from '../src/features/connections/lib/saved-options.ts'
+import {
   catalogEntitiesKey,
   catalogEntitiesSummary,
   catalogFieldsSummary,
@@ -162,6 +167,52 @@ test('inactive catalog options stay out of summaries, change tracking and saved 
   assert.equal(catalogEntitiesSummary(draft), 'Metadata')
   assert.equal(draft.files, true)
   assert.deepEqual(draft.availability_services, ['torbox'])
+})
+
+test('a data type or debrid service unknown to this page is kept when a source is edited', () => {
+  const later = { metadata: true, ratings: true, availability: true }
+  const saved = { ...later, availability_services: ['later-service', 'torbox', 'alldebrid'] }
+  assert.deepEqual(normalizeCatalogEntities(saved), {
+    ...later,
+    availability_services: ['alldebrid', 'torbox', 'later-service'],
+  })
+})
+
+test('a saved access lists every option, and only those this page knows', () => {
+  const unset = {
+    sorting: null,
+    max_results: null,
+    response_seconds: null,
+    services: null,
+    cached_only: null,
+  }
+  assert.deepEqual(savedTorznabPreferences({}), unset)
+  const later = { services: ['torbox'], later_option: true }
+  assert.deepEqual(savedTorznabPreferences(later), { ...unset, services: ['torbox'] })
+  assert.deepEqual(
+    savedStremioPreferences({ language: 'fr', mode: 'preferred', extra_checks: 0 }),
+    {
+      ...unset,
+      language: 'fr',
+      mode: 'preferred',
+      sources: null,
+      types: null,
+      skip_cache_check: null,
+      hide_errors: null,
+      max_cached: null,
+      extra_checks: 0,
+    },
+  )
+  assert.deepEqual(savedCatalogEntities({ torrents: false, metadata: true, files: true }), {
+    torrents: false,
+    metadata: true,
+    availability: null,
+    availability_services: null,
+    identifiers: null,
+    languages: null,
+    technical: null,
+    files: null,
+  })
 })
 
 test('reviewing a catalog conflict preserves local edits and independent restrictions', () => {

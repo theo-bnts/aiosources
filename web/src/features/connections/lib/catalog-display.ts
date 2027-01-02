@@ -34,22 +34,22 @@ export function hasAnyCatalogEntity(value?: CatalogEntities): boolean {
   return catalogIncludesTorrents(value) || Boolean(value?.metadata) || Boolean(value?.availability)
 }
 
+// An option or a debrid service that this page does not know yet is kept: editing
+// a source from a page opened before an update must not remove it.
 export function normalizeCatalogEntities(value?: CatalogEntities): CatalogEntities {
-  const torrents = catalogIncludesTorrents(value)
-  const out: CatalogEntities = {}
-  if (!torrents) out.torrents = false
-  else {
-    for (const key of catalogTorrentDetailKeys) {
-      if (value?.[key]) out[key] = true
-    }
+  const { torrents, availability_services: selected = [], ...options } = value ?? {}
+  const out: CatalogEntities = options
+  for (const key of catalogEntityKeys) if (!out[key]) delete out[key]
+  if (torrents === false) {
+    out.torrents = false
+    for (const key of catalogTorrentDetailKeys) delete out[key]
   }
-  if (value?.metadata) out.metadata = true
-  if (value?.availability) {
-    out.availability = true
-    const services = catalogCacheServices.filter((service) =>
-      value.availability_services?.includes(service),
-    )
-    if (services.length > 0) out.availability_services = services
+  if (out.availability && selected.length) {
+    const known: readonly string[] = catalogCacheServices
+    out.availability_services = [
+      ...known.filter((service) => selected.includes(service)),
+      ...selected.filter((service) => !known.includes(service)),
+    ]
   }
   return out
 }

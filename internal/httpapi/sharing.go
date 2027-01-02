@@ -228,10 +228,6 @@ func (s *server) updateShare(w http.ResponseWriter, r *http.Request) {
 	if !s.shareRequestAllowed(w, r) || !s.decodeShare(w, r, &input) || !s.validateShare(w, r, input) {
 		return
 	}
-	if input.RequestsPerMinute == nil || input.MaxConcurrentDownloads == nil {
-		writeIncompleteForm(w)
-		return
-	}
 	result, err := s.options.Store.Sharing.UpdateShare(r.Context(), r.PathValue("id"), input)
 	if err != nil {
 		respondError(w, err)

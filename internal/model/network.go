@@ -54,10 +54,10 @@ type NetworkProxy struct {
 	Name           string `json:"name"`
 	URL            string `json:"url"`
 	Enabled        bool   `json:"enabled"`
-	Type           string `json:"type,omitempty"`
-	UsernameRef    string `json:"username_ref,omitempty"`
-	PasswordRef    string `json:"password_ref,omitempty"`
-	APIPasswordRef string `json:"api_password_ref,omitempty"`
+	Type           string `json:"type"`
+	UsernameRef    string `json:"username_ref"`
+	PasswordRef    string `json:"password_ref"`
+	APIPasswordRef string `json:"api_password_ref"`
 }
 
 func (p NetworkProxy) SupportsTarget(target string) bool {

@@ -77,7 +77,15 @@ test('a notification channel changed elsewhere can be saved after reloading', as
     type: 'ntfy',
     enabled: true,
     is_default: false,
-    config: { server_url: 'https://ntfy.example', topic: 'example' },
+    config: {
+      username: null,
+      server_url: 'https://ntfy.example',
+      topic: 'example',
+      priority: null,
+      chat_id: null,
+      thread_id: null,
+      header_name: null,
+    },
     secret_ref: '',
     header_secret_ref: '',
   }

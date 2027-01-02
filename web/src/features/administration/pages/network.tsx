@@ -21,6 +21,17 @@ import { Button } from '@/components/ui/button'
 import { PageActions } from '@/components/page-actions'
 import { Switch } from '@/components/ui/switch'
 
+const newProxy = (): NetworkProxy => ({
+  id: `proxy-${randomID()}`,
+  name: '',
+  url: '',
+  enabled: false,
+  type: '',
+  username_ref: '',
+  password_ref: '',
+  api_password_ref: '',
+})
+
 export function NetworkPage() {
   const filters = useListFilters()
   const query = useNetworkSettings()
@@ -58,10 +69,7 @@ export function NetworkPage() {
       if (settings)
         setEditing({
           settings,
-          proxy:
-            proxy === 'new'
-              ? { id: `proxy-${randomID()}`, name: '', url: '', enabled: false }
-              : proxy,
+          proxy: proxy === 'new' ? newProxy() : proxy,
         })
     },
     () => setEditing(null),
@@ -80,7 +88,7 @@ export function NetworkPage() {
             if (settings)
               setEditing({
                 settings,
-                proxy: { id: `proxy-${randomID()}`, name: '', url: '', enabled: false },
+                proxy: newProxy(),
               })
           }}
         >

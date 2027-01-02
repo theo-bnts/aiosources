@@ -1,3 +1,4 @@
+import { savedCatalogEntities } from '../src/features/connections/lib/saved-options'
 import { openDisclosure } from './disclosures'
 import pg from 'pg'
 import { test, expect, selectMultiple } from './fixtures'
@@ -14,7 +15,7 @@ test('confirmation wording and its action stay on the same revision until the di
     scope: 'all',
     source_ids: [],
     fields: ['title'],
-    catalog_entities: {},
+    catalog_entities: savedCatalogEntities(),
     media_types: [],
     torznab_preferences: null,
     stream_preferences: null,

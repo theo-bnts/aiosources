@@ -135,9 +135,9 @@ type alertFiltersJSON struct {
 }
 
 type alertRequestJSON struct {
-	WorkID    int64            `json:"work_id,omitempty"`
-	Season    *int             `json:"season,omitempty"`
-	Episode   *int             `json:"episode,omitempty"`
+	WorkID    int64            `json:"work_id,omitempty" form:"optional"`
+	Season    *int             `json:"season,omitempty" form:"optional"`
+	Episode   *int             `json:"episode,omitempty" form:"optional"`
 	ChannelID string           `json:"channel_id"`
 	Filters   alertFiltersJSON `json:"filters"`
 	Revision  int64            `json:"revision"`

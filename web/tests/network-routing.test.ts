@@ -13,14 +13,16 @@ import {
 } from '../src/features/administration/lib/network-routing.ts'
 import type { NetworkSettings } from '../src/features/administration/lib/network-types.ts'
 
+const proxy = { type: '', username_ref: '', password_ref: '', api_password_ref: '' } as const
+
 const sample: NetworkSettings = {
   revision: 3,
   incoming: { enabled: false, ip_header: 'X-Forwarded-For', format: 'chain', trusted_proxies: [] },
   public_limits: { setup_per_minute: 12, requests_per_minute: 120, concurrent: 50 },
   default: NETWORK_SYSTEM,
   proxies: [
-    { id: 'warp', name: 'WARP', url: 'socks5://warp:40000', enabled: true },
-    { id: 'vpn', name: 'VPN', url: 'http://vpn:8080', enabled: false },
+    { ...proxy, id: 'warp', name: 'WARP', url: 'socks5://warp:40000', enabled: true },
+    { ...proxy, id: 'vpn', name: 'VPN', url: 'http://vpn:8080', enabled: false },
   ],
   overrides: {
     'debrid:realdebrid': 'warp',

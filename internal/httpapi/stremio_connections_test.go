@@ -213,8 +213,7 @@ func TestStremioConnectionsSaveIndependentSettingsAndPreserveLegacyLinks(t *test
 	input.StreamPreferences.Mode = "all"
 	update := func() {
 		t.Helper()
-		body, _ := json.Marshal(input)
-		w := f.request("PUT", "/api/stremio/connections/"+grant.Share.ID, string(body), true, "")
+		w := f.request("PUT", "/api/stremio/connections/"+grant.Share.ID, completeForm(t, input), true, "")
 		var current model.Share
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &current) != nil {
 			t.Fatal("could not update saved settings", w.Code, w.Body.String())

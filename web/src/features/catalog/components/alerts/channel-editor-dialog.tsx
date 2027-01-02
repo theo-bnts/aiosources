@@ -2,6 +2,7 @@ import { FloppyDiskIcon } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api, isConflictError, ApiError } from '@/lib/api'
+import { everyOption } from '@/lib/every-option'
 import { useNotification } from '@/lib/notifications'
 import {
   notificationChannelTypeGroups,
@@ -36,7 +37,15 @@ export function channelBody(channel: NotificationChannel, enabled = channel.enab
     enabled,
     is_default: channel.is_default,
     allow_trusted: channel.allow_trusted,
-    config: channel.config,
+    config: everyOption(channel.config, {
+      username: true,
+      server_url: true,
+      topic: true,
+      priority: true,
+      chat_id: true,
+      thread_id: true,
+      header_name: true,
+    }),
     secret_ref: channel.secret_ref ?? '',
     header_secret_ref: channel.header_secret_ref ?? '',
     revision: channel.revision,

@@ -10,7 +10,7 @@ type AIOConfig struct {
 	IGDBClientIDSecret string `json:"igdb_client_id_secret"`
 	// Legacy plaintext client ID retained only to migrate pre-existing v2 settings
 	// into an encrypted secret automatically on startup or save.
-	IGDBClientID             string                `json:"igdb_client_id,omitempty"`
+	IGDBClientID             string                `json:"igdb_client_id,omitempty" form:"optional"`
 	IGDBSecret               string                `json:"igdb_secret"`
 	IGDBEnabled              bool                  `json:"igdb_enabled"`
 	IGDBMinutes              int                   `json:"igdb_minutes"`
@@ -58,8 +58,8 @@ type AIOTracker struct {
 	AnnounceSecret string `json:"announce_secret"`
 	// Read previous v2 settings only; the service converts them to an encrypted
 	// full announce URL before publishing configuration or serving streams.
-	Announce      string `json:"announce,omitempty"`
-	PasskeySecret string `json:"passkey_secret,omitempty"`
+	Announce      string `json:"announce,omitempty" form:"optional"`
+	PasskeySecret string `json:"passkey_secret,omitempty" form:"optional"`
 }
 type AIOWork struct {
 	MusicBrainz      string              `json:"musicbrainz,omitempty"`

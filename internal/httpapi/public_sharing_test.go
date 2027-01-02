@@ -143,8 +143,8 @@ func TestPublicSharingAdminPolicyUsesRevisionAndCSRF(t *testing.T) {
 	}
 	data.Policy.Fields = []string{"title"}
 	data.Policy.CatalogEntities = model.CatalogEntities{Languages: true}
-	body, _ := json.Marshal(data.Policy)
-	r := httptest.NewRequest("PUT", "/api/public-catalog", strings.NewReader(string(body))).WithContext(f.ctx)
+	body := completeForm(t, data.Policy)
+	r := httptest.NewRequest("PUT", "/api/public-catalog", strings.NewReader(body)).WithContext(f.ctx)
 	r.Header.Set("Content-Type", "application/json")
 	r.AddCookie(f.cookie)
 	w := httptest.NewRecorder()
@@ -152,16 +152,16 @@ func TestPublicSharingAdminPolicyUsesRevisionAndCSRF(t *testing.T) {
 	if w.Code != 403 {
 		t.Fatal("policy update bypassed CSRF", w.Code)
 	}
-	if response = f.request("PUT", "/api/public-catalog", string(body), true, ""); response.Code != 204 {
+	if response = f.request("PUT", "/api/public-catalog", body, true, ""); response.Code != 204 {
 		t.Fatal("policy update", response.Code)
 	}
-	if response = f.request("PUT", "/api/public-catalog", string(body), true, ""); response.Code != 409 {
+	if response = f.request("PUT", "/api/public-catalog", body, true, ""); response.Code != 409 {
 		t.Fatal("stale policy overwrote newer choices", response.Code)
 	}
 	data.Policy.Revision++
 	data.Policy.Sources = []string{"not-configured"}
-	body, _ = json.Marshal(data.Policy)
-	if response = f.request("PUT", "/api/public-catalog", string(body), true, ""); response.Code != 422 {
+	body = completeForm(t, data.Policy)
+	if response = f.request("PUT", "/api/public-catalog", body, true, ""); response.Code != 422 {
 		t.Fatal("unknown selected source accepted", response.Code)
 	}
 }
@@ -180,8 +180,8 @@ func TestTrustedCatalogPolicyAndPublicCacheOnlyV4Feed(t *testing.T) {
 	}
 	data.Policy.CatalogEntities = model.CatalogEntities{Metadata: true}
 	data.Policy.Fields = []string{"title"}
-	body, _ := json.Marshal(data.Policy)
-	r := httptest.NewRequest("PUT", "/api/trusted-catalog", strings.NewReader(string(body))).WithContext(f.ctx)
+	body := completeForm(t, data.Policy)
+	r := httptest.NewRequest("PUT", "/api/trusted-catalog", strings.NewReader(body)).WithContext(f.ctx)
 	r.Header.Set("Content-Type", "application/json")
 	r.AddCookie(f.cookie)
 	w := httptest.NewRecorder()
@@ -189,10 +189,10 @@ func TestTrustedCatalogPolicyAndPublicCacheOnlyV4Feed(t *testing.T) {
 	if w.Code != 403 {
 		t.Fatal("trusted policy bypassed CSRF", w.Code)
 	}
-	if response = f.request("PUT", "/api/trusted-catalog", string(body), true, ""); response.Code != 204 {
+	if response = f.request("PUT", "/api/trusted-catalog", body, true, ""); response.Code != 204 {
 		t.Fatal("trusted policy update", response.Code)
 	}
-	if response = f.request("PUT", "/api/trusted-catalog", string(body), true, ""); response.Code != 409 {
+	if response = f.request("PUT", "/api/trusted-catalog", body, true, ""); response.Code != 409 {
 		t.Fatal("stale trusted policy overwrote newer choices", response.Code)
 	}
 
@@ -206,8 +206,8 @@ func TestTrustedCatalogPolicyAndPublicCacheOnlyV4Feed(t *testing.T) {
 	}
 	pubData.Policy.Fields = nil
 	pubData.Policy.CatalogEntities = model.CatalogEntities{Torrents: model.CatalogTorrentsPtr(false), Availability: true, AvailabilityServices: []string{"torbox"}}
-	pubBody, _ := json.Marshal(pubData.Policy)
-	if response = f.request("PUT", "/api/public-catalog", string(pubBody), true, ""); response.Code != 204 {
+	pubBody := completeForm(t, pubData.Policy)
+	if response = f.request("PUT", "/api/public-catalog", pubBody, true, ""); response.Code != 204 {
 		t.Fatal("public cache-only policy update", response.Code)
 	}
 	access, _ := f.db.PublicAccess(f.ctx)

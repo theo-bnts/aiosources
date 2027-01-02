@@ -53,14 +53,7 @@ export function ProxyEditor({
     Boolean(query.data && query.data.revision !== base.revision) || isConflictError(save.error)
   function update(change: Partial<NetworkProxy>) {
     save.reset()
-    setDraft((current) => {
-      const next = { ...current, ...change }
-      if (!next.type) delete next.type
-      if (!next.username_ref) delete next.username_ref
-      if (!next.password_ref) delete next.password_ref
-      if (!next.api_password_ref) delete next.api_password_ref
-      return next
-    })
+    setDraft((current) => ({ ...current, ...change }))
   }
   return (
     <Dialog
@@ -110,14 +103,14 @@ export function ProxyEditor({
               <select
                 id="proxy-type"
                 className="native-select w-full"
-                value={draft.type ?? ''}
+                value={draft.type}
                 disabled={save.isPending}
                 onChange={(event) =>
                   update({
-                    type: event.target.value === 'mediaflow' ? 'mediaflow' : undefined,
-                    username_ref: undefined,
-                    password_ref: undefined,
-                    api_password_ref: undefined,
+                    type: event.target.value === 'mediaflow' ? 'mediaflow' : '',
+                    username_ref: '',
+                    password_ref: '',
+                    api_password_ref: '',
                   })
                 }
               >
@@ -153,7 +146,7 @@ export function ProxyEditor({
             <SecretPicker
               label="API password"
               inputId="proxy-password"
-              value={draft.api_password_ref ?? ''}
+              value={draft.api_password_ref}
               savedValue={savedProxy?.api_password_ref ?? ''}
               onChange={(api_password_ref) => update({ api_password_ref })}
               prefix={`${draft.name || draft.id}_api_password`}
@@ -166,7 +159,7 @@ export function ProxyEditor({
             <Disclosure title="Authentication">
               <SecretPicker
                 label="Username"
-                value={draft.username_ref ?? ''}
+                value={draft.username_ref}
                 savedValue={savedProxy?.username_ref ?? ''}
                 onChange={(username_ref) => update({ username_ref })}
                 prefix={`${draft.name || draft.id}_username`}
@@ -177,7 +170,7 @@ export function ProxyEditor({
               <SecretPicker
                 label="Password"
                 inputId="proxy-password"
-                value={draft.password_ref ?? ''}
+                value={draft.password_ref}
                 savedValue={savedProxy?.password_ref ?? ''}
                 onChange={(password_ref) => update({ password_ref })}
                 prefix={`${draft.name || draft.id}_password`}

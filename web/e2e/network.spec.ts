@@ -294,7 +294,7 @@ test('MediaFlow uses an encrypted secret reference and only appears in debrid AP
   const proxy = current.proxies[0]
   expect(proxy.type).toBe('mediaflow')
   expect(proxy.enabled).toBe(false)
-  expect(proxy.username_ref).toBeUndefined()
+  expect(proxy.username_ref).toBe('')
   expect(proxy.api_password_ref).toBeTruthy()
   expect(JSON.stringify(current)).not.toContain('synthetic-mediaflow-value')
   const card = page.getByRole('region', { name: 'Proxy MediaFlow relay', exact: true })

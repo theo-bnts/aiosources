@@ -148,7 +148,7 @@ type StorageIndexStatus struct {
 type StorageIndexSettings struct {
 	Revision int64                `json:"revision"`
 	Values   map[string]bool      `json:"values"`
-	Status   []StorageIndexStatus `json:"status,omitempty"`
+	Status   []StorageIndexStatus `json:"status,omitempty" form:"optional"`
 }
 
 type StorageRetentionSettings struct {

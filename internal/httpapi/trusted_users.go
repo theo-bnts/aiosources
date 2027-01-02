@@ -28,7 +28,7 @@ func (s *server) registerTrustedUsersRoutes(mux *http.ServeMux) {
 	save := s.auth.protect(func(w http.ResponseWriter, r *http.Request) {
 		input := struct {
 			model.TrustedUser
-			Password string `json:"password,omitempty"`
+			Password string `json:"password,omitempty" form:"optional"`
 		}{TrustedUser: model.TrustedUser{TrustedPermissions: model.TrustedPermissions{
 			CredentialPolicy: model.CredentialPolicy{UseInstanceDebrid: true, UseInstanceAnnounces: true},
 			TrendingEnabled:  true, SeedersEnabled: true, SearchEnabled: true,

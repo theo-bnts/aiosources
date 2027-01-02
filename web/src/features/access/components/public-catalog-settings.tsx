@@ -10,6 +10,7 @@ import {
   normalizeCatalogEntities,
   type CatalogEntities,
 } from '@/features/connections/lib/catalog-types'
+import { savedCatalogEntities } from '@/features/connections/lib/saved-options'
 import { useUnsavedChanges } from '@/lib/unsaved-changes'
 import {
   CatalogDataControls,
@@ -101,7 +102,11 @@ function CatalogPolicySettings({ audience }: { audience: PolicyAudience }) {
         fields: catalogIncludesTorrents(value.catalog_entities) ? value.fields : [],
         catalog_entities: normalizeCatalogEntities(value.catalog_entities),
       }
-      await api(meta.endpoint, { method: 'PUT', body: JSON.stringify(policy) })
+      const catalog_entities = savedCatalogEntities(value.catalog_entities)
+      await api(meta.endpoint, {
+        method: 'PUT',
+        body: JSON.stringify({ ...policy, catalog_entities }),
+      })
       return { ...policy, revision: value.revision + 1 }
     },
     onMutate: () => queryClient.cancelQueries({ queryKey: meta.queryKey }),
