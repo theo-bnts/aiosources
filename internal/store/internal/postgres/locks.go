@@ -66,6 +66,13 @@ func JoinCatalogPolicy(ctx context.Context, tx pgx.Tx) error {
 	return Wrap("lock catalog export policy", err)
 }
 
+// LockMetadata serializes catalog updates, before the works, queue rows and
+// torrents they change. Saving an identification or a manual choice waits for it.
+func LockMetadata(ctx context.Context, tx pgx.Tx, operation string) error {
+	_, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`)
+	return Wrap(operation, err)
+}
+
 func LockCatalogEntityWrites(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, `SELECT aiosources.lock_catalog_entity_writes()`)
 	return Wrap("lock shared data publication", err)

@@ -596,7 +596,9 @@ func (s *Software) ProjectSoftwareCatalog(ctx context.Context, generation int64,
 		if len(chunk) == 0 {
 			return nil
 		}
-		if err := s.projectSoftwareChunk(ctx, generation, chunk); err != nil {
+		if err := s.publish(ctx, "software projection chunk", func(tx pgx.Tx) error {
+			return projectSoftwareChunkTx(ctx, tx, generation, chunk)
+		}); err != nil {
 			return err
 		}
 		after = chunk[len(chunk)-1].SoftwareKey
@@ -606,20 +608,10 @@ func (s *Software) ProjectSoftwareCatalog(ctx context.Context, generation int64,
 	}
 }
 
-func (s *Software) projectSoftwareChunk(ctx context.Context, generation int64, chunk []stagedSoftwareRow) error {
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return postgres.Wrap("begin software projection chunk", err)
-	}
-	defer postgres.Rollback(tx)
-
+func projectSoftwareChunkTx(ctx context.Context, tx pgx.Tx, generation int64, chunk []stagedSoftwareRow) error {
 	keys := make([]string, len(chunk))
 	for i, item := range chunk {
 		keys[i] = item.SoftwareKey
-	}
-
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return postgres.Wrap("lock software metadata state", err)
 	}
 
 	// Read previous aio_works for signature diffing so unchanged rows keep their revision.
@@ -737,10 +729,8 @@ func (s *Software) projectSoftwareChunk(ctx context.Context, generation int64, c
 		}
 	}
 	lastKey := chunk[len(chunk)-1].SoftwareKey
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET project_after=$1 WHERE singleton AND merge_generation=$2`, lastKey, generation); err != nil {
-		return postgres.Wrap("advance software projection cursor", err)
-	}
-	return postgres.Wrap("commit software projection chunk", tx.Commit(ctx))
+	_, err = tx.Exec(ctx, `UPDATE aiosources.sw_sync_state SET project_after=$1 WHERE singleton AND merge_generation=$2`, lastKey, generation)
+	return postgres.Wrap("advance software projection cursor", err)
 }
 
 func softwareSignature(w model.AIOWork) string {
@@ -776,7 +766,7 @@ func (s *Software) FinishSoftwareSync(ctx context.Context, runGeneration, projec
  JOIN aiosources.aio_works kept ON kept.media_type='software' AND kept.software_key<>'' AND kept.software_key=moved.software_key`), projectionGeneration); err != nil {
 		return postgres.Wrap("move release alerts", err)
 	}
-	if err := pruneStaleCatalogWorks(ctx, pool, projectionGeneration, staleSoftwareWorksSpec); err != nil {
+	if err := s.pruneStaleCatalogWorks(ctx, projectionGeneration, staleSoftwareWorksSpec); err != nil {
 		return err
 	}
 

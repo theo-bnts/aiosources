@@ -224,8 +224,8 @@ func (s *Store) FinishRun(ctx context.Context, id string, status model.RunStatus
 				return err
 			}
 			if run.Config.CatalogEntities.Metadata {
-				if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-					return postgres.Wrap("lock remote metadata state", err)
+				if err := postgres.LockMetadata(ctx, tx, "lock remote metadata state"); err != nil {
+					return err
 				}
 			}
 			var native bool

@@ -209,7 +209,7 @@ func (s *Music) FinishMusicDump(ctx context.Context, generation int64, header mu
 	if _, err := pool.Exec(ctx, moveMergedMusicAlertsSQL); err != nil {
 		return postgres.Wrap("move release alerts", err)
 	}
-	if err := pruneStaleCatalogWorks(ctx, pool, generation, staleMusicWorksSpec); err != nil {
+	if err := s.pruneStaleCatalogWorks(ctx, generation, staleMusicWorksSpec); err != nil {
 		return err
 	}
 

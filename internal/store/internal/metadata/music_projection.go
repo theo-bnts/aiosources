@@ -233,26 +233,21 @@ func (s *Music) ProjectMusicCatalog(ctx context.Context, generation int64, sel m
 		if err != nil {
 			return worksCount, filteredCount, coversCount, err
 		}
-		tx, err := s.worker.Begin(ctx)
-		if err != nil {
-			return worksCount, filteredCount, coversCount, err
-		}
-		w, f, c, _, _, err := writeProjectedMusicTx(ctx, tx, generation, sel, ordered, false)
-		if err != nil {
-			postgres.Rollback(tx)
-			return worksCount, filteredCount, coversCount, err
-		}
 		lastID := chunk[len(chunk)-1]
-		tag, err := tx.Exec(ctx, `UPDATE aiosources.mb_state SET filtered=filtered+$1,project_after=$2 WHERE singleton AND generation=$3`, f, lastID, generation)
-		if err != nil {
-			postgres.Rollback(tx)
-			return worksCount, filteredCount, coversCount, err
-		}
-		if tag.RowsAffected() != 1 {
-			postgres.Rollback(tx)
-			return worksCount, filteredCount, coversCount, model.ErrConflict
-		}
-		if err = tx.Commit(ctx); err != nil {
+		var w, f, c int64
+		if err = s.transact(ctx, "music projection chunk", func(tx pgx.Tx) (err error) {
+			if w, f, c, _, _, err = writeProjectedMusicTx(ctx, tx, generation, sel, ordered, false); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `UPDATE aiosources.mb_state SET filtered=filtered+$1,project_after=$2 WHERE singleton AND generation=$3`, f, lastID, generation)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return model.ErrConflict
+			}
+			return nil
+		}); err != nil {
 			return worksCount, filteredCount, coversCount, err
 		}
 		after = lastID
@@ -287,7 +282,7 @@ func writeProjectedMusicTx(ctx context.Context, tx pgx.Tx, generation int64, sel
 	if len(works) == 0 && !(removeExcluded && len(excludedGIDs) > 0) {
 		return worksCount, filteredCount, coversCount, 0, 0, nil
 	}
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+	if err = postgres.LockMetadata(ctx, tx, "lock music projection"); err != nil {
 		return 0, 0, 0, 0, 0, err
 	}
 

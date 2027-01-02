@@ -80,14 +80,12 @@ func (s *Games) PublishGames(ctx context.Context, state model.GameStatus, works 
 	if last != after {
 		return model.ErrInvalid
 	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
-	}
+	return s.publish(ctx, "game information checkpoint", func(tx pgx.Tx) error {
+		return publishGamesTx(ctx, tx, state, works, ids, after)
+	})
+}
+
+func publishGamesTx(ctx context.Context, tx pgx.Tx, state model.GameStatus, works []model.AIOWork, ids []string, after int64) error {
 	rows, err := tx.Query(ctx, `SELECT `+WorkColumns+` FROM aiosources.aio_works w WHERE media_type='game' AND igdb_id<>'' AND igdb_id=ANY($1::text[])`, ids)
 	if err != nil {
 		return err
@@ -185,7 +183,7 @@ UPDATE aiosources.igdb_state s SET after_id=$1,processed=processed+$2,
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
-	return postgres.Wrap("commit game information checkpoint", tx.Commit(ctx))
+	return nil
 }
 
 func gameSignature(w model.AIOWork) string {
@@ -196,49 +194,42 @@ func (s *Games) CompleteGameUpdate(ctx context.Context, state model.GameStatus) 
 	if state.StartedAt == nil {
 		return model.ErrInvalid
 	}
-	pool := s.worker
 	if state.Phase != "changes" {
 		var current int
-		err := pool.QueryRow(ctx, `SELECT 1 FROM aiosources.igdb_state WHERE singleton AND generation=$1 AND after_id=$2 AND started_at=$3`, state.Generation, state.After, state.StartedAt).Scan(&current)
+		err := s.worker.QueryRow(ctx, `SELECT 1 FROM aiosources.igdb_state WHERE singleton AND generation=$1 AND after_id=$2 AND started_at=$3`, state.Generation, state.After, state.StartedAt).Scan(&current)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return model.ErrConflict
 		}
 		if err != nil {
 			return postgres.Wrap("verify game update state", err)
 		}
-		if err := pruneStaleCatalogWorks(ctx, pool, state.Generation, staleGameWorksSpec); err != nil {
+		if err := s.pruneStaleCatalogWorks(ctx, state.Generation, staleGameWorksSpec); err != nil {
 			return err
 		}
 	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
-	}
-	// A one-time discovery also covers catalogs populated by an earlier
-	// preview. It does not repeatedly queue unchanged records on every poll.
-	backfill, err := tx.Exec(ctx, `INSERT INTO aiosources.settings(key,value) VALUES('igdb.matching.v2','1') ON CONFLICT DO NOTHING`)
-	if err != nil {
-		return err
-	}
-	if state.Phase == "initial" || backfill.RowsAffected() == 1 {
-		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT t.provider_id,t.source_id FROM aiosources.torrents t WHERE lower(COALESCE(t.fields->>'media_type',t.fields->>'type','')) IN ('game','games','videogame','video game','video_game') OR t.fields ?| ARRAY['igdb','igdb_id'] OR t.fields->'external_ids' ?| ARRAY['igdb','igdb_id'] OR t.fields->'attributes' ?| ARRAY['igdb','igdbid','igdb_id'] OR COALESCE(t.fields->'categories',t.fields->'category','null')::text ~ '\m(1[0-9]{3}|4050)\M' OR concat_ws(' ',t.fields->>'category_name',t.fields->>'subcategory_name',t.fields->>'category',t.fields->>'categories',t.fields#>>'{attributes,category}',t.fields#>>'{attributes,categories}') ~* '(games?|jeux|consoles?)' OR t.fields->>'title' ~* '\m(PS[1-5]|PSP|PS[ ._-]?Vita|Nintendo[ ._-]?(Switch|3DS|DS)|N3DS|NDS|3DS|NSW|Win32|Win64|XBOX[ ._-]?(360|ONE))\M' OR t.fields->>'title' ~* '-GOG\M' ORDER BY t.provider_id,t.source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`); err != nil {
+	return s.publish(ctx, "game information completion", func(tx pgx.Tx) error {
+		// A one-time discovery also covers catalogs populated by an earlier
+		// preview. It does not repeatedly queue unchanged records on every poll.
+		backfill, err := tx.Exec(ctx, `INSERT INTO aiosources.settings(key,value) VALUES('igdb.matching.v2','1') ON CONFLICT DO NOTHING`)
+		if err != nil {
 			return err
 		}
-	}
-	tag, err := tx.Exec(ctx, `UPDATE aiosources.igdb_state SET complete=TRUE,works=(SELECT count(*) FROM aiosources.aio_works WHERE media_type='game' AND igdb_id<>''),last_sync=now(),changes_through=started_at,
+		if state.Phase == "initial" || backfill.RowsAffected() == 1 {
+			if _, err = tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT t.provider_id,t.source_id FROM aiosources.torrents t WHERE lower(COALESCE(t.fields->>'media_type',t.fields->>'type','')) IN ('game','games','videogame','video game','video_game') OR t.fields ?| ARRAY['igdb','igdb_id'] OR t.fields->'external_ids' ?| ARRAY['igdb','igdb_id'] OR t.fields->'attributes' ?| ARRAY['igdb','igdbid','igdb_id'] OR COALESCE(t.fields->'categories',t.fields->'category','null')::text ~ '\m(1[0-9]{3}|4050)\M' OR concat_ws(' ',t.fields->>'category_name',t.fields->>'subcategory_name',t.fields->>'category',t.fields->>'categories',t.fields#>>'{attributes,category}',t.fields#>>'{attributes,categories}') ~* '(games?|jeux|consoles?)' OR t.fields->>'title' ~* '\m(PS[1-5]|PSP|PS[ ._-]?Vita|Nintendo[ ._-]?(Switch|3DS|DS)|N3DS|NDS|3DS|NSW|Win32|Win64|XBOX[ ._-]?(360|ONE))\M' OR t.fields->>'title' ~* '-GOG\M' ORDER BY t.provider_id,t.source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`); err != nil {
+				return err
+			}
+		}
+		tag, err := tx.Exec(ctx, `UPDATE aiosources.igdb_state SET complete=TRUE,works=(SELECT count(*) FROM aiosources.aio_works WHERE media_type='game' AND igdb_id<>''),last_sync=now(),changes_through=started_at,
  last_reconciliation=CASE WHEN phase<>'changes' THEN now() ELSE last_reconciliation END,started_at=NULL,after_id=0,`+catalogSettledSQL+`
  WHERE singleton AND generation=$1 AND after_id=$2 AND started_at=$3`, state.Generation, state.After, state.StartedAt)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return model.ErrConflict
-	}
-	return postgres.Wrap("finish game information update", tx.Commit(ctx))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return model.ErrConflict
+		}
+		return nil
+	})
 }
 
 func (s *Games) GameUpdateFailure(ctx context.Context, message string, retryAt time.Time, requested bool) error {

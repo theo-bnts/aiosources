@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -13,24 +14,17 @@ import (
 // A scope change starts a new resumable snapshot. Existing information stays
 // available until the selected snapshot has been verified and reconciled.
 func (s *Books) PrepareBookImport(ctx context.Context, c model.AIOConfig) error {
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if err = PrepareBookImportTx(ctx, tx, c); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return s.transact(ctx, "book import selection", func(tx pgx.Tx) error {
+		return PrepareBookImportTx(ctx, tx, c)
+	})
 }
 
 func PrepareBookImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig) error {
-	var err error
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+	if err := postgres.LockMetadata(ctx, tx, "lock book import selection"); err != nil {
 		return err
 	}
 	var old string
-	if err = tx.QueryRow(ctx, `SELECT selection FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&old); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT selection FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&old); err != nil {
 		return err
 	}
 	selection := books.SelectionFromConfig(c)
@@ -38,7 +32,7 @@ func PrepareBookImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig) erro
 		return nil
 	}
 	if old == "" && !selection.Filtered() {
-		_, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET selection=$1 WHERE singleton`, selection.Key())
+		_, err := tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET selection=$1 WHERE singleton`, selection.Key())
 		return err
 	}
 	return restartBookImport(ctx, tx, selection)
@@ -46,18 +40,9 @@ func PrepareBookImportTx(ctx context.Context, tx pgx.Tx, c model.AIOConfig) erro
 
 // RestartBookImport abandons an unfinished snapshot for the latest one.
 func (s *Books) RestartBookImport(ctx context.Context, c model.AIOConfig) error {
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
-	}
-	if err = restartBookImport(ctx, tx, books.SelectionFromConfig(c)); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return s.publish(ctx, "book import restart", func(tx pgx.Tx) error {
+		return restartBookImport(ctx, tx, books.SelectionFromConfig(c))
+	})
 }
 
 func restartBookImport(ctx context.Context, tx pgx.Tx, selection books.ImportSelection) error {
@@ -96,25 +81,23 @@ func (s *Books) BeginBookExportPart(ctx context.Context, phase int, snapshot, et
 	if !ok || phase < 1 || phase > 4 || len(snapshot) > 2048 || len(etag) > 512 {
 		return model.ErrInvalid
 	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
-	}
+	return s.publish(ctx, "book export part", func(tx pgx.Tx) error {
+		return beginBookExportPartTx(ctx, tx, phase, snapshot, etag, at)
+	})
+}
+
+func beginBookExportPartTx(ctx context.Context, tx pgx.Tx, phase int, snapshot, etag string, at time.Time) error {
 	var current int
 	var master, prior, identity string
 	var complete bool
-	if err = tx.QueryRow(ctx, `SELECT export_phase,snapshot,phase_snapshot,phase_etag,complete FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&current, &master, &prior, &identity, &complete); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT export_phase,snapshot,phase_snapshot,phase_etag,complete FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&current, &master, &prior, &identity, &complete); err != nil {
 		return err
 	}
 	if phase == 1 && complete {
 		if date, valid := books.ExportDate(master); valid && at.Before(date) {
 			return model.ErrConflict
 		}
-		if _, err = tx.Exec(ctx, `TRUNCATE aiosources.ol_import_references;
+		if _, err := tx.Exec(ctx, `TRUNCATE aiosources.ol_import_references;
 UPDATE aiosources.ol_import_state SET export_phase=1,position=0,phase_snapshot='',phase_etag='',phase_position=0,imported=0,filtered=0,skipped=0,data_complete=FALSE,complete=FALSE,prune_table=0,prune_after='' WHERE singleton;`); err != nil {
 			return err
 		}
@@ -129,16 +112,12 @@ UPDATE aiosources.ol_import_state SET export_phase=1,position=0,phase_snapshot='
 		}
 	}
 	if phase == 1 && master == "" {
-		_, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET snapshot=$1,etag=$2,snapshot_at=$3,generation=generation+1 WHERE singleton`, snapshot, etag, at)
-		if err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET snapshot=$1,etag=$2,snapshot_at=$3,generation=generation+1 WHERE singleton`, snapshot, etag, at); err != nil {
 			return err
 		}
 	}
-	_, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET phase_snapshot=$1,phase_etag=$2,error='' WHERE singleton`, snapshot, etag)
-	if err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	_, err := tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET phase_snapshot=$1,phase_etag=$2,error='' WHERE singleton`, snapshot, etag)
+	return err
 }
 
 func (s *Books) SelectBookExportKeys(ctx context.Context, keys []string) (map[string]bool, error) {

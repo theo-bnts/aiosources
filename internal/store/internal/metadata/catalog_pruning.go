@@ -3,7 +3,7 @@ package metadata
 import (
 	"context"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
@@ -53,65 +53,33 @@ UPDATE aiosources.igdb_state s SET works=s.works+counts.works,main_games=s.main_
 // pruneStaleCatalogWorks deletes works that were not seen in the completed
 // catalog generation using bounded short transactions so aio_state FOR UPDATE
 // is never held across a large full-catalog cleanup.
-func pruneStaleCatalogWorks(ctx context.Context, pool *pgxpool.Pool, generation int64, spec staleWorkQuerySpec) error {
+func (s *repository) pruneStaleCatalogWorks(ctx context.Context, generation int64, spec staleWorkQuerySpec) error {
 	const staleBatch = 1000
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		staleRows, err := pool.Query(ctx, spec.selectSQL, generation, staleBatch)
+		staleRows, err := s.worker.Query(ctx, spec.selectSQL, generation, staleBatch)
 		if err != nil {
 			return postgres.Wrap("scan "+spec.label, err)
 		}
-		staleIDs := make([]int64, 0, staleBatch)
-		for staleRows.Next() {
-			var id int64
-			if err = staleRows.Scan(&id); err != nil {
-				staleRows.Close()
-				return err
-			}
-			staleIDs = append(staleIDs, id)
-		}
-		err = staleRows.Err()
-		staleRows.Close()
+		staleIDs, err := pgx.CollectRows(staleRows, pgx.RowTo[int64])
 		if err != nil {
-			return err
+			return postgres.Wrap("scan "+spec.label, err)
 		}
 		if len(staleIDs) == 0 {
 			return nil
 		}
-		tx, err := pool.Begin(ctx)
-		if err != nil {
-			return postgres.Wrap("begin "+spec.label+" cleanup", err)
-		}
-		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-			postgres.Rollback(tx)
-			return err
-		}
-		confirmRows, err := tx.Query(ctx, spec.confirmSQL, staleIDs, generation)
-		if err != nil {
-			postgres.Rollback(tx)
-			return err
-		}
-		confirmed := make([]int64, 0, len(staleIDs))
-		for confirmRows.Next() {
-			var id int64
-			if err = confirmRows.Scan(&id); err != nil {
-				confirmRows.Close()
-				postgres.Rollback(tx)
+		var confirmed []int64
+		if err = s.publish(ctx, spec.label+" cleanup", func(tx pgx.Tx) error {
+			confirmRows, err := tx.Query(ctx, spec.confirmSQL, staleIDs, generation)
+			if err != nil {
 				return err
 			}
-			confirmed = append(confirmed, id)
-		}
-		err = confirmRows.Err()
-		confirmRows.Close()
-		if err != nil {
-			postgres.Rollback(tx)
-			return err
-		}
-		if len(confirmed) > 0 {
+			if confirmed, err = pgx.CollectRows(confirmRows, pgx.RowTo[int64]); err != nil || len(confirmed) == 0 {
+				return err
+			}
 			if err = queueAliases(ctx, tx, confirmed, nil); err != nil {
-				postgres.Rollback(tx)
 				return err
 			}
 			deleteSQL := spec.deleteSQL
@@ -119,16 +87,12 @@ func pruneStaleCatalogWorks(ctx context.Context, pool *pgxpool.Pool, generation 
 				deleteSQL = `DELETE FROM aiosources.aio_works WHERE id=ANY($1::bigint[])`
 			}
 			if _, err = tx.Exec(ctx, deleteSQL, confirmed); err != nil {
-				postgres.Rollback(tx)
 				return err
 			}
-			if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-				postgres.Rollback(tx)
-				return err
-			}
-		}
-		if err = tx.Commit(ctx); err != nil {
-			return postgres.Wrap("commit "+spec.label+" cleanup", err)
+			_, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`)
+			return err
+		}); err != nil {
+			return err
 		}
 		if len(confirmed) == 0 || len(staleIDs) < staleBatch {
 			return nil

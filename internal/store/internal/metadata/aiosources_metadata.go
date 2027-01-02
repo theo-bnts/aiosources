@@ -94,15 +94,9 @@ func (s *Videos) SaveAIOMetadataBatch(ctx context.Context, inputs []AIOMetadataP
 	if len(inputs) > 100 {
 		return model.ErrInvalid
 	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return postgres.Wrap("begin metadata publication", err)
-	}
-	defer postgres.Rollback(tx)
-	if err = SaveBatch(ctx, tx, inputs, ""); err != nil {
-		return err
-	}
-	return postgres.Wrap("publish metadata batch", tx.Commit(ctx))
+	return s.transact(ctx, "metadata publication", func(tx pgx.Tx) error {
+		return SaveBatch(ctx, tx, inputs, "")
+	})
 }
 
 func SaveBatch(ctx context.Context, tx pgx.Tx, inputs []AIOMetadataPublication, importSource string) error {
@@ -151,8 +145,8 @@ func SaveBatch(ctx context.Context, tx pgx.Tx, inputs []AIOMetadataPublication, 
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return postgres.Wrap("lock metadata publication", err)
+	if err = postgres.LockMetadata(ctx, tx, "lock metadata publication"); err != nil {
+		return err
 	}
 	rows, err := tx.Query(ctx, `SELECT `+WorkColumns+`,ARRAY(SELECT normalized FROM aiosources.aio_titles WHERE work_id=w.id) FROM aiosources.aio_works w WHERE (w.media_type,w.tmdb_id) IN(SELECT * FROM unnest($1::text[],$2::text[]))`, types, tmdbIDs)
 	if err != nil {

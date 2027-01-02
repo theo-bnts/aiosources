@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
 
 	"github.com/theo-bnts/aiosources/internal/books"
@@ -77,18 +79,16 @@ func (s *Books) ExcludeBookChange(ctx context.Context, job BookChangeJob, record
 	if err != nil || tag.RowsAffected() > 0 {
 		return postgres.Wrap("settle unrelated book change", err)
 	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
-	}
+	return s.publish(ctx, "excluded book change", func(tx pgx.Tx) error {
+		return excludeBookChangeTx(ctx, tx, job, record)
+	})
+}
+
+func excludeBookChangeTx(ctx context.Context, tx pgx.Tx, job BookChangeJob, record books.Record) error {
 	var removed int64
 	keys := []string{}
 	if record.Edition != nil {
-		if err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT work_keys FROM aiosources.ol_editions WHERE id=$1 AND ol_revision<=$2),'{}'::text[])`, job.ID, record.Revision).Scan(&keys); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT work_keys FROM aiosources.ol_editions WHERE id=$1 AND ol_revision<=$2),'{}'::text[])`, job.ID, record.Revision).Scan(&keys); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `DELETE FROM aiosources.ol_editions WHERE id=$1 AND ol_revision<=$2`, job.ID, record.Revision)
@@ -100,7 +100,7 @@ func (s *Books) ExcludeBookChange(ctx context.Context, job BookChangeJob, record
 		keys = append(keys, record.Key())
 	}
 	if len(keys) > 0 {
-		if _, err = tx.Exec(ctx, `WITH affected AS(UPDATE aiosources.aio_works SET revision=revision+1,updated_at=now()
+		if _, err := tx.Exec(ctx, `WITH affected AS(UPDATE aiosources.aio_works SET revision=revision+1,updated_at=now()
  WHERE media_type='book' AND openlibrary_id<>'' AND openlibrary_id=ANY($1::text[]) RETURNING id)
  INSERT INTO aiosources.aio_match_queue(provider_id,source_id) SELECT m.provider_id,m.source_id FROM aiosources.aio_matches m JOIN affected a ON a.id=m.work_id
  ORDER BY m.provider_id,m.source_id
@@ -116,18 +116,16 @@ func (s *Books) ExcludeBookChange(ctx context.Context, job BookChangeJob, record
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET editions=GREATEST(0,editions-$1) WHERE singleton`, removed); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET editions=GREATEST(0,editions-$1) WHERE singleton`, removed); err != nil {
 		return err
 	}
 	if removed > 0 || len(keys) > 0 {
-		if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.ol_change_jobs WHERE id=$1 AND version=$2`, job.ID, job.Version); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	_, err := tx.Exec(ctx, `DELETE FROM aiosources.ol_change_jobs WHERE id=$1 AND version=$2`, job.ID, job.Version)
+	return err
 }
 
 func bookRecordReferences(record books.Record) []string {

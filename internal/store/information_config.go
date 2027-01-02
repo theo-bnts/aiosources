@@ -215,8 +215,8 @@ const restartMatchingSQL = `UPDATE aiosources.aio_state SET metadata_generation=
 func (s *Store) ApplyMatchingPolicy(ctx context.Context) error {
 	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
 		return postgres.WithTx(ctx, s.workerPool(), "apply identification policy", func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-				return postgres.Wrap("lock identification policy", err)
+			if err := postgres.LockMetadata(ctx, tx, "lock identification policy"); err != nil {
+				return err
 			}
 			_, err := tx.Exec(ctx, `
 DELETE FROM aiosources.aio_release_groups;

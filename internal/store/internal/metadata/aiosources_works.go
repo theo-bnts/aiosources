@@ -187,27 +187,27 @@ func (s *Videos) DeleteAIOMetadataJob(ctx context.Context, job AIOJob) error {
 }
 
 func (s *Videos) deleteAIOWork(ctx context.Context, typ, id string, job *AIOJob) error {
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
+	return s.transact(ctx, "metadata removal", func(tx pgx.Tx) error {
+		return deleteAIOWorkTx(ctx, tx, typ, id, job)
+	})
+}
+
+func deleteAIOWorkTx(ctx context.Context, tx pgx.Tx, typ, id string, job *AIOJob) error {
+	if err := postgres.JoinCatalogPolicy(ctx, tx); err != nil {
 		return err
 	}
-	defer postgres.Rollback(tx)
-	if err = postgres.JoinCatalogPolicy(ctx, tx); err != nil {
+	if err := postgres.LockMetadata(ctx, tx, "lock metadata removal"); err != nil {
 		return err
-	}
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return postgres.Wrap("lock metadata removal", err)
 	}
 	var workID int64
-	if err = tx.QueryRow(ctx, `SELECT id FROM aiosources.aio_works WHERE media_type=$1 AND tmdb_id=$2 FOR UPDATE`, typ, id).Scan(&workID); errors.Is(err, pgx.ErrNoRows) {
+	err := tx.QueryRow(ctx, `SELECT id FROM aiosources.aio_works WHERE media_type=$1 AND tmdb_id=$2 FOR UPDATE`, typ, id).Scan(&workID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		if job == nil {
 			return nil
 		}
-		if err = finishAIOJobs(ctx, tx, []AIOJob{*job}); err != nil {
-			return err
-		}
-		return postgres.Wrap("acknowledge missing metadata", tx.Commit(ctx))
-	} else if err != nil {
+		return finishAIOJobs(ctx, tx, []AIOJob{*job})
+	}
+	if err != nil {
 		return postgres.Wrap("lock removed metadata", err)
 	}
 	var aliases []string
@@ -226,12 +226,10 @@ func (s *Videos) deleteAIOWork(ctx context.Context, typ, id string, job *AIOJob)
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.aio_works WHERE id=$1`, workID); err != nil {
 		return postgres.Wrap("remove deleted metadata", err)
 	}
-	if job != nil {
-		if err = finishAIOJobs(ctx, tx, []AIOJob{*job}); err != nil {
-			return err
-		}
+	if job == nil {
+		return nil
 	}
-	return postgres.Wrap("publish metadata removal", tx.Commit(ctx))
+	return finishAIOJobs(ctx, tx, []AIOJob{*job})
 }
 func (s *Videos) AIOInventoryDate(ctx context.Context, date string) error {
 	_, err := s.worker.Exec(ctx, `UPDATE aiosources.tmdb_state SET inventory_date=$1 WHERE singleton`, date)

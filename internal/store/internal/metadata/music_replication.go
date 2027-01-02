@@ -161,27 +161,21 @@ func (s *Music) ProjectMusicReplication(ctx context.Context, sel music.ImportSel
 		if err != nil {
 			return projected, err
 		}
-		tx, err := s.worker.Begin(ctx)
-		if err != nil {
-			return projected, postgres.Wrap("begin music replication projection", err)
-		}
-		_, _, _, wd, cd, err := writeProjectedMusicTx(ctx, tx, gen, sel, ordered, true)
-		if err != nil {
-			postgres.Rollback(tx)
-			return projected, err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM aiosources.mb_replication_queue WHERE release_group_id=ANY($1::int[])`, chunk); err != nil {
-			postgres.Rollback(tx)
-			return projected, postgres.Wrap("acknowledge music replication chunk", err)
-		}
-		if wd != 0 || cd != 0 {
-			if _, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET works=GREATEST(0,works+$1),covers=GREATEST(0,covers+$2) WHERE singleton AND generation=$3`, wd, cd, gen); err != nil {
-				postgres.Rollback(tx)
-				return projected, postgres.Wrap("update music catalog counts", err)
+		if err = s.transact(ctx, "music replication chunk", func(tx pgx.Tx) error {
+			_, _, _, wd, cd, err := writeProjectedMusicTx(ctx, tx, gen, sel, ordered, true)
+			if err != nil {
+				return err
 			}
-		}
-		if err = tx.Commit(ctx); err != nil {
-			return projected, postgres.Wrap("commit music replication chunk", err)
+			if _, err = tx.Exec(ctx, `DELETE FROM aiosources.mb_replication_queue WHERE release_group_id=ANY($1::int[])`, chunk); err != nil {
+				return postgres.Wrap("acknowledge music replication chunk", err)
+			}
+			if wd == 0 && cd == 0 {
+				return nil
+			}
+			_, err = tx.Exec(ctx, `UPDATE aiosources.mb_state SET works=GREATEST(0,works+$1),covers=GREATEST(0,covers+$2) WHERE singleton AND generation=$3`, wd, cd, gen)
+			return postgres.Wrap("update music catalog counts", err)
+		}); err != nil {
+			return projected, err
 		}
 		projected += len(chunk)
 		if onChunk != nil {
@@ -201,7 +195,9 @@ func (s *Music) ProjectMusicReplication(ctx context.Context, sel music.ImportSel
 			break
 		}
 		worked = true
-		if err = s.applyMusicReplicationDeletes(ctx, gen, gids); err != nil {
+		if err = s.transact(ctx, "music replication deletions", func(tx pgx.Tx) error {
+			return applyMusicReplicationDeletesTx(ctx, tx, gen, gids)
+		}); err != nil {
 			return projected, err
 		}
 	}
@@ -260,13 +256,7 @@ func (s *Music) nextMusicReplicationDeletes(ctx context.Context, limit int) ([]s
 	return gids, err
 }
 
-func (s *Music) applyMusicReplicationDeletes(ctx context.Context, gen int64, gids []string) error {
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return postgres.Wrap("begin music replication deletions", err)
-	}
-	defer postgres.Rollback(tx)
-
+func applyMusicReplicationDeletesTx(ctx context.Context, tx pgx.Tx, gen int64, gids []string) error {
 	// Retire only GIDs that were not recreated by a subsequent change.
 	rows, err := tx.Query(ctx, `SELECT d.gid FROM unnest($1::text[]) AS d(gid)
  WHERE NOT EXISTS(SELECT 1 FROM aiosources.mb_release_groups rg WHERE rg.gid=d.gid)
@@ -292,8 +282,8 @@ func (s *Music) applyMusicReplicationDeletes(ctx context.Context, gen int64, gid
 	if len(retire) > 0 {
 		// Acquire aio_state FOR UPDATE before touching release_alerts or
 		// aio_works so replication deletions follow the global lock order.
-		if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-			return postgres.Wrap("lock shared metadata for music deletions", err)
+		if err = postgres.LockMetadata(ctx, tx, "lock shared metadata for music deletions"); err != nil {
+			return err
 		}
 		if _, err = tx.Exec(ctx, moveMergedMusicAlertsSQL); err != nil {
 			return postgres.Wrap("move release alerts", err)
@@ -308,10 +298,8 @@ func (s *Music) applyMusicReplicationDeletes(ctx context.Context, gen int64, gid
 			}
 		}
 	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.mb_replication_deletes WHERE gid=ANY($1::text[])`, gids); err != nil {
-		return postgres.Wrap("acknowledge music replication deletions", err)
-	}
-	return postgres.Wrap("commit music replication deletions", tx.Commit(ctx))
+	_, err = tx.Exec(ctx, `DELETE FROM aiosources.mb_replication_deletes WHERE gid=ANY($1::text[])`, gids)
+	return postgres.Wrap("acknowledge music replication deletions", err)
 }
 
 func sortedMapKeys[T cmp.Ordered](m map[T]bool) []T {

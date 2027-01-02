@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 	"github.com/theo-bnts/aiosources/internal/store/internal/settings"
@@ -26,19 +28,22 @@ func (s *Books) BookExportLoaded(ctx context.Context) error {
 // API revisions and cannot infer absence from an unreadable complete export.
 // Selected catalogs instead require positive edition evidence; unreadable
 // dependent records already needed by a selected edition are marked as seen.
-func (s *Books) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return false, 0, err
-	}
-	defer postgres.Rollback(tx)
+func (s *Books) PruneBookSnapshot(ctx context.Context) (done bool, inspected int64, err error) {
+	err = s.transact(ctx, "book snapshot reconciliation", func(tx pgx.Tx) (err error) {
+		done, inspected, err = pruneBookSnapshotTx(ctx, tx)
+		return err
+	})
+	return done, inspected, err
+}
+
+func pruneBookSnapshotTx(ctx context.Context, tx pgx.Tx) (bool, int64, error) {
 	// Every chunk commits its resume boundary. Bound both lock acquisition and
 	// execution on PostgreSQL itself so an interrupted client cannot leave a
 	// cleanup statement holding shared metadata state for hours.
-	if _, err = tx.Exec(ctx, `SET LOCAL statement_timeout='60s'`); err != nil {
+	if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='60s'`); err != nil {
 		return false, 0, err
 	}
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+	if err := postgres.LockMetadata(ctx, tx, "lock book snapshot reconciliation"); err != nil {
 		return false, 0, err
 	}
 	var generation, skipped int64
@@ -47,7 +52,7 @@ func (s *Books) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
 	var at *time.Time
 	var loaded, rebuild bool
 	var phase int
-	if err = tx.QueryRow(ctx, `SELECT generation,snapshot_at,prune_table,prune_after,skipped,data_complete,selection_rebuild,export_phase FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&generation, &at, &index, &after, &skipped, &loaded, &rebuild, &phase); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT generation,snapshot_at,prune_table,prune_after,skipped,data_complete,selection_rebuild,export_phase FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&generation, &at, &index, &after, &skipped, &loaded, &rebuild, &phase); err != nil {
 		return false, 0, err
 	}
 	if !loaded {
@@ -55,7 +60,7 @@ func (s *Books) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
 	}
 	filtered := phase > 0
 	if at == nil || skipped > 0 && !filtered || index >= len(bookSnapshotTables) {
-		return true, 0, tx.Commit(ctx)
+		return true, 0, nil
 	}
 	table := bookSnapshotTables[index]
 	where := ""
@@ -147,7 +152,7 @@ func (s *Books) PruneBookSnapshot(ctx context.Context) (bool, int64, error) {
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET prune_table=$1,prune_after=$2 WHERE singleton`, index, last); err != nil {
 		return false, 0, err
 	}
-	return index >= len(bookSnapshotTables), inspected, postgres.Wrap("reconcile book snapshot", tx.Commit(ctx))
+	return index >= len(bookSnapshotTables), inspected, nil
 }
 
 // Resolve aliases once per bounded batch. A correlated EXISTS can choose an

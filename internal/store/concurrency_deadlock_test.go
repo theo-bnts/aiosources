@@ -13,7 +13,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/music"
+	"github.com/theo-bnts/aiosources/internal/software"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -488,6 +491,104 @@ CREATE TRIGGER test_hold_attempt AFTER INSERT OR UPDATE ON aiosources.security_a
 	var counted int
 	if err := db.pool.QueryRow(ctx, `SELECT attempts FROM aiosources.security_attempts WHERE bucket='administrator'`).Scan(&counted); err != nil || counted != 2 {
 		t.Fatal("a replayed attempt was not counted once", counted, err)
+	}
+}
+
+// stageAlbum prepares a music import of one album, ready to be projected.
+func stageAlbum(t *testing.T, ctx context.Context, db *Store, title string) (int64, music.ImportSelection) {
+	t.Helper()
+	config, err := db.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection := music.SelectionFromConfig(config)
+	checkpoint, err := db.Metadata.Music.BeginMusicDump(ctx, "", selection, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Metadata.Music.SaveMusicDumpBatch(ctx, checkpoint.Generation, music.DumpTableBatch{
+		Lookups:       []music.LookupRow{{Kind: "release_group_primary_type", ID: 1, Name: "Album"}, {Kind: "release_status", ID: 1, Name: "Official"}},
+		Artists:       []music.ArtistRow{{ID: 10, GID: "aaaaaaaa-2222-3333-4444-555555555555", Name: "Synthetic Duo"}},
+		ArtistCredits: []music.ArtistCreditRow{{ID: 20, Name: "Synthetic Duo"}},
+		CreditNames:   []music.ArtistCreditNameRow{{ArtistCredit: 20, ArtistID: 10, Name: "Synthetic Duo"}},
+		ReleaseGroups: []music.ReleaseGroupRow{{ID: 30, GID: "11111111-2222-3333-4444-555555555555", Name: title, ArtistCredit: 20, PrimaryType: 1}},
+		Releases:      []music.ReleaseRow{{ID: 40, GID: "bbbbbbbb-2222-3333-4444-555555555555", ReleaseGroupID: 30, Name: title, ArtistCredit: 20, Status: 1}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return checkpoint.Generation, selection
+}
+
+// stageSoftware prepares a software import of one entry, ready to be projected.
+func stageSoftware(t *testing.T, ctx context.Context, db *Store, title string) (int64, software.ImportSelection) {
+	t.Helper()
+	config, err := db.AIOConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection := software.SelectionFromConfig(config)
+	generation, _, err := db.Metadata.Software.BeginSoftwareSync(ctx, selection, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Metadata.Software.StageMergedSoftwareCatalog(ctx, generation, []software.MergedSoftware{
+		{SoftwareKey: "winget:example.app", Name: title, Normalized: model.NormalizeTitle(title), Part: "a"},
+	}, software.MergeStats{}); err != nil {
+		t.Fatal(err)
+	}
+	return generation, selection
+}
+
+func TestCatalogUpdatesReplayADeadlock(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	const title = "Amber Orchard"
+	publishSharingRow(t, ctx, db, "source", "1", `{"title":"Amber Orchard"}`, nil)
+	// A source import queues the same torrents in another order. The sequence
+	// keeps its value when the cancelled attempt is rolled back.
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_matches(provider_id,source_id,fingerprint,normalized,status,reason) VALUES('source','1','fixture','amber orchard','unmatched','fixture');
+CREATE SEQUENCE aiosources.test_deadlock_seq;
+CREATE FUNCTION aiosources.test_deadlock_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF nextval('aiosources.test_deadlock_seq')=1 THEN RAISE EXCEPTION 'simulated deadlock' USING ERRCODE='40P01'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER test_deadlock_once BEFORE INSERT ON aiosources.aio_match_queue FOR EACH ROW EXECUTE FUNCTION aiosources.test_deadlock_once()`); err != nil {
+		t.Fatal(err)
+	}
+	games, _, err := db.Metadata.Games.BeginGameUpdate(ctx, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	album, albums := stageAlbum(t, ctx, db, title)
+	app, _ := stageSoftware(t, ctx, db, title)
+	for _, update := range []struct {
+		name string
+		run  func() error
+	}{
+		{"film", func() error {
+			return db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: "101", Titles: []string{title}}, []string{"amber orchard"})
+		}},
+		{"removed film", func() error { return db.Metadata.Videos.DeleteAIOWork(ctx, "movie", "101") }},
+		{"book", func() error {
+			return db.Metadata.Books.ApplyBookChange(ctx, BookChangeJob{ID: "OL1W", Revision: 1, ChangedAt: time.Now()},
+				books.Record{Revision: 1, Work: &model.AIOWork{Type: "book", OpenLibrary: "OL1W", DisplayTitle: title, Years: []int{}}})
+		}},
+		{"game", func() error {
+			return db.Metadata.Games.PublishGames(ctx, games, []model.AIOWork{{Type: "game", IGDB: "1", DisplayTitle: title, Titles: []string{title}}}, 1)
+		}},
+		{"album", func() error {
+			_, _, _, err := db.Metadata.Music.ProjectMusicCatalog(ctx, album, albums, nil)
+			return err
+		}},
+		{"software", func() error { return db.Metadata.Software.ProjectSoftwareCatalog(ctx, app, nil) }},
+	} {
+		if _, err := db.pool.Exec(ctx, `ALTER SEQUENCE aiosources.test_deadlock_seq RESTART`); err != nil {
+			t.Fatal(err)
+		}
+		if err := update.run(); err != nil {
+			t.Errorf("%s: %v", update.name, err)
+		}
+		var queued int
+		if err := db.pool.QueryRow(ctx, `SELECT last_value FROM aiosources.test_deadlock_seq`).Scan(&queued); err != nil || queued < 2 {
+			t.Errorf("%s did not queue its torrent again after the deadlock: %d %v", update.name, queued, err)
+		}
 	}
 }
 

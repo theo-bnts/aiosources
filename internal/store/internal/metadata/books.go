@@ -132,18 +132,16 @@ func (s *Books) saveOpenLibraryBatch(ctx context.Context, snapshot string, expec
 	if len(records) > limit || position <= expected {
 		return model.ErrInvalid
 	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
-	}
+	return s.publish(ctx, "book information batch", func(tx pgx.Tx) error {
+		return saveOpenLibraryBatchTx(ctx, tx, snapshot, expected, position, records, phase, phasePosition, filtered)
+	})
+}
+
+func saveOpenLibraryBatchTx(ctx context.Context, tx pgx.Tx, snapshot string, expected, position int64, records []books.Record, phase int, phasePosition, filtered int64) error {
 	var current int64
 	var source string
 	var refresh bool
-	if err = tx.QueryRow(ctx, `SELECT snapshot,position,last_sync IS NOT NULL FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&source, &current, &refresh); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT snapshot,position,last_sync IS NOT NULL FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&source, &current, &refresh); err != nil {
 		return err
 	}
 	if source != snapshot || current != expected {
@@ -151,7 +149,7 @@ func (s *Books) saveOpenLibraryBatch(ctx context.Context, snapshot string, expec
 	}
 	if phase > 0 {
 		var actual int
-		if err = tx.QueryRow(ctx, `SELECT export_phase FROM aiosources.ol_import_state WHERE singleton`).Scan(&actual); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT export_phase FROM aiosources.ol_import_state WHERE singleton`).Scan(&actual); err != nil {
 			return err
 		}
 		if actual != phase {
@@ -159,7 +157,7 @@ func (s *Books) saveOpenLibraryBatch(ctx context.Context, snapshot string, expec
 		}
 	}
 	var generation int64
-	if err = tx.QueryRow(ctx, `SELECT generation FROM aiosources.ol_import_state WHERE singleton`).Scan(&generation); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT generation FROM aiosources.ol_import_state WHERE singleton`).Scan(&generation); err != nil {
 		return err
 	}
 	delta, imported, skipped, err := saveOpenLibraryRecords(ctx, tx, records, refresh, generation)
@@ -204,7 +202,7 @@ func (s *Books) saveOpenLibraryBatch(ctx context.Context, snapshot string, expec
 			}
 		}
 	}
-	return postgres.Wrap("commit book information batch", tx.Commit(ctx))
+	return nil
 }
 
 func openLibraryTableKey(table string) string {

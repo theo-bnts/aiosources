@@ -134,14 +134,12 @@ func (s *Books) queueBookChanges(ctx context.Context, keys []books.ChangeKey, de
 	if len(keys) > 250 {
 		return model.ErrInvalid
 	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
-	}
+	return s.publish(ctx, "book change jobs", func(tx pgx.Tx) error {
+		return queueBookChangesTx(ctx, tx, keys, dependencies)
+	})
+}
+
+func queueBookChangesTx(ctx context.Context, tx pgx.Tx, keys []books.ChangeKey, dependencies bool) error {
 	ids := []string{}
 	for _, key := range keys {
 		ids = append(ids, key.ID)
@@ -178,13 +176,11 @@ func (s *Books) queueBookChanges(ctx context.Context, keys []books.ChangeKey, de
 	}
 	// Settling a job locks it before the count of waiting jobs. One statement keeps
 	// the same order here: it updates this count after all its jobs.
-	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.ol_change_jobs(id,revision,changed_at)
+	_, err = tx.Exec(ctx, `INSERT INTO aiosources.ol_change_jobs(id,revision,changed_at)
  SELECT * FROM unnest($1::text[],$2::bigint[],$3::timestamptz[])
  ON CONFLICT(id) DO UPDATE SET revision=GREATEST(aiosources.ol_change_jobs.revision,EXCLUDED.revision),changed_at=GREATEST(aiosources.ol_change_jobs.changed_at,EXCLUDED.changed_at),version=aiosources.ol_change_jobs.version+1,attempts=0,next_attempt=now()
- WHERE EXCLUDED.revision>aiosources.ol_change_jobs.revision`, jobs, revisions, dates); err != nil {
-		return postgres.Wrap("save book change jobs", err)
-	}
-	return postgres.Wrap("commit book change jobs", tx.Commit(ctx))
+ WHERE EXCLUDED.revision>aiosources.ol_change_jobs.revision`, jobs, revisions, dates)
+	return postgres.Wrap("save book change jobs", err)
 }
 
 func (s *Books) AdvanceBookAnchor(ctx context.Context, expected string, head books.Change) error {
@@ -301,34 +297,26 @@ func (s *Books) ApplyBookChange(ctx context.Context, job BookChangeJob, record b
 	if record.Modified == nil || record.Modified.Before(job.ChangedAt) {
 		record.Modified = &job.ChangedAt
 	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return err
-	}
-	var generation int64
-	if err = tx.QueryRow(ctx, `SELECT generation FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&generation); err != nil {
-		return err
-	}
-	delta, _, _, err := saveOpenLibraryRecords(ctx, tx, []books.Record{record}, true, generation)
-	if err != nil {
-		return err
-	}
-	if keys := bookRecordReferences(record); len(keys) > 0 {
-		if _, err = tx.Exec(ctx, `INSERT INTO aiosources.ol_import_references SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`, keys); err != nil {
+	return s.publish(ctx, "book change", func(tx pgx.Tx) error {
+		var generation int64
+		if err := tx.QueryRow(ctx, `SELECT generation FROM aiosources.ol_import_state WHERE singleton FOR UPDATE`).Scan(&generation); err != nil {
 			return err
 		}
-	}
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET works=works+$1,editions=editions+$2,authors=authors+$3 WHERE singleton`, delta[0], delta[1], delta[2]); err != nil {
+		delta, _, _, err := saveOpenLibraryRecords(ctx, tx, []books.Record{record}, true, generation)
+		if err != nil {
+			return err
+		}
+		if keys := bookRecordReferences(record); len(keys) > 0 {
+			if _, err = tx.Exec(ctx, `INSERT INTO aiosources.ol_import_references SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`, keys); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET works=works+$1,editions=editions+$2,authors=authors+$3 WHERE singleton`, delta[0], delta[1], delta[2]); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM aiosources.ol_change_jobs WHERE id=$1 AND version=$2`, job.ID, job.Version)
 		return err
-	}
-	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.ol_change_jobs WHERE id=$1 AND version=$2`, job.ID, job.Version); err != nil {
-		return err
-	}
-	return postgres.Wrap("publish book change", tx.Commit(ctx))
+	})
 }
 
 func (s *Books) BookDependencies(ctx context.Context, record books.Record) ([]string, error) {
