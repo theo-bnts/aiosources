@@ -2,7 +2,6 @@ package aiosources
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -149,46 +148,4 @@ func TestPublicADCacheIsReusedAcrossVisitorsAdministratorsAndLimitedRequests(t *
 	if err != nil || !states["alldebrid"][hash].Cached || calls.Load() != 4 {
 		t.Fatal("administrator failed to reuse shared availability", err)
 	}
-}
-
-func TestAutomaticCacheSettingStopsRechecksWithoutStoppingRequestedChecks(t *testing.T) {
-	ctx, s, _ := testService(t)
-	c, _ := s.DB.AIOConfig(ctx)
-	if !c.AutoCache {
-		t.Fatal("automatic rechecks should default on")
-	}
-	c.AutoCache, c.TorBoxSecret = false, "torbox"
-	if err := s.Vault.Put(ctx, "torbox", "synthetic-key"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SaveConfig(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	transport := &savedCacheTransport{}
-	s.Providers.Client = &http.Client{Transport: transport}
-	hash := strings.Repeat("a", 40)
-	generation, _ := s.DB.Availability.AIOCacheGeneration(ctx)
-	overdue := time.Now().Add(-time.Hour)
-	if err := s.DB.Availability.SaveAIOResource(ctx, model.AIOResource{Generation: generation, Service: "torbox", Account: fingerprint("synthetic-key"), Key: "overdue", Hashes: []string{hash}, CheckedAt: overdue, LastAttempt: overdue, Retry: 1}); err != nil {
-		t.Fatal(err)
-	}
-	s.maintainDebrid(ctx, c)
-	if active := s.Debrid.automaticFlights(); active != 0 || transport.calls.Load() != 0 {
-		t.Fatal("disabled automatic rechecks still ran", active)
-	}
-	if err := s.Debrid.checkResourceTriggered(ctx, "torbox", "synthetic-key", "example", []string{hash}, c, "playback"); err == nil || transport.calls.Load() != 1 {
-		t.Fatal("disabled automatic work prevented an explicit check", err)
-	}
-	flightCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	s.mu.Lock()
-	s.Debrid.flights["queued-automatic"] = &flight{automatic: true, cancel: cancel}
-	s.mu.Unlock()
-	c, _ = s.DB.AIOConfig(ctx)
-	if err := s.SaveConfig(ctx, c); err != nil || !errors.Is(flightCtx.Err(), context.Canceled) {
-		t.Fatal("saving disabled did not cancel queued automatic work", err)
-	}
-	s.mu.Lock()
-	delete(s.Debrid.flights, "queued-automatic")
-	s.mu.Unlock()
 }

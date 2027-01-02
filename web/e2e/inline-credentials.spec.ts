@@ -24,7 +24,9 @@ test('inline credentials stay encrypted, retry one owned reference and require a
   const original = await configuration(page)
   const form = page.getByRole('form', { name: 'Debrid configuration', exact: true })
   await openDisclosure(page, 'Cache availability')
-  await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1500')
+  await page
+    .getByLabel('Cached and maximum uncached validity (minutes)', { exact: true })
+    .fill('1500')
   await storeCredential(page, 'Add AllDebrid key', 'AllDebrid API key', 'synthetic-ad-key')
   const ad = await page.getByLabel('AllDebrid API key', { exact: true }).inputValue()
   expect(ad).toMatch(/^alldebrid_api_key_[a-f0-9]{32}$/)
@@ -32,7 +34,9 @@ test('inline credentials stay encrypted, retry one owned reference and require a
     page.getByRole('button', { name: 'Replace AllDebrid key', exact: true }),
   ).toBeEnabled()
   expect(await configuration(page)).toEqual(original)
-  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('1500')
+  await expect(
+    page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }),
+  ).toHaveValue('1500')
   // The server commits the secret, but its response is lost. Retrying must use
   // the same fresh reference, without saving the parent form or creating orphans.
   let loseResponse = true
@@ -117,7 +121,9 @@ test('full announce URLs added inline keep playback and debrid drafts independen
   await page.goto('/debrid/settings')
   const original = await configuration(page)
   await openDisclosure(page, 'Cache availability')
-  await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1500')
+  await page
+    .getByLabel('Cached and maximum uncached validity (minutes)', { exact: true })
+    .fill('1500')
   await storeCredential(
     page,
     'Add announce URL',
@@ -131,7 +137,9 @@ test('full announce URLs added inline keep playback and debrid drafts independen
   const saved = await configuration(page)
   expect(saved.trackers['inline-private'].announce_secret).toBe(reference)
   expect(saved.cache_minutes).toBe(original.cache_minutes)
-  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('1500')
+  await expect(
+    page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }),
+  ).toHaveValue('1500')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 

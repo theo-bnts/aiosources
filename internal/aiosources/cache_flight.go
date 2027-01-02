@@ -8,8 +8,7 @@ import (
 )
 
 type flight struct {
-	warm           bool // Immutable admission state, shared by callers joining this check.
-	automatic      bool
+	warm           bool   // Immutable admission state, shared by callers joining this check.
 	backgroundSlot string // Capacity a background check gives up to a request, empty otherwise.
 	done           chan struct{}
 	err            error

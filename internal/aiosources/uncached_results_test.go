@@ -25,7 +25,7 @@ func oldRelease(t *testing.T, ctx context.Context, s *Service, conn *pgx.Conn, h
 		t.Fatal(err)
 	}
 	c := configureDebrid(t, ctx, s, services...)
-	c.UncachedMode = model.UncachedReleaseAge
+	c.UncachedPercent = 1
 	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}
@@ -166,10 +166,10 @@ func TestAcceptedDownloadEndsTheUncachedResultOfAnOldRelease(t *testing.T) {
 	})
 }
 
-func TestRetryDelayOnlyPacesAutomaticChecksAndMissingAnswers(t *testing.T) {
+func TestRetryDelayOnlyPacesAlertsAndMissingAnswers(t *testing.T) {
 	ctx, s, _ := testService(t)
 	c := configureDebrid(t, ctx, s, "torbox")
-	c.UncachedMinutes = 5
+	c.UncachedPercent = 1
 	hashes := syntheticHashes(4)
 	expired, usable, cached, unanswered := hashes[0], hashes[1], hashes[2], hashes[3]
 	generation, err := s.DB.Availability.AIOCacheGeneration(ctx)
@@ -177,6 +177,12 @@ func TestRetryDelayOnlyPacesAutomaticChecksAndMissingAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	account, now := fingerprint("synthetic-key"), time.Now()
+	// One percent of eight hours is about 5 minutes.
+	for _, hash := range hashes {
+		if err := s.DB.Availability.AcceptRelease(ctx, "torbox", hash, now.Add(-8*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	resource := model.AIOResource{Generation: generation, Service: "torbox", Account: account, Key: "movie:example", Hashes: hashes, CheckedAt: now.Add(-time.Hour), LastAttempt: now.Add(-11 * time.Minute), Retry: 4}
 	if err := s.DB.Availability.SaveAIOResource(ctx, resource); err != nil {
 		t.Fatal(err)
@@ -202,7 +208,7 @@ func TestRetryDelayOnlyPacesAutomaticChecksAndMissingAnswers(t *testing.T) {
 		return asked.Load().(string)
 	}
 	if got := check("automatic"); got != "" {
-		t.Fatal("an automatic check ignored the retry delay", got)
+		t.Fatal("an alert ignored the retry delay", got)
 	}
 	if got := check("playback"); got != expired {
 		t.Fatal("a person must only renew the expired answer", got)
@@ -220,18 +226,17 @@ func TestRetryDelayOnlyPacesAutomaticChecksAndMissingAnswers(t *testing.T) {
 	}
 }
 
-func TestUncachedValiditySettingsAreChecked(t *testing.T) {
+func TestAvailabilityValiditySettingsAreChecked(t *testing.T) {
 	ctx, s, _ := testService(t)
 	for name, change := range map[string]func(*model.AIOConfig){
-		"mode":             func(c *model.AIOConfig) { c.UncachedMode = "never" },
+		"refresh too low":  func(c *model.AIOConfig) { c.RefreshPercent = 0 },
+		"refresh too high": func(c *model.AIOConfig) { c.RefreshPercent = 101 },
 		"percent too low":  func(c *model.AIOConfig) { c.UncachedPercent = 0 },
 		"percent too high": func(c *model.AIOConfig) { c.UncachedPercent = 101 },
-		"minutes too low":  func(c *model.AIOConfig) { c.UncachedMinutes = 0 },
-		"minutes too high": func(c *model.AIOConfig) { c.UncachedMinutes = 43201 },
 	} {
 		c, err := s.DB.AIOConfig(ctx)
-		if err != nil || c.UncachedMode != model.UncachedReleaseAge || c.UncachedPercent != 1 || c.UncachedMinutes != 15 {
-			t.Fatal("unexpected defaults", c.UncachedMode, c.UncachedPercent, c.UncachedMinutes, err)
+		if err != nil || c.RefreshPercent != 50 || c.UncachedPercent != 1 {
+			t.Fatal("unexpected defaults", c.RefreshPercent, c.UncachedPercent, err)
 		}
 		change(&c)
 		if err := s.SaveConfig(ctx, c); !errors.Is(err, model.ErrInvalid) {

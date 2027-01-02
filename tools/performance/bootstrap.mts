@@ -26,7 +26,6 @@ interface AppConfig {
   auto_sync?: boolean
   auto_match?: boolean
   auto_seeders?: boolean
-  auto_cache?: boolean
   openlibrary_enabled?: boolean
   igdb_enabled?: boolean
   software_enabled?: boolean
@@ -83,7 +82,6 @@ try {
     config.auto_sync =
       config.auto_match =
       config.auto_seeders =
-      config.auto_cache =
       config.openlibrary_enabled =
       config.igdb_enabled =
       config.software_enabled =

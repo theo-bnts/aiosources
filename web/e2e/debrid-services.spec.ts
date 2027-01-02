@@ -1,4 +1,4 @@
-import { test, expect, selectMultiple, saveSettings } from './fixtures'
+import { test, expect, selectMultiple } from './fixtures'
 import { openDisclosure } from './disclosures'
 import { debridProviders } from '../src/lib/debrid-providers'
 import type { Page, Route } from '@playwright/test'
@@ -47,21 +47,6 @@ test('six configured services stay alphabetic in settings, statistics, Stremio, 
   ).toBe(204)
   await page.goto('/debrid/settings')
   const form = page.getByRole('form', { name: 'Debrid configuration', exact: true })
-  const availability = page.getByRole('form', { name: 'Cache availability', exact: true })
-  const rechecks = availability.getByRole('switch', {
-    name: 'Automatically recheck availability',
-    exact: true,
-  })
-  await expect(rechecks).toBeHidden()
-  await openDisclosure(page, 'Cache availability')
-  await expect(rechecks).toBeChecked()
-  await rechecks.uncheck()
-  await saveSettings(availability, '/api/aiosources/config')
-  await page.reload()
-  await openDisclosure(page, 'Cache availability')
-  await expect(rechecks).not.toBeChecked()
-  await rechecks.check()
-  await saveSettings(availability, '/api/aiosources/config')
   await expect(form.locator('label').filter({ hasText: /API key$/ })).toHaveText(
     debridProviders.map((p) => `${p.name} API key`),
   )

@@ -38,29 +38,6 @@ INSERT INTO aiosources.aio_resources(service,account,resource,hashes,checked_at,
 	})
 }
 
-// AIOResources returns the oldest resources accepted by due that miss a usable
-// answer, up to limit. Rows are filtered as they arrive because most of them
-// are waiting. Each answer is read by its key: as a join, outdated statistics
-// make PostgreSQL compare every resource with every answer.
-func (s *Cache) AIOResources(ctx context.Context, service, account string, window model.AvailabilityWindow, limit int, due func(model.AIOResource) bool) ([]model.AIOResource, error) {
-	rows, err := s.worker.Query(ctx, `SELECT r.resource,r.hashes,r.checked_at,r.last_attempt,r.retry FROM aiosources.aio_resources r WHERE r.service=$5 AND r.account=$6 AND r.checked_at>$1 AND EXISTS(SELECT 1 FROM unnest(r.hashes) h WHERE (SELECT `+usableSQL+` FROM aiosources.aio_availability a WHERE a.service=$5 AND a.account=$6 AND a.hash=h) IS NOT TRUE) ORDER BY r.last_attempt`, windowArgs(window, service, account)...)
-	if err != nil {
-		return nil, postgres.Wrap("read availability resources", err)
-	}
-	defer rows.Close()
-	out := []model.AIOResource{}
-	for len(out) < limit && rows.Next() {
-		v := model.AIOResource{Service: service, Account: account}
-		if err = rows.Scan(&v.Key, &v.Hashes, &v.CheckedAt, &v.LastAttempt, &v.Retry); err != nil {
-			return nil, postgres.Wrap("read availability resources", err)
-		}
-		if due(v) {
-			out = append(out, v)
-		}
-	}
-	return out, postgres.Wrap("read availability resources", rows.Err())
-}
-
 func scanAvailabilityRows(rows pgx.Rows, operation string) ([]model.AIOAvailability, error) {
 	defer rows.Close()
 	out := []model.AIOAvailability{}
@@ -94,7 +71,7 @@ func marshalAvailabilityFiles(files []model.AIOFile) ([]byte, error) {
 }
 
 func (s *Cache) AIOAvailability(ctx context.Context, service, account string, hashes []string, window model.AvailabilityWindow) ([]model.AIOAvailability, error) {
-	rows, err := s.pool.Query(ctx, `SELECT a.hash,a.cached,a.checked_at,a.files FROM aiosources.aio_availability a WHERE a.service=$5 AND a.account=$6 AND a.hash=ANY($7) AND `+usableSQL, windowArgs(window, service, account, hashes)...)
+	rows, err := s.pool.Query(ctx, `SELECT a.hash,a.cached,a.checked_at,a.files FROM aiosources.aio_availability a WHERE a.service=$4 AND a.account=$5 AND a.hash=ANY($6) AND `+usableSQL, windowArgs(window, service, account, hashes)...)
 	if err != nil {
 		return nil, postgres.Wrap("read availability", err)
 	}

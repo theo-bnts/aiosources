@@ -62,18 +62,6 @@ func (s *debridCache) hasActiveFlight(service, account, resource string, hashes 
 	return s.flights[identity] != nil
 }
 
-func (s *debridCache) automaticFlights() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	active := 0
-	for _, f := range s.flights {
-		if f.automatic {
-			active++
-		}
-	}
-	return active
-}
-
 func (s *debridCache) cacheFlightTriggered(service, key, resource string, hashes []string, c model.AIOConfig, trigger string, warm bool) (*flight, error) {
 	account := fingerprint(key)
 	identity := flightIdentity(service, account, resource, hashes)
@@ -96,7 +84,7 @@ func (s *debridCache) cacheFlightTriggered(service, key, resource string, hashes
 		return nil, model.ErrBusy
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	f := &flight{done: make(chan struct{}), cancel: cancel, warm: warm, automatic: trigger == "automatic"}
+	f := &flight{done: make(chan struct{}), cancel: cancel, warm: warm}
 	s.flights[identity] = f
 	release := s.detachLocked()
 	go func() {
@@ -125,7 +113,7 @@ func (s *debridCache) cacheFlightTriggered(service, key, resource string, hashes
 				return
 			}
 		}
-		if f.automatic {
+		if trigger == "automatic" {
 			f.err = s.acquireCapacity(ctx, &s.slots, "cache_jobs", true)
 		} else {
 			f.err = s.acquireCheckSlot(ctx, &s.slots, "cache_jobs", accountCheckSlot, false)
@@ -160,13 +148,8 @@ func freshResource(v model.AIOResource, hashes []string, now time.Time, ttl time
 	return slices.Equal(v.Hashes, hashes) && !now.Before(v.CheckedAt) && now.Sub(v.CheckedAt) < ttl
 }
 
-// resourceDue applies the saved retry delay. The last check before expiry
-// renews evidence that would otherwise lapse during a longer delay.
-func resourceDue(v model.AIOResource, now time.Time, ttl time.Duration, policy map[string]int) bool {
-	finalAt := v.CheckedAt.Add(ttl - 2*time.Minute)
-	if !now.Before(finalAt) && v.LastAttempt.Before(finalAt) {
-		return true
-	}
+// resourceDue applies the saved retry delay.
+func resourceDue(v model.AIOResource, now time.Time, policy map[string]int) bool {
 	delay := model.RetryBackoff(v.Retry-1, time.Duration(policy["delay_minutes"])*time.Minute, time.Duration(policy["maximum_hours"])*time.Hour)
 	return now.Sub(v.LastAttempt) >= delay
 }
@@ -178,8 +161,9 @@ type resourceCheck struct {
 }
 
 // planResourceCheck keeps the releases to ask for now, those without a usable
-// answer. The retry delay paces automatic checks and the releases that the last
-// check left without an answer. A person never waits for it to renew an answer.
+// answer. The retry delay paces the checks of alerts and the releases that the
+// last check left without an answer. A person never waits for it to renew an
+// answer.
 func (s *debridCache) planResourceCheck(ctx context.Context, c model.AIOConfig, service, account, resource string, hashes []string, trigger string) (resourceCheck, error) {
 	now := time.Now()
 	ttl := time.Duration(c.CacheMinutes) * time.Minute
@@ -202,7 +186,7 @@ func (s *debridCache) planResourceCheck(ctx context.Context, c model.AIOConfig, 
 	}
 	check.state = state
 	policy, err := s.DB.Runtime.RuntimeValues(ctx, "debrid_retries")
-	if err != nil || resourceDue(state, now, ttl, policy) {
+	if err != nil || resourceDue(state, now, policy) {
 		return check, err
 	}
 	check.retry = false

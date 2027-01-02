@@ -44,7 +44,7 @@ func BenchmarkAddonReadFlows(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	config.TorBoxSecret, config.AutoCache = "performance_api_key", false
+	config.TorBoxSecret = "performance_api_key"
 	if err := f.db.SetAIOConfig(f.ctx, config); err != nil {
 		b.Fatal(err)
 	}

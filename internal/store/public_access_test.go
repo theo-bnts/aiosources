@@ -29,9 +29,13 @@ func TestSharedAvailabilityRetainsOnlyAccountIndependentDataAndFreshEvidence(t *
 	if err := db.Availability.SaveSharedAvailability(ctx, "alldebrid", other); err != nil {
 		t.Fatal(err)
 	}
+	// One percent of a day is about 14 minutes.
+	if err := db.Availability.AcceptRelease(ctx, "alldebrid", hash, time.Now().Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	read := func(service string) []model.AIOAvailability {
 		t.Helper()
-		items, err := db.Availability.SharedAvailability(ctx, service, []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour), At: time.Now(), UncachedMinutes: 15})
+		items, err := db.Availability.SharedAvailability(ctx, service, []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour), At: time.Now(), UncachedPercent: 1})
 		if err != nil {
 			t.Fatal(err)
 		}

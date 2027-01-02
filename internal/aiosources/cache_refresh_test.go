@@ -33,22 +33,25 @@ func waitForAllFlights(t *testing.T, s *Service) {
 
 func TestObservationNeedsRefreshBoundaries(t *testing.T) {
 	now := time.Now().UTC()
-	ttl := 60 * time.Minute
 	cases := []struct {
-		name string
-		obs  model.AIOAvailability
-		want bool
+		name    string
+		percent int
+		obs     model.AIOAvailability
+		want    bool
 	}{
-		{name: "fresh under half ttl", obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-29 * time.Minute)}, want: false},
-		{name: "exactly half ttl", obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-30 * time.Minute)}, want: true},
-		{name: "past half ttl", obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-45 * time.Minute)}, want: true},
-		{name: "expired at ttl", obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-60 * time.Minute)}, want: false},
-		{name: "negative observation", obs: model.AIOAvailability{Cached: false, CheckedAt: now.Add(-45 * time.Minute)}, want: false},
-		{name: "zero timestamp", obs: model.AIOAvailability{Cached: true}, want: false},
-		{name: "future timestamp", obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(time.Minute)}, want: false},
+		{name: "fresh under half ttl", percent: 50, obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-29 * time.Minute)}, want: false},
+		{name: "exactly half ttl", percent: 50, obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-30 * time.Minute)}, want: true},
+		{name: "past half ttl", percent: 50, obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-45 * time.Minute)}, want: true},
+		{name: "expired at ttl", percent: 50, obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-60 * time.Minute)}, want: false},
+		{name: "negative observation", percent: 50, obs: model.AIOAvailability{Cached: false, CheckedAt: now.Add(-45 * time.Minute)}, want: false},
+		{name: "zero timestamp", percent: 50, obs: model.AIOAvailability{Cached: true}, want: false},
+		{name: "future timestamp", percent: 50, obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(time.Minute)}, want: false},
+		{name: "under a later share", percent: 80, obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-47 * time.Minute)}, want: false},
+		{name: "past a later share", percent: 80, obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-48 * time.Minute)}, want: true},
+		{name: "never before it expires", percent: 100, obs: model.AIOAvailability{Cached: true, CheckedAt: now.Add(-60*time.Minute + time.Second)}, want: false},
 	}
 	for _, tc := range cases {
-		if got := observationNeedsRefresh(tc.obs, now, ttl); got != tc.want {
+		if got := observationNeedsRefresh(model.AIOConfig{CacheMinutes: 60, RefreshPercent: tc.percent}, tc.obs, now); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
@@ -507,7 +510,7 @@ func TestExtraChecksFollowTheServiceAndNotTheRefreshSetting(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, s, _ := testService(t)
 			c := configureDebrid(t, ctx, s, test.service)
-			c.AutoCache = false
+			c.RefreshPercent = 100
 			var calls atomic.Int32
 			s.Providers = extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)

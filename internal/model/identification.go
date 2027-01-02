@@ -33,7 +33,6 @@ type AIOConfig struct {
 	AutoSync                 bool                  `json:"auto_sync"`
 	AutoMatch                bool                  `json:"auto_match"`
 	AutoSeeders              bool                  `json:"auto_seeders"`
-	AutoCache                bool                  `json:"auto_cache"`
 	OpenLibraryEnabled       bool                  `json:"openlibrary_enabled"`
 	OpenLibraryMinutes       int                   `json:"openlibrary_minutes"`
 	OpenLibraryRelevantOnly  bool                  `json:"openlibrary_relevant_only"`
@@ -50,38 +49,30 @@ type AIOConfig struct {
 	MatchSeconds             int                   `json:"match_seconds"`
 	TMDBRequestsPerSecond    int                   `json:"tmdb_requests_per_second"`
 	CacheMinutes             int                   `json:"cache_minutes"`
-	UncachedMode             string                `json:"uncached_mode"`
+	RefreshPercent           int                   `json:"refresh_percent"`
 	UncachedPercent          int                   `json:"uncached_percent"`
-	UncachedMinutes          int                   `json:"uncached_minutes"`
 	ResponseSeconds          int                   `json:"response_seconds"`
 	Trackers                 map[string]AIOTracker `json:"trackers"`
 }
 
-// An uncached answer lasts for a share of the release age, or a fixed time.
-const (
-	UncachedReleaseAge = "release_age"
-	UncachedFixed      = "fixed"
-)
-
 // AvailabilityWindow tells which saved debrid answers can still be used at one
 // moment. A request keeps its window, so the answers it receives stay usable
-// until it ends. Without a limit of their own, uncached answers last as long as
-// cached ones.
+// until it ends. An uncached answer lasts for a share of the release age, or as
+// long as a cached one at 0 percent.
 type AvailabilityWindow struct {
 	After           time.Time
 	At              time.Time
 	UncachedPercent int
-	UncachedMinutes int
 }
 
 func (c AIOConfig) AvailabilityWindow(now time.Time) AvailabilityWindow {
-	window := AvailabilityWindow{After: now.Add(-time.Duration(c.CacheMinutes) * time.Minute), At: now}
-	if c.UncachedMode == UncachedFixed {
-		window.UncachedMinutes = c.UncachedMinutes
-	} else {
-		window.UncachedPercent = c.UncachedPercent
-	}
-	return window
+	return AvailabilityWindow{After: now.Add(-time.Duration(c.CacheMinutes) * time.Minute), At: now, UncachedPercent: c.UncachedPercent}
+}
+
+// RefreshAge is how old a cached answer gets before a request renews it in the
+// background. At 100 percent the answer expires first.
+func (c AIOConfig) RefreshAge() time.Duration {
+	return time.Duration(c.CacheMinutes) * time.Minute * time.Duration(c.RefreshPercent) / 100
 }
 
 type AIOTracker struct {

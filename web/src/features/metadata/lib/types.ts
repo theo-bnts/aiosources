@@ -32,7 +32,6 @@ export type Config = {
   realdebrid_secret: string
   auto_sync: boolean
   auto_match: boolean
-  auto_cache: boolean
   auto_seeders: boolean
   openlibrary_enabled: boolean
   openlibrary_minutes: number
@@ -50,9 +49,8 @@ export type Config = {
   match_seconds: number
   tmdb_requests_per_second: number
   cache_minutes: number
-  uncached_mode: 'release_age' | 'fixed'
+  refresh_percent: number
   uncached_percent: number
-  uncached_minutes: number
   response_seconds: number
   trackers: Record<string, Tracker>
 }

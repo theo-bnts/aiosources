@@ -309,7 +309,6 @@ func TestLimitedAllDebridRetainsNegativeRetryClockAndNeverDeletesExistingItems(t
 	c, _ := s.DB.AIOConfig(ctx)
 	c.AllDebridSecret = "ad"
 	c.CacheMinutes = 1440
-	c.UncachedMode = model.UncachedFixed
 	c.ResponseSeconds = 5
 	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
@@ -317,6 +316,12 @@ func TestLimitedAllDebridRetainsNegativeRetryClockAndNeverDeletesExistingItems(t
 	hash := strings.Repeat("a", 40)
 	freshHash := strings.Repeat("b", 40)
 	generation, _ := s.DB.Availability.AIOCacheGeneration(ctx)
+	// One percent of a day is about 14 minutes.
+	for _, accepted := range []string{hash, freshHash} {
+		if err := s.DB.Availability.AcceptRelease(ctx, "alldebrid", accepted, time.Now().Add(-24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	miss := model.AIOAvailability{Hash: hash, Cached: false, CheckedAt: time.Now().Add(-16 * time.Minute), Generation: generation}
 	if err := s.DB.Availability.SaveAIOAvailability(ctx, "alldebrid", fingerprint("synthetic-test-key"), miss); err != nil {
 		t.Fatal(err)

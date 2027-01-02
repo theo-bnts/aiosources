@@ -179,7 +179,7 @@ export const runtimeSections = {
   },
   debrid_retries: {
     title: 'Availability retries',
-    help: 'Spaces the retries of checks that gave no answer, and the automatic rechecks of uncached results. Delays increase up to the maximum; valid results remain usable. Temporary-item cleanup keeps its ownership checks and manual attention for failed deletions.',
+    help: 'Spaces the retries of checks that gave no answer, and the checks of alerts that wait for a cached release. Delays increase up to the maximum; valid results remain usable. Temporary-item cleanup keeps its ownership checks and manual attention for failed deletions.',
     fields: [
       [
         'delay_minutes',

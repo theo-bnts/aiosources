@@ -390,12 +390,6 @@ func (s *alertService) evaluateReleaseAlert(ctx context.Context, alert model.Rel
 		if err != nil {
 			return err
 		}
-		// Someone waits for this release to be cached, so only the retry delay
-		// spaces the checks.
-		cfg.UncachedMode = model.UncachedFixed
-		if cfg.UncachedMinutes, err = s.DB.Runtime.RuntimeValue(ctx, "debrid_retries", "delay_minutes"); err != nil {
-			return err
-		}
 		hashes := make([]string, 0, len(candidates))
 		records := make([]model.AIORecord, 0, len(candidates))
 		for _, rec := range candidates {

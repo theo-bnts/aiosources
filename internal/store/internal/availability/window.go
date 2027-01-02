@@ -15,14 +15,13 @@ const (
 	acceptedSQL    = `(SELECT r.accepted_at FROM aiosources.aio_accepted_releases r WHERE r.service=a.service AND r.hash=a.hash)`
 	lastingMissSQL = `CASE
  WHEN $2::int>0 THEN a.checked_at+(a.checked_at-GREATEST(` + acceptedSQL + `,
-  (SELECT min(LEAST(t.search_published_at,t.first_seen_at)) FROM aiosources.torrents t WHERE t.search_info_hash=a.hash)))*($2/100.0)>$4::timestamptz
- WHEN $3::int>0 THEN a.checked_at+make_interval(mins=>$3)>$4 AND a.checked_at>COALESCE(` + acceptedSQL + `,'-infinity')
+  (SELECT min(LEAST(t.search_published_at,t.first_seen_at)) FROM aiosources.torrents t WHERE t.search_info_hash=a.hash)))*($2/100.0)>$3::timestamptz
  ELSE TRUE END`
 	usableSQL = `a.checked_at>$1 AND a.checked_at<=now() AND (a.cached OR ` + lastingMissSQL + `)`
 )
 
 func windowArgs(window model.AvailabilityWindow, args ...any) []any {
-	return append([]any{window.After, window.UncachedPercent, window.UncachedMinutes, window.At}, args...)
+	return append([]any{window.After, window.UncachedPercent, window.At}, args...)
 }
 
 // UsableMisses returns the hashes whose uncached answer can still be used, for
@@ -36,7 +35,7 @@ func (s *Cache) UsableMisses(ctx context.Context, service string, misses []model
 	for i, miss := range misses {
 		hashes[i], checked[i] = miss.Hash, miss.CheckedAt
 	}
-	rows, err := s.pool.Query(ctx, `SELECT a.hash FROM (SELECT $5::text AS service,* FROM unnest($6::text[],$7::timestamptz[]) miss(hash,checked_at)) a WHERE a.checked_at>$1 AND `+lastingMissSQL, windowArgs(window, service, hashes, checked)...)
+	rows, err := s.pool.Query(ctx, `SELECT a.hash FROM (SELECT $4::text AS service,* FROM unnest($5::text[],$6::timestamptz[]) miss(hash,checked_at)) a WHERE a.checked_at>$1 AND `+lastingMissSQL, windowArgs(window, service, hashes, checked)...)
 	if err != nil {
 		return nil, postgres.Wrap("read uncached answers", err)
 	}

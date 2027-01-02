@@ -103,55 +103,19 @@ func (s *Service) maintenance() {
 			continue
 		}
 		_ = s.DB.Operations.RecoverOperations(s.ctx)
-		s.maintainDebrid(s.ctx, c)
+		s.retryCleanup(s.ctx, c)
 		release()
 	}
 }
 
-func (s *Service) maintainDebrid(ctx context.Context, c model.AIOConfig) {
-	if c.AllDebridSecret != "" {
-		key, e := s.key(ctx, c.AllDebridSecret)
-		if e == nil {
-			_ = s.Debrid.RecoverCleanup(ctx, key, false)
-		}
-	}
-	if !c.AutoCache {
+// retryCleanup removes the temporary AllDebrid items that earlier checks could
+// not delete.
+func (s *Service) retryCleanup(ctx context.Context, c model.AIOConfig) {
+	if c.AllDebridSecret == "" {
 		return
 	}
-	policy, err := s.DB.Runtime.RuntimeValues(ctx, "debrid_retries")
-	if err != nil {
-		return
-	}
-	// Automatic checks never queue for a slot: anything beyond this pass would
-	// only hold capacity that an interactive check needs.
-	free, err := s.DB.Runtime.RuntimeValue(ctx, "debrid", "cache_jobs")
-	if err != nil {
-		return
-	}
-	free -= s.Debrid.automaticFlights()
-	ttl := time.Duration(c.CacheMinutes) * time.Minute
-	due := func(r model.AIOResource) bool { return resourceDue(r, time.Now(), ttl, policy) }
-	for service, name := range c.DebridSecrets() {
-		if free <= 0 {
-			return
-		}
-		if name == "" || service == "deepbrid" {
-			continue
-		}
-		key, e := s.key(ctx, name)
-		if e != nil {
-			continue
-		}
-		resources, e := s.DB.Availability.AIOResources(ctx, service, fingerprint(key), c.AvailabilityWindow(time.Now()), free, due)
-		if e != nil {
-			continue
-		}
-		for _, r := range resources {
-			warm := freshResource(r, r.Hashes, time.Now(), ttl)
-			if _, e := s.Debrid.cacheFlightTriggered(service, key, r.Key, r.Hashes, c, "automatic", warm); e == nil {
-				free--
-			}
-		}
+	if key, err := s.key(ctx, c.AllDebridSecret); err == nil {
+		_ = s.Debrid.RecoverCleanup(ctx, key, false)
 	}
 }
 

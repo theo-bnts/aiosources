@@ -295,16 +295,20 @@ export function buildAppSettings(): Setting[] {
           'credential token cle',
         ] as const,
     ),
-    ['debrid.cache', 'Cache validity (minutes)', 'availability expiration cache'],
     [
-      'debrid.uncached',
-      'Recheck uncached results',
-      'not cached release age share percent minutes expiration pas en cache',
+      'debrid.cache',
+      'Cached and maximum uncached validity (minutes)',
+      'availability expiration cache',
     ],
     [
-      'debrid.rechecks',
-      'Automatically recheck availability',
-      'automatic retry background cache reverification',
+      'debrid.refresh',
+      'Recheck cached results after (%)',
+      'automatic availability refresh renew background half share percent reverification',
+    ],
+    [
+      'debrid.uncached',
+      'Uncached result validity (% of release age)',
+      'not cached recheck share percent expiration pas en cache',
     ],
   ])
   add(

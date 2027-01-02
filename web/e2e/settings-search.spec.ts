@@ -134,7 +134,7 @@ test('search navigation keeps the ordinary unsaved-changes guard and preferences
   await rate.fill('17')
   await page.getByRole('button', { name: 'Search settings', exact: true }).click()
   const search = page.getByRole('dialog', { name: 'Search settings', exact: true })
-  await search.getByRole('combobox').fill('Cache validity')
+  await search.getByRole('combobox').fill('Cached and maximum uncached validity')
   await search.getByRole('option').first().click()
   const guard = page.getByRole('alertdialog', { name: 'Unsaved changes' })
   await expect(guard).toBeVisible()
@@ -148,10 +148,12 @@ test('search navigation keeps the ordinary unsaved-changes guard and preferences
   await page.keyboard.press('Escape')
   await expect(rate).toHaveValue('17')
   await page.getByRole('button', { name: 'Search settings', exact: true }).click()
-  await search.getByRole('combobox').fill('Cache validity')
+  await search.getByRole('combobox').fill('Cached and maximum uncached validity')
   await search.getByRole('option').first().click()
   await guard.getByRole('button', { name: 'Discard changes', exact: true }).click()
-  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toBeFocused()
+  await expect(
+    page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }),
+  ).toBeFocused()
 })
 
 test('a connection setting chooses the existing access and opens its exact filter', async ({

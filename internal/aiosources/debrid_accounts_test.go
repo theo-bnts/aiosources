@@ -122,8 +122,9 @@ func configureDebrid(t *testing.T, ctx context.Context, s *Service, services ...
 		setTestDebridSecret(&c, service, "debrid")
 	}
 	c.ResponseSeconds, c.CacheMinutes = 5, 1440
-	// Most of these checks concern hashes that no source publishes.
-	c.UncachedMode = model.UncachedFixed
+	// Most of these checks concern hashes that no source publishes, so their
+	// uncached answers last as long as cached ones.
+	c.UncachedPercent = 0
 	c.Trackers["source"] = model.AIOTracker{}
 	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
@@ -322,7 +323,7 @@ func TestVisitorAllDebridMissesAreRememberedForThatAccountOnly(t *testing.T) {
 	}
 	s.mu.Lock()
 	for identity, item := range s.Debrid.recentVisitorMisses {
-		item.CheckedAt = time.Now().Add(-time.Hour)
+		item.CheckedAt = time.Now().Add(-25 * time.Hour)
 		s.Debrid.recentVisitorMisses[identity] = item
 	}
 	s.mu.Unlock()
@@ -335,31 +336,6 @@ func TestVisitorAllDebridMissesAreRememberedForThatAccountOnly(t *testing.T) {
 	}
 	if account.left() != 0 {
 		t.Fatal("checks left magnets in the account", account.left())
-	}
-}
-
-func TestNegativeAnswersAreRetriedForEveryServiceAndAudience(t *testing.T) {
-	ctx, s, conn := testService(t)
-	hash := strings.Repeat("a", 40)
-	c := configureDebrid(t, ctx, s, "torbox")
-	var cached atomic.Bool
-	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) { serveTorBoxCache(w, r, cached.Load()) })
-	if states, _, err := checkMovies(t, ctx, s, c, []string{hash}, nil, 1); err != nil || states["torbox"][hash].Cached {
-		t.Fatal("unexpected first answer", states, err)
-	}
-	cached.Store(true)
-	for _, statement := range []string{
-		`UPDATE aiosources.aio_availability SET checked_at=checked_at-interval '16 minutes'`,
-		`UPDATE aiosources.aio_shared_availability SET checked_at=checked_at-interval '16 minutes'`,
-		`UPDATE aiosources.aio_resources SET checked_at=checked_at-interval '16 minutes',last_attempt=last_attempt-interval '16 minutes'`,
-	} {
-		if _, err := conn.Exec(ctx, statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	states, _, err := checkMovies(t, ctx, s, c, []string{hash}, nil, 1)
-	if err != nil || !states["torbox"][hash].Cached {
-		t.Fatal("the administrator kept a negative answer that a visitor would retry", states, err)
 	}
 }
 
@@ -432,7 +408,7 @@ func TestTemporaryCleanupFailureIsRetriedWithoutTheAdministrator(t *testing.T) {
 	if err != nil || len(jobs) != 1 || jobs[0].Failed {
 		t.Fatal("a brief outage requested manual attention", jobs, err)
 	}
-	s.maintainDebrid(ctx, c)
+	s.retryCleanup(ctx, c)
 	eventually(t, "maintenance removes the magnet", func() bool { return account.left() == 0 })
 	eventually(t, "the cleanup is settled", func() bool {
 		jobs, err := s.DB.Availability.AIOCleanup(ctx, fingerprint("synthetic-key"))
@@ -578,64 +554,6 @@ func TestAllDebridRefusalAnswersThatTheTorrentIsNotCached(t *testing.T) {
 	}
 }
 
-func TestMaintenanceStartsDueChecksWithoutHoldingEverySlot(t *testing.T) {
-	ctx, s, _ := testService(t)
-	c := configureDebrid(t, ctx, s, "torbox")
-	generation, _ := s.DB.Availability.AIOCacheGeneration(ctx)
-	save := func(i, retry int, checked, attempted time.Duration) {
-		t.Helper()
-		if err := s.DB.Availability.SaveAIOResource(ctx, model.AIOResource{Generation: generation, Service: "torbox", Account: fingerprint("synthetic-key"), Key: fmt.Sprintf("movie:%d", i), Hashes: []string{fmt.Sprintf("%040x", i+1)}, CheckedAt: time.Now().Add(-checked), LastAttempt: time.Now().Add(-attempted), Retry: retry}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// These older rows wait for hours: they must not hide the one that is due.
-	for i := range 80 {
-		save(i, 6, 9*time.Hour, 90*time.Minute)
-	}
-	save(80, 1, 40*time.Minute, 40*time.Minute)
-	var mu sync.Mutex
-	checked := []string{}
-	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		checked = append(checked, r.URL.Query().Get("hash"))
-		mu.Unlock()
-		serveTorBoxCache(w, r, true)
-	})
-	s.maintainDebrid(ctx, c)
-	waitForAllFlights(t, s)
-	mu.Lock()
-	if !slices.Equal(checked, []string{fmt.Sprintf("%040x", 81)}) {
-		t.Fatal("maintenance did not check exactly the due release", checked)
-	}
-	mu.Unlock()
-
-	for i := range 80 {
-		save(i, 1, time.Hour, time.Hour)
-	}
-	var calls atomic.Int32
-	resume := make(chan struct{})
-	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		<-resume
-		serveTorBoxCache(w, r, true)
-	})
-	jobs, err := s.DB.Runtime.RuntimeValue(ctx, "debrid", "cache_jobs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.maintainDebrid(ctx, c)
-	s.maintainDebrid(ctx, c)
-	if active := s.Debrid.automaticFlights(); active != jobs {
-		t.Fatalf("%d automatic checks hold %d slots", active, jobs)
-	}
-	close(resume)
-	interactive := strings.Repeat("f", 40)
-	states, _, err := checkMovies(t, ctx, s, c, []string{interactive}, nil, 1)
-	if err != nil || !states["torbox"][interactive].Cached || int(calls.Load()) > jobs+1 {
-		t.Fatal("a request waited behind every overdue check", calls.Load(), err)
-	}
-}
-
 func TestDebridLinkChecksLeaveTheAccountAsTheyFoundIt(t *testing.T) {
 	hashes := []string{strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)}
 	for _, public := range []bool{false, true} {
@@ -750,14 +668,15 @@ func TestDebridLinkBatchStopsOnServiceFailuresOnly(t *testing.T) {
 	}
 }
 
-func TestAutomaticRecheckSettingAlsoControlsBackgroundRefresh(t *testing.T) {
+func TestRefreshShareDecidesWhenARequestRenewsACachedResult(t *testing.T) {
 	hash := strings.Repeat("a", 40)
 	for _, public := range []bool{false, true} {
-		for _, automatic := range []bool{true, false} {
-			t.Run(fmt.Sprintf("public=%t automatic=%t", public, automatic), func(t *testing.T) {
+		// The saved answer has used 54 percent of its validity.
+		for percent, want := range map[int]int32{10: 1, 50: 1, 60: 0, 100: 0} {
+			t.Run(fmt.Sprintf("public=%t percent=%d", public, percent), func(t *testing.T) {
 				ctx, s, _ := testService(t)
 				c := configureDebrid(t, ctx, s, "torbox")
-				c.AutoCache = automatic
+				c.RefreshPercent = percent
 				if err := s.DB.SetAIOConfig(ctx, c); err != nil {
 					t.Fatal(err)
 				}
@@ -778,26 +697,11 @@ func TestAutomaticRecheckSettingAlsoControlsBackgroundRefresh(t *testing.T) {
 					t.Fatal("the saved answer was not used", err)
 				}
 				waitForAllFlights(t, s)
-				if want := map[bool]int32{true: 1, false: 0}[automatic]; calls.Load() != want {
+				if calls.Load() != want {
 					t.Fatal("unexpected background checks", calls.Load(), want)
 				}
 			})
 		}
-	}
-}
-
-func TestCachedOnlyAlertsCheckAvailabilityWithoutAutomaticRechecks(t *testing.T) {
-	ctx, s, _ := testService(t)
-	hash := strings.Repeat("a", 40)
-	c := configureDebrid(t, ctx, s, "torbox")
-	c.AutoCache = false
-	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) { serveTorBoxCache(w, r, true) })
-	states, err := s.Debrid.availability(ctx, c, "alert:example", []string{hash}, "automatic")
-	if err != nil || !states["torbox"][hash].Cached {
-		t.Fatal("an alert missed a cached release", states, err)
 	}
 }
 

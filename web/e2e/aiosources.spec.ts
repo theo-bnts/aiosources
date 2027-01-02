@@ -279,56 +279,47 @@ test('debrid settings validate, persist and expose no default trackers', async (
   await expect(page.getByLabel('TorBox API key', { exact: true })).toHaveValue('')
   const configuration = page.getByRole('form', { name: 'Cache availability', exact: true })
   await openDisclosure(page, 'Cache availability')
-  await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1440')
+  await page
+    .getByLabel('Cached and maximum uncached validity (minutes)', { exact: true })
+    .fill('1440')
   await saveSettings(configuration, '/api/aiosources/config')
   await page.reload()
-  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('1440')
+  await expect(
+    page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }),
+  ).toHaveValue('1440')
   await expect(page.getByLabel('Stream response timeout (seconds)', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
   const sources = await (await page.request.get('/api/providers')).json()
   expect(sources.items).toEqual([])
 })
 
-test('uncached results are rechecked after a share of the release age or a fixed time', async ({
-  page,
-}) => {
+test('cached and uncached results each have their own recheck setting', async ({ page }) => {
   await page.goto('/debrid/settings')
   const configuration = page.getByRole('form', { name: 'Cache availability', exact: true })
-  const mode = configuration.getByLabel('Recheck uncached results', { exact: true })
-  const share = configuration.getByLabel('Share of the release age (%)', { exact: true })
-  const minutes = configuration.getByLabel('Uncached result validity (minutes)', { exact: true })
-  const saved = async () => {
-    const { config } = await (await page.request.get('/api/aiosources')).json()
-    return [config.uncached_mode, config.uncached_percent, config.uncached_minutes]
-  }
+  const refresh = configuration.getByLabel('Recheck cached results after (%)', {
+    exact: true,
+  })
+  const uncached = configuration.getByLabel('Uncached result validity (% of release age)', {
+    exact: true,
+  })
   await openDisclosure(page, 'Cache availability')
-  await expect(mode).toHaveValue('release_age')
-  await expect(share).toHaveValue('1')
-  await expect(minutes).toHaveCount(0)
-  await share.fill('5')
-  await saveSettings(configuration, '/api/aiosources/config')
-  expect(await saved()).toEqual(['release_age', 5, 15])
-  // An invalid number must not block the form once its field is hidden.
-  await openDisclosure(page, 'Cache availability')
-  await share.fill('0')
+  await expect(refresh).toHaveValue('50')
+  await expect(uncached).toHaveValue('1')
+  await refresh.fill('101')
   await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  await mode.selectOption('fixed')
-  await expect(share).toHaveCount(0)
-  await expect(minutes).toHaveValue('15')
-  await minutes.fill('90')
+  await refresh.fill('80')
+  await uncached.fill('5')
   await saveSettings(configuration, '/api/aiosources/config')
-  expect(await saved()).toEqual(['fixed', 5, 90])
   await page.reload()
   await openDisclosure(page, 'Cache availability')
-  await expect(mode).toHaveValue('fixed')
-  await expect(minutes).toHaveValue('90')
-  for (const width of [1100, 320]) {
+  await expect(refresh).toHaveValue('80')
+  await expect(uncached).toHaveValue('5')
+  for (const width of [1100, 1024, 320]) {
     await page.setViewportSize({ width, height: 1000 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     if (process.env.QA_DIRECTORY)
-      await page.screenshot({
-        path: `${process.env.QA_DIRECTORY}/uncached-results-${width}.png`,
-        fullPage: true,
+      await configuration.screenshot({
+        path: `${process.env.QA_DIRECTORY}/cache-availability-${width}.png`,
       })
   }
 })
@@ -385,7 +376,7 @@ test('private playback saves independently and fields have space below their lab
   // Invalid fields in the separate configuration form cannot prevent saving
   // playback settings, and its draft must never be published by that save.
   await openDisclosure(page, 'Cache availability')
-  await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('0')
+  await page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }).fill('0')
   await selector.selectOption('invalid_announce_url')
   await playback.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(playback.getByRole('alert')).toHaveCount(1)
@@ -393,26 +384,34 @@ test('private playback saves independently and fields have space below their lab
     'Enter a whole number between 5 and 43,200.',
   )
   await openDisclosure(page, 'Cache availability')
-  await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1')
+  await page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }).fill('1')
   await expect(playback.getByRole('alert')).toHaveCount(1)
   await openDisclosure(page, 'Cache availability')
-  await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('0')
+  await page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }).fill('0')
   await expect(selector).toHaveValue('invalid_announce_url')
-  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('0')
+  await expect(
+    page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }),
+  ).toHaveValue('0')
   await selector.selectOption('')
   await expect(playback.getByRole('alert')).toHaveCount(0)
   await expect(selector).toHaveValue('')
-  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('0')
+  await expect(
+    page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }),
+  ).toHaveValue('0')
   await selector.selectOption('private_announce_url')
   await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await saveSettings(playback, '/api/aiosources/config')
-  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('0')
+  await expect(
+    page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }),
+  ).toHaveValue('0')
   expect((await (await page.request.get('/api/aiosources')).json()).config.cache_minutes).toBe(
     stored.config.cache_minutes,
   )
   // Saving the other form keeps a pending source edit intact and unpublished.
   await openDisclosure(page, 'Cache availability')
-  await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1500')
+  await page
+    .getByLabel('Cached and maximum uncached validity (minutes)', { exact: true })
+    .fill('1500')
   await source.getByRole('switch', { name: 'Private source' }).uncheck()
   await saveSettings(configuration, '/api/aiosources/config')
   await expect(source.getByRole('switch', { name: 'Private source' })).not.toBeChecked()
@@ -422,7 +421,9 @@ test('private playback saves independently and fields have space below their lab
   expect(independent.config.trackers['private-playback'].private).toBe(true)
   await source.getByRole('switch', { name: 'Private source' }).check()
   await expect(source.getByRole('switch', { name: 'Private source' })).toBeChecked()
-  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('1500')
+  await expect(
+    page.getByLabel('Cached and maximum uncached validity (minutes)', { exact: true }),
+  ).toHaveValue('1500')
   // The playback draft can save again against the refreshed revision.
   await source.getByRole('switch', { name: 'Private source' }).uncheck()
   await saveSettings(playback, '/api/aiosources/config')

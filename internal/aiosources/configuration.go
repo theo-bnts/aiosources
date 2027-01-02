@@ -90,10 +90,7 @@ func (s *Service) SaveConfig(ctx context.Context, c model.AIOConfig) error {
 	if c.IGDBEnabled && (!hasIGDBClientID || c.IGDBSecret == "") {
 		return model.NewValidationError("Automatic game updates need a Twitch client ID and client secret.")
 	}
-	if c.OpenLibraryMinutes < 5 || c.OpenLibraryMinutes > 1440 || c.SyncMinutes < 5 || c.SyncMinutes > 1440 || c.MatchSeconds < 5 || c.MatchSeconds > 86400 || c.TMDBRequestsPerSecond < 1 || c.TMDBRequestsPerSecond > 40 || c.CacheMinutes < 5 || c.CacheMinutes > 43200 || c.UncachedPercent < 1 || c.UncachedPercent > 100 || c.UncachedMinutes < 1 || c.UncachedMinutes > 43200 || c.ResponseSeconds < 2 || c.ResponseSeconds > 60 || len(c.Trackers) > 200 {
-		return model.ErrInvalid
-	}
-	if c.UncachedMode != model.UncachedReleaseAge && c.UncachedMode != model.UncachedFixed {
+	if c.OpenLibraryMinutes < 5 || c.OpenLibraryMinutes > 1440 || c.SyncMinutes < 5 || c.SyncMinutes > 1440 || c.MatchSeconds < 5 || c.MatchSeconds > 86400 || c.TMDBRequestsPerSecond < 1 || c.TMDBRequestsPerSecond > 40 || c.CacheMinutes < 5 || c.CacheMinutes > 43200 || c.RefreshPercent < 1 || c.RefreshPercent > 100 || c.UncachedPercent < 1 || c.UncachedPercent > 100 || c.ResponseSeconds < 2 || c.ResponseSeconds > 60 || len(c.Trackers) > 200 {
 		return model.ErrInvalid
 	}
 	refs := c.SecretReferences()
@@ -122,15 +119,6 @@ func (s *Service) SaveConfig(ctx context.Context, c model.AIOConfig) error {
 	}
 	if err := s.saveTrackerSecrets(ctx, c); err != nil {
 		return err
-	}
-	if !c.AutoCache {
-		s.mu.Lock()
-		for _, f := range s.Debrid.flights {
-			if f.automatic {
-				f.cancel()
-			}
-		}
-		s.mu.Unlock()
 	}
 	s.wakeAutomation()
 	return nil

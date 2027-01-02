@@ -16,7 +16,7 @@ const sharedAvailabilityUpsertSQL = `WITH generation AS MATERIALIZED(SELECT 1 FR
 INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) SELECT $1,$2,$3,$4,$5 FROM generation ON CONFLICT(service,hash) DO UPDATE SET cached=EXCLUDED.cached,checked_at=EXCLUDED.checked_at,files=EXCLUDED.files,catalog_import_source='' WHERE aiosources.aio_shared_availability.catalog_import_source<>'' OR aiosources.aio_shared_availability.checked_at<=EXCLUDED.checked_at`
 
 func (s *Cache) SharedAvailability(ctx context.Context, service string, hashes []string, window model.AvailabilityWindow) ([]model.AIOAvailability, error) {
-	rows, err := s.pool.Query(ctx, `SELECT a.hash,a.cached,a.checked_at,a.files FROM aiosources.aio_shared_availability a WHERE a.service=$5 AND a.hash=ANY($6) AND `+usableSQL, windowArgs(window, service, hashes)...)
+	rows, err := s.pool.Query(ctx, `SELECT a.hash,a.cached,a.checked_at,a.files FROM aiosources.aio_shared_availability a WHERE a.service=$4 AND a.hash=ANY($5) AND `+usableSQL, windowArgs(window, service, hashes)...)
 	if err != nil {
 		return nil, postgres.Wrap("read shared availability", err)
 	}

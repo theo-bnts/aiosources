@@ -541,7 +541,7 @@ test('optional information settings stay collapsed outside the essential card', 
     ['/metadata/videos/settings', 'Automatic updates', 'Information update interval (minutes)'],
     ['/metadata/books/settings', 'Catalog filters', 'Relevant editions only'],
     ['/metadata/identification/settings', 'Automatic updates', 'Identification interval (seconds)'],
-    ['/debrid/settings', 'Cache availability', 'Cache validity (minutes)'],
+    ['/debrid/settings', 'Cache availability', 'Cached and maximum uncached validity (minutes)'],
   ]) {
     await page.goto(route)
     const control = page.getByLabel(label, { exact: true })

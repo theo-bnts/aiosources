@@ -19,15 +19,15 @@ const (
 	defaultPublicRefreshWait  = 2 * time.Minute
 )
 
-// observationNeedsRefresh reports whether a still-valid positive cache entry
-// has reached half its TTL (<= 50% lifetime remaining) and should be refreshed
-// asynchronously after serving the cached response to the caller.
-func observationNeedsRefresh(a model.AIOAvailability, now time.Time, ttl time.Duration) bool {
-	if !a.Cached || ttl <= 0 || a.CheckedAt.IsZero() || now.Before(a.CheckedAt) {
+// observationNeedsRefresh reports whether a still-valid positive cache entry is
+// old enough to be refreshed asynchronously after serving the cached response
+// to the caller.
+func observationNeedsRefresh(c model.AIOConfig, a model.AIOAvailability, now time.Time) bool {
+	if !a.Cached || a.CheckedAt.IsZero() || now.Before(a.CheckedAt) {
 		return false
 	}
 	age := now.Sub(a.CheckedAt)
-	return age >= ttl/2 && age < ttl
+	return age >= c.RefreshAge() && age < time.Duration(c.CacheMinutes)*time.Minute
 }
 
 func refreshCooldownDuration(ttl time.Duration) time.Duration {
@@ -52,8 +52,8 @@ func canProactivelyRefresh(service string, public bool) bool {
 	}
 }
 
-func collectAgingHashes(orderedHashes []string, states map[string]model.AIOAvailability, now time.Time, ttl time.Duration, limit int) []string {
-	if len(orderedHashes) == 0 || len(states) == 0 || ttl <= 0 {
+func collectAgingHashes(c model.AIOConfig, orderedHashes []string, states map[string]model.AIOAvailability, now time.Time, limit int) []string {
+	if len(orderedHashes) == 0 || len(states) == 0 {
 		return nil
 	}
 	seen := make(map[string]bool, len(orderedHashes))
@@ -63,7 +63,7 @@ func collectAgingHashes(orderedHashes []string, states map[string]model.AIOAvail
 			continue
 		}
 		seen[hash] = true
-		if obs, ok := states[hash]; ok && observationNeedsRefresh(obs, now, ttl) {
+		if obs, ok := states[hash]; ok && observationNeedsRefresh(c, obs, now) {
 			aging = append(aging, hash)
 			if limit > 0 && len(aging) >= limit {
 				break
@@ -89,17 +89,16 @@ func collectUncheckedHashes(orderedHashes []string, states map[string]model.AIOA
 }
 
 func (s *debridCache) scheduleAgingCacheRefresh(ctx context.Context, c model.AIOConfig, resource string, orderedHashes []string, availability map[string]map[string]model.AIOAvailability, visitor *PublicInstallation, maxCached int, trigger string) {
-	if !c.AutoCache || len(orderedHashes) == 0 || len(availability) == 0 || c.CacheMinutes <= 0 {
+	if len(orderedHashes) == 0 || len(availability) == 0 || c.CacheMinutes <= 0 {
 		return
 	}
-	ttl := time.Duration(c.CacheMinutes) * time.Minute
 	now := time.Now()
 	public := visitor != nil
 	for _, service := range model.DebridServices() {
 		if !canProactivelyRefresh(service, public) {
 			continue
 		}
-		aging := collectAgingHashes(orderedHashes, availability[service], now, ttl, maxCached)
+		aging := collectAgingHashes(c, orderedHashes, availability[service], now, maxCached)
 		if len(aging) == 0 {
 			continue
 		}
@@ -128,8 +127,8 @@ func (s *debridCache) scheduleBackgroundChecks(ctx context.Context, service, key
 		return
 	}
 	var hashes []string
-	if c.AutoCache && canProactivelyRefresh(service, public) {
-		hashes = collectAgingHashes(orderedHashes, states, time.Now(), time.Duration(c.CacheMinutes)*time.Minute, maxCached)
+	if canProactivelyRefresh(service, public) {
+		hashes = collectAgingHashes(c, orderedHashes, states, time.Now(), maxCached)
 	}
 	if model.CatalogCacheService(service) {
 		hashes = append(hashes, collectUncheckedHashes(orderedHashes, states, extra)...)
@@ -230,7 +229,7 @@ func (s *debridCache) launchBackgroundChecks(ctx context.Context, service, key, 
 			}
 			runCtx, stop := context.WithTimeout(flightCtx, timeout)
 			defer stop()
-			_, f.err = s.checkPublicServiceWithOptions(runCtx, service, keyCopy, resource, selected, time.Now().Add(-ttl/2), true, trigger)
+			_, f.err = s.checkPublicServiceWithOptions(runCtx, service, keyCopy, resource, selected, time.Now().Add(-c.RefreshAge()), true, trigger)
 			return
 		}
 		f.err = s.refreshAccountAvailability(flightCtx, service, keyCopy, resource, selected, c, trigger)
@@ -253,10 +252,9 @@ func (s *debridCache) refreshAccountAvailability(ctx context.Context, service, k
 	if err != nil {
 		return err
 	}
-	ttl := time.Duration(c.CacheMinutes) * time.Minute
 	now := time.Now()
 	fresh := c.AvailabilityWindow(now)
-	fresh.After = now.Add(-ttl / 2)
+	fresh.After = now.Add(-c.RefreshAge())
 	alreadyFresh := map[string]bool{}
 	if shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, fresh); err != nil {
 		return err
@@ -279,7 +277,7 @@ func (s *debridCache) refreshAccountAvailability(ctx context.Context, service, k
 		}
 	}
 	if len(todo) == 0 {
-		s.touchAgingResource(ctx, service, account, resource, generation, now, ttl)
+		s.touchAgingResource(ctx, service, account, resource, generation, now, c.RefreshAge())
 		return nil
 	}
 	history, err := s.beginOperation(ctx, "cache", service, trigger, resource, lockKey)
@@ -340,16 +338,16 @@ func (s *debridCache) refreshAccountAvailability(ctx context.Context, service, k
 		}
 	}
 	if checkErr == nil {
-		s.touchAgingResource(ctx, service, account, resource, generation, time.Now(), ttl)
+		s.touchAgingResource(ctx, service, account, resource, generation, time.Now(), c.RefreshAge())
 	}
 	s.observe(service, checkErr)
 	s.updateServiceNotice(service, key, checkErr)
 	return checkErr
 }
 
-func (s *debridCache) touchAgingResource(ctx context.Context, service, account, resource string, generation int64, now time.Time, ttl time.Duration) {
+func (s *debridCache) touchAgingResource(ctx context.Context, service, account, resource string, generation int64, now time.Time, refreshAge time.Duration) {
 	v, found, err := s.DB.Availability.AIOResource(ctx, service, account, resource)
-	if err != nil || !found || now.Before(v.CheckedAt) || now.Sub(v.CheckedAt) < ttl/2 {
+	if err != nil || !found || now.Before(v.CheckedAt) || now.Sub(v.CheckedAt) < refreshAge {
 		return
 	}
 	v.Generation = generation
