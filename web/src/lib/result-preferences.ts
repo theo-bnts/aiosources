@@ -75,7 +75,7 @@ export function resultPreferencesError(options: ResultPreferences, maxSeconds = 
     options.max_cached !== undefined &&
     (!Number.isInteger(options.max_cached) || options.max_cached < 0 || options.max_cached > 10000)
   )
-    return 'Enter a maximum cached result count between 1 and 10,000.'
+    return 'Enter a cached result count between 1 and 10,000.'
   if (
     options.response_seconds !== undefined &&
     (!Number.isInteger(options.response_seconds) ||

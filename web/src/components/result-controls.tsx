@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { runtimeFields } from '@/lib/contracts.generated'
 import { sortFields, type ResultPreferences, type SortRule } from '@/lib/result-preferences'
 
 export function ResultSorting({
@@ -227,7 +228,9 @@ export function QuerySorting({
   )
 }
 
-export function ResultLimits<T extends ResultPreferences & { cached_only?: boolean }>({
+export function ResultLimits<
+  T extends ResultPreferences & { cached_only?: boolean; extra_checks?: number },
+>({
   value,
   onChange,
   cache = false,
@@ -246,7 +249,7 @@ export function ResultLimits<T extends ResultPreferences & { cached_only?: boole
           htmlFor={`${id}-results`}
           help={
             value.cached_only
-              ? 'Only the cached limit applies. The general limit is kept for later.'
+              ? 'Not used with Cached results only. The value is kept for later.'
               : cache
                 ? 'Limits returned results and candidates for new cache checks.'
                 : 'Limits apply across all pages.'
@@ -273,13 +276,13 @@ export function ResultLimits<T extends ResultPreferences & { cached_only?: boole
           htmlFor={`${id}-cached`}
           help={
             localOnly
-              ? 'Only saved checks are used. The cached limit applies with Cached results only. Leave empty to use the instance default.'
+              ? 'Only saved checks are used. A number set here limits the list with Cached results only.'
               : cache
-                ? 'Stops new checks after reaching the cached target; local observations are reused and unchecked results stay Cache unverified. Leave empty to use the instance default.'
+                ? 'New checks stop once this many cached results are known; the others stay Cache unverified. A number set here also limits the list with Cached results only. Leave empty to use the instance default, which never limits the list.'
                 : 'The cached limit applies only with Cached results only.'
           }
         >
-          Maximum cached results
+          {cache ? 'Cached results target' : 'Maximum cached results'}
         </Label>
         <Input
           id={`${id}-cached`}
@@ -287,7 +290,7 @@ export function ResultLimits<T extends ResultPreferences & { cached_only?: boole
           min={0}
           max={10000}
           step={1}
-          placeholder={cache ? 'Instance default' : 'No limit'}
+          placeholder={cache && !localOnly ? 'Instance default' : 'No limit'}
           disabled={(!cache || localOnly) && !value.cached_only}
           value={value.max_cached || ''}
           onChange={(event) =>
@@ -295,6 +298,32 @@ export function ResultLimits<T extends ResultPreferences & { cached_only?: boole
           }
         />
       </div>
+      {cache && (
+        <div className="field min-w-0">
+          <Label
+            htmlFor={`${id}-extra`}
+            help="Releases each debrid service still checks in the background after the response. This answer does not change, but later requests know more cached results. Use 0 to stop at the response. Leave empty to use the instance default."
+          >
+            Extra checks after the response
+          </Label>
+          <Input
+            id={`${id}-extra`}
+            type="number"
+            min={0}
+            max={runtimeFields.stremio.extra_checks[1]}
+            step={1}
+            placeholder="Instance default"
+            disabled={localOnly}
+            value={value.extra_checks ?? ''}
+            onChange={(event) =>
+              onChange({
+                ...value,
+                extra_checks: event.target.value === '' ? undefined : Number(event.target.value),
+              })
+            }
+          />
+        </div>
+      )}
       <ResponseTimeout
         value={value.response_seconds}
         onChange={(response_seconds) => onChange({ ...value, response_seconds })}

@@ -340,7 +340,12 @@ export function buildSourceAndVisitorSettings(): Setting[] {
           : []),
         [`visitor.${area}.services`, 'Services'],
         [`visitor.${area}.max-results`, 'Maximum results'],
-        [`visitor.${area}.max-cached`, 'Maximum cached results'],
+        ...(area === 'stremio'
+          ? ([
+              [`visitor.${area}.max-cached`, 'Cached results target', 'maximum limit'],
+              [`visitor.${area}.extra-checks`, 'Extra checks after the response', 'background'],
+            ] as const)
+          : ([[`visitor.${area}.max-cached`, 'Maximum cached results']] as const)),
         [
           `visitor.${area}.response`,
           area === 'stremio' ? 'Stream response timeout (seconds)' : 'Response timeout (seconds)',

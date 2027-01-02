@@ -333,22 +333,31 @@ func TestLimitedAllDebridRetainsNegativeRetryClockAndNeverDeletesExistingItems(t
 	}
 }
 
-func TestStremioStreamsApplyInstanceDefaultMaxCachedAndAllowOverrides(t *testing.T) {
+// wantNext is what the next request returns once the extra checks are done.
+func TestStremioStreamsApplyInstanceDefaultsAndAllowOverrides(t *testing.T) {
+	none, two := 0, 2
 	for _, tc := range []struct {
 		name            string
 		instanceDefault int
+		instanceExtra   int
 		override        int
+		extra           *int
 		cachedOnly      bool
 		public          bool
 		wantChecked     int
 		wantReturned    int
+		wantLater       int
+		wantNext        int
 	}{
-		{name: "admin inherits default 10", instanceDefault: 10, override: 0, wantChecked: 10, wantReturned: 14},
-		{name: "visitor inherits default 10", instanceDefault: 10, override: 0, public: true, wantChecked: 10, wantReturned: 14},
-		{name: "cached-only inherits default 10", instanceDefault: 10, override: 0, cachedOnly: true, wantChecked: 10, wantReturned: 10},
-		{name: "override below default", instanceDefault: 10, override: 3, wantChecked: 3, wantReturned: 14},
-		{name: "override above default", instanceDefault: 10, override: 12, wantChecked: 12, wantReturned: 14},
-		{name: "instance default 0 disables limit", instanceDefault: 0, override: 0, wantChecked: 14, wantReturned: 14},
+		{name: "admin inherits defaults", instanceDefault: 10, instanceExtra: 50, wantChecked: 10, wantReturned: 14, wantLater: 14, wantNext: 14},
+		{name: "visitor inherits defaults", instanceDefault: 10, instanceExtra: 50, public: true, wantChecked: 10, wantReturned: 14, wantLater: 14, wantNext: 14},
+		{name: "cached-only inherits defaults", instanceDefault: 10, instanceExtra: 50, cachedOnly: true, wantChecked: 10, wantReturned: 10, wantLater: 14, wantNext: 14},
+		{name: "cached-only keeps its own limit", instanceDefault: 10, instanceExtra: 50, override: 3, cachedOnly: true, wantChecked: 3, wantReturned: 3, wantLater: 14, wantNext: 3},
+		{name: "instance without extra checks", instanceDefault: 10, wantChecked: 10, wantReturned: 14, wantLater: 10, wantNext: 14},
+		{name: "override below default", instanceDefault: 10, instanceExtra: 50, override: 3, extra: &none, wantChecked: 3, wantReturned: 14, wantLater: 3, wantNext: 14},
+		{name: "override above default", instanceDefault: 10, override: 12, extra: &two, wantChecked: 12, wantReturned: 14, wantLater: 14, wantNext: 14},
+		{name: "visitor overrides extra checks", instanceDefault: 10, instanceExtra: 50, extra: &two, public: true, wantChecked: 10, wantReturned: 14, wantLater: 12, wantNext: 14},
+		{name: "instance default 0 disables limit", instanceDefault: 0, instanceExtra: 50, wantChecked: 14, wantReturned: 14, wantLater: 14, wantNext: 14},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, s, conn := testService(t)
@@ -370,14 +379,16 @@ func TestStremioStreamsApplyInstanceDefaultMaxCachedAndAllowOverrides(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			if policy.Values["max_cached"] != 10 {
-				t.Fatalf("unexpected initial stremio.max_cached default: %d", policy.Values["max_cached"])
+			if policy.Values["max_cached"] != 10 || policy.Values["extra_checks"] != 50 {
+				t.Fatalf("unexpected initial stremio defaults: %v", policy.Values)
 			}
-			if tc.instanceDefault != policy.Values["max_cached"] {
-				policy.Values["max_cached"] = tc.instanceDefault
-				if err := s.DB.Runtime.UpdateRuntimeSection(ctx, "stremio", policy); err != nil {
-					t.Fatal(err)
-				}
+			policy.Values["max_cached"], policy.Values["extra_checks"] = tc.instanceDefault, tc.instanceExtra
+			if err := s.DB.Runtime.UpdateRuntimeSection(ctx, "stremio", policy); err != nil {
+				t.Fatal(err)
+			}
+			key := "synthetic-test-key"
+			if tc.public {
+				key = "synthetic-visitor-key"
 			}
 			var mu sync.Mutex
 			checked := map[string]bool{}
@@ -386,6 +397,9 @@ func TestStremioStreamsApplyInstanceDefaultMaxCachedAndAllowOverrides(t *testing
 					t.Errorf("unexpected request: %s", r.URL.Path)
 					w.WriteHeader(400)
 					return
+				}
+				if r.Header.Get("Authorization") != "Bearer "+key {
+					t.Error("a check used the key of someone else")
 				}
 				values := strings.Split(r.URL.Query().Get("hash"), ",")
 				data := map[string]any{}
@@ -406,24 +420,42 @@ func TestStremioStreamsApplyInstanceDefaultMaxCachedAndAllowOverrides(t *testing
 				Mode:              "all",
 				CachedOnly:        tc.cachedOnly,
 				ResultPreferences: model.ResultPreferences{MaxCached: tc.override},
+				ExtraChecks:       tc.extra,
 			}
-			var streams []stremio.Stream
-			if tc.public {
-				visitor := &PublicInstallation{Services: map[string]string{"torbox": "synthetic-visitor-key"}, Preferences: prefs}
-				streams, err = s.Player.PublicStreams(ctx, "http://local", "synthetic-capability", "movie", "tt1234567", visitor)
-			} else {
-				token := testPrivateToken(t, ctx, s)
+			token := ""
+			if !tc.public {
+				token = testPrivateToken(t, ctx, s)
 				setTestInstallationPreferences(t, ctx, s, token, prefs)
-				streams, err = s.Player.Streams(ctx, "http://local", token, "movie", "tt1234567")
 			}
-			if err != nil {
-				t.Fatal(err)
+			request := func() []stremio.Stream {
+				t.Helper()
+				var streams []stremio.Stream
+				if tc.public {
+					visitor := &PublicInstallation{Services: map[string]string{"torbox": key}, Preferences: prefs}
+					streams, err = s.Player.PublicStreams(ctx, "http://local", "synthetic-capability", "movie", "tt1234567", visitor)
+				} else {
+					streams, err = s.Player.Streams(ctx, "http://local", token, "movie", "tt1234567")
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				return streams
 			}
+			streams, known := request(), 0
+			for _, stream := range streams {
+				if stream.Hints.Cached != nil && *stream.Hints.Cached {
+					known++
+				}
+			}
+			waitForAllFlights(t, s)
 			mu.Lock()
-			gotChecked := len(checked)
+			later := len(checked)
 			mu.Unlock()
-			if gotChecked != tc.wantChecked || len(streams) != tc.wantReturned {
-				t.Fatalf("got checked=%d returned=%d, want checked=%d returned=%d", gotChecked, len(streams), tc.wantChecked, tc.wantReturned)
+			if known != tc.wantChecked || len(streams) != tc.wantReturned || later != tc.wantLater {
+				t.Fatalf("got checked=%d returned=%d later=%d, want checked=%d returned=%d later=%d", known, len(streams), later, tc.wantChecked, tc.wantReturned, tc.wantLater)
+			}
+			if next := len(request()); next != tc.wantNext {
+				t.Fatalf("the next request returned %d results, want %d", next, tc.wantNext)
 			}
 		})
 	}

@@ -12,7 +12,7 @@ export type RuntimeField = readonly [
 export const runtimeSections = {
   debrid: {
     title: 'Operation capacity',
-    help: 'Limits per application process. Active work finishes when a limit is reduced; new operations wait or remain available for retry. Each cache update checks a requested title and may make several provider calls. Provider request pacing is unchanged.',
+    help: 'Limits per application process. Active work finishes when a limit is reduced; new operations wait or remain available for retry. Background checks stop when a request needs their place. Each cache update checks a requested title and may make several provider calls. Provider request pacing is unchanged.',
     fields: [
       ['cache_jobs', 'Simultaneous cache updates', ...runtimeFields.debrid.cache_jobs],
       [
@@ -72,13 +72,19 @@ export const runtimeSections = {
   },
   stremio: {
     title: 'Stream defaults',
-    help: 'Default availability target for Stremio connections that leave Maximum cached results empty. Defaults to 10 cached results (0 = no limit). Combines with the Stremio request timeout and stops early once all candidates are checked. Any private, trusted or public connection can override this value in Filters.',
+    help: 'For Stremio connections that leave these fields empty. Any private, trusted or public connection can override them in Filters. Each request checks releases until it knows enough cached results, all are checked or the time allowed ends, then answers.',
     fields: [
       [
         'max_cached',
-        'Default maximum cached results',
+        'Default cached results target',
         ...runtimeFields.stremio.max_cached,
-        'Use 0 for no limit. Defaults to 10 cached results.',
+        'New checks stop once this many cached results are known. The list still shows every known one. Use 0 to check as many releases as the time allows. Defaults to 10.',
+      ],
+      [
+        'extra_checks',
+        'Default extra checks after the response',
+        ...runtimeFields.stremio.extra_checks,
+        'Releases each debrid service still checks in the background, so that later requests know more cached results. They use the same account as the request: a visitor’s own key, which is never stored, or yours if you share your accounts. Use 0 to stop at the response. Defaults to 50.',
       ],
     ],
   },

@@ -18,6 +18,7 @@ export function stremioPreferencesKey(value: StremioPreferences) {
     ...(value.cached_only ? { cached_only: true } : {}),
     ...(value.skip_cache_check ? { skip_cache_check: true } : {}),
     ...(value.hide_errors ? { hide_errors: true } : {}),
+    ...(value.extra_checks === undefined ? {} : { extra_checks: value.extra_checks }),
     ...resultPreferences(value),
   })
 }

@@ -46,6 +46,7 @@ export const runtimeFields = {
     torznab_seconds: [1, 300, 25],
   },
   stremio: {
+    extra_checks: [0, 1000, 50],
     max_cached: [0, 10000, 10],
   },
   history: {

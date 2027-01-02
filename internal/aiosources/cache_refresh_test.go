@@ -425,3 +425,177 @@ func TestProactiveHalfTTLRefreshLimitedAvailabilityRespectsTarget(t *testing.T) 
 		t.Fatalf("expected hashes[1] refreshed as cached, got ok=%v obs=%+v", ok, obs)
 	}
 }
+
+func TestExtraChecksGiveTheirSlotToARequest(t *testing.T) {
+	ctx, s, _ := testService(t)
+	c := configureDebrid(t, ctx, s, "debridlink", "torbox")
+	policy, err := s.DB.Runtime.RuntimeSection(ctx, "debrid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.Values["cache_jobs"] = 1
+	if err := s.DB.Runtime.UpdateRuntimeSection(ctx, "debrid", policy); err != nil {
+		t.Fatal(err)
+	}
+	hashes := syntheticHashes(4)
+	entered, release := make(chan struct{}), make(chan struct{})
+	s.Providers = extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/torrents/checkcached":
+			serveTorBoxCache(w, r, true)
+		case "/seedbox/list":
+			_, _ = w.Write([]byte(`{"success":true,"value":[]}`))
+		case "/seedbox/add":
+			var input struct{ URL string }
+			_ = json.NewDecoder(r.Body).Decode(&input)
+			if input.URL == hashes[1] {
+				close(entered)
+				<-release
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"success":false,"error":"notAddTorrent"}`))
+		default:
+			t.Error("unexpected provider request", r.URL.Path)
+		}
+	})
+	defer close(release)
+	background := func() {
+		s.Debrid.launchBackgroundChecks(ctx, "debridlink", "synthetic-key", "movie:background", hashes[:3], c, false, "playback")
+	}
+	canStartAgain := func() {
+		t.Helper()
+		waitForAllFlights(t, s)
+		if len(s.Debrid.refreshCooldown) != 0 {
+			t.Fatal("checks that did not run cannot start again")
+		}
+	}
+
+	if !s.Debrid.slots.try(1) {
+		t.Fatal("the only slot was not free")
+	}
+	background()
+	canStartAgain()
+	s.Debrid.slots.release()
+
+	background()
+	<-entered
+	request, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if err := s.Debrid.joinFlight(request, "torbox", "synthetic-key", "movie:request", hashes[3:], c, "playback"); err != nil {
+		t.Fatal("a request waited for background checks", err)
+	}
+	canStartAgain()
+	saved, err := s.DB.Availability.AIOAvailability(ctx, "debridlink", fingerprint("synthetic-key"), hashes, time.Now().Add(-time.Minute))
+	if err != nil || len(saved) != 1 || saved[0].Hash != hashes[0] {
+		t.Fatal("the answers received before the interruption were lost", saved, err)
+	}
+}
+
+func TestExtraChecksFollowTheServiceAndNotTheRefreshSetting(t *testing.T) {
+	for _, test := range []struct {
+		name, service string
+		status        int
+		public        bool
+		wantCalls     int32
+	}{
+		{"administrator", "torbox", http.StatusOK, false, 2},
+		{"visitor", "torbox", http.StatusOK, true, 2},
+		{"administrator rate limited", "torbox", http.StatusTooManyRequests, false, 1},
+		{"visitor rate limited", "torbox", http.StatusTooManyRequests, true, 1},
+		{"results nobody else can use", "realdebrid", http.StatusOK, false, 3},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, s, _ := testService(t)
+			c := configureDebrid(t, ctx, s, test.service)
+			c.AutoCache = false
+			var calls atomic.Int32
+			s.Providers = extendedProviderTest(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(test.status)
+				if r.URL.Path == "/torrents/checkcached" {
+					serveTorBoxCache(w, r, true)
+				} else {
+					_, _ = w.Write([]byte(`[]`))
+				}
+			})
+			var visitor *PublicInstallation
+			if test.public {
+				visitor = &PublicInstallation{Services: map[string]string{test.service: "synthetic-key"}}
+			}
+			hashes := syntheticHashes(3)
+			plan, err := s.Debrid.planAvailability(ctx, c, hashes, visitor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan.extraChecks = 50
+			if _, _, err := s.Debrid.limitedAvailabilityWithErrors(ctx, c, "movie:extra", hashes, plan, 1, release.Resource{Type: "movie"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			waitForAllFlights(t, s)
+			if calls.Load() != test.wantCalls {
+				t.Fatalf("made %d provider requests, want %d", calls.Load(), test.wantCalls)
+			}
+		})
+	}
+}
+
+func TestVisitorExtraChecksRememberAllDebridMisses(t *testing.T) {
+	ctx, s, _ := testService(t)
+	c := configureDebrid(t, ctx, s)
+	hashes := syntheticHashes(3)
+	generation, err := s.DB.Availability.AIOCacheGeneration(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Availability.SaveSharedAvailability(ctx, "alldebrid", model.AIOAvailability{
+		Hash: hashes[0], Cached: true, CheckedAt: time.Now().Add(-time.Minute), Shareable: true, Generation: generation,
+		Files: []model.AIOFile{{Path: "Example.Movie.2021.mkv", Size: 100}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	account := newAllDebridAccount()
+	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) { account.serve(w, r) })
+	for range 2 {
+		visitor := &PublicInstallation{Services: map[string]string{"alldebrid": "synthetic-key"}}
+		plan, err := s.Debrid.planAvailability(ctx, c, hashes, visitor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.extraChecks = 50
+		if _, _, err := s.Debrid.limitedAvailabilityWithErrors(ctx, c, "movie:misses", hashes, plan, 1, release.Resource{Type: "movie"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		waitForAllFlights(t, s)
+		if account.uploads.Load() != 2 || account.left() != 0 {
+			t.Fatal("the same misses were checked again, or left in the account", account.uploads.Load(), account.left())
+		}
+		clear(s.Debrid.refreshCooldown)
+	}
+}
+
+func TestVisitorExtraChecksContinueAfterTheTimeAllowed(t *testing.T) {
+	ctx, s, _ := testService(t)
+	c := configureDebrid(t, ctx, s)
+	c.ResponseSeconds = 1
+	hashes := syntheticHashes(4)
+	account := newAllDebridAccount()
+	account.ready = true
+	answered := make(chan struct{})
+	s.Providers = providerTest(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v4/magnet/upload" && account.uploads.Load() == 1 {
+			<-answered
+		}
+		account.serve(w, r)
+	})
+	visitor := &PublicInstallation{Services: map[string]string{"alldebrid": "synthetic-key"}}
+	states, serviceErrors, err := s.Debrid.publicAvailabilityWithErrors(ctx, c, "movie:late", hashes, visitor, 2)
+	close(answered)
+	if err != nil || len(serviceErrors) != 0 || len(states["alldebrid"]) != 1 {
+		t.Fatal("the response did not keep its only answer", states, serviceErrors, err)
+	}
+	waitForAllFlights(t, s)
+	known, err := s.DB.Availability.SharedAvailability(ctx, "alldebrid", hashes, time.Now().Add(-time.Minute))
+	if err != nil || len(known) != 3 {
+		t.Fatal("the extra checks did not continue where the response stopped", len(known), err)
+	}
+}

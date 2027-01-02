@@ -125,8 +125,12 @@ func (s *debridCache) cacheFlightTriggered(service, key, resource string, hashes
 				return
 			}
 		}
-		if err := s.acquireCapacity(ctx, &s.slots, "cache_jobs", true); err != nil {
-			f.err = err
+		if f.automatic {
+			f.err = s.acquireCapacity(ctx, &s.slots, "cache_jobs", true)
+		} else {
+			f.err = s.acquireCheckSlot(ctx, &s.slots, "cache_jobs", accountCheckSlot, false)
+		}
+		if f.err != nil {
 			return
 		}
 		defer s.slots.release()
@@ -484,7 +488,7 @@ func (s *debridCache) availabilityWithErrors(ctx context.Context, c model.AIOCon
 			return nil, nil, err
 		}
 		mergeAccountAvailability(out[service], service, items)
-		s.scheduleServiceAgingRefresh(ctx, service, key, resource, hashes, out[service], c, false, 0, trigger)
+		s.scheduleBackgroundChecks(ctx, service, key, resource, hashes, out[service], c, false, 0, 0, trigger)
 	}
 	return out, serviceErrors, nil
 }

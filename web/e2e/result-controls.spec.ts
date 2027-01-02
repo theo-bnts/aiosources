@@ -14,25 +14,27 @@ test('Stremio saves independent sorting priorities, optional limits and a timeou
   ).not.toBeChecked()
   for (const label of [
     'Maximum results',
-    'Maximum cached results',
+    'Cached results target',
+    'Extra checks after the response',
     'Stream response timeout (seconds)',
   ])
     await expect(editor.getByLabel(label, { exact: true })).toHaveValue('')
-  await expect(editor.getByLabel('Maximum cached results', { exact: true })).toHaveAttribute(
-    'placeholder',
-    'Instance default',
-  )
+  for (const label of ['Cached results target', 'Extra checks after the response'])
+    await expect(editor.getByLabel(label, { exact: true })).toHaveAttribute(
+      'placeholder',
+      'Instance default',
+    )
   await editor.getByLabel('Maximum results', { exact: true }).fill('80')
-  await editor.getByLabel('Maximum cached results', { exact: true }).fill('20')
+  await editor.getByLabel('Cached results target', { exact: true }).fill('20')
+  await editor.getByLabel('Extra checks after the response', { exact: true }).fill('0')
   await editor.getByLabel('Stream response timeout (seconds)', { exact: true }).fill('12')
   await editor.getByRole('switch', { name: 'Cached results only', exact: true }).check()
   await expect(
     editor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }),
   ).not.toBeChecked()
   await editor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }).check()
-  await expect(
-    editor.getByLabel('Stream response timeout (seconds)', { exact: true }),
-  ).toBeDisabled()
+  for (const label of ['Extra checks after the response', 'Stream response timeout (seconds)'])
+    await expect(editor.getByLabel(label, { exact: true })).toBeDisabled()
   await expect(editor.getByLabel('Maximum results', { exact: true })).toBeDisabled()
   await expect(editor.getByLabel('Maximum results', { exact: true })).toHaveValue('80')
   await editor.locator('summary', { hasText: /^Sorting$/ }).click()
@@ -71,6 +73,7 @@ test('Stremio saves independent sorting priorities, optional limits and a timeou
     skip_cache_check: true,
     max_results: 80,
     max_cached: 20,
+    extra_checks: 0,
     response_seconds: 12,
     sorting: [
       { field: 'cached', direction: 'desc' },
@@ -81,12 +84,15 @@ test('Stremio saves independent sorting priorities, optional limits and a timeou
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
   await editor.locator('summary', { hasText: /^Filters$/ }).click()
   await editor.getByRole('switch', { name: 'Cached results only', exact: true }).uncheck()
-  await expect(editor.getByLabel('Maximum cached results', { exact: true })).toBeDisabled()
+  await expect(editor.getByLabel('Cached results target', { exact: true })).toBeDisabled()
   await editor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }).uncheck()
   await expect(
     editor.getByLabel('Stream response timeout (seconds)', { exact: true }),
   ).toBeEnabled()
-  await expect(editor.getByLabel('Maximum cached results', { exact: true })).toBeEnabled()
+  await expect(editor.getByLabel('Extra checks after the response', { exact: true })).toHaveValue(
+    '0',
+  )
+  await expect(editor.getByLabel('Cached results target', { exact: true })).toBeEnabled()
   await expect(editor.getByLabel('Maximum results', { exact: true })).toBeEnabled()
   await expect(editor.getByLabel('Maximum results', { exact: true })).toHaveValue('80')
 })
@@ -115,10 +121,18 @@ test('public Stremio and Torznab use the same optional controls without creating
   const context = await browser.newContext({ baseURL: server.origin })
   const visitor = await context.newPage()
   try {
-    for (const path of ['/public', '/public/torznab']) {
+    for (const [path, cachedLabel] of [
+      ['/public', 'Cached results target'],
+      ['/public/torznab', 'Maximum cached results'],
+    ]) {
       await visitor.goto(path)
       await visitor.locator('summary', { hasText: /^Filters$/ }).click()
       if (path === '/public') {
+        for (const label of [cachedLabel, 'Extra checks after the response'])
+          await expect(visitor.getByLabel(label, { exact: true })).toHaveAttribute(
+            'placeholder',
+            'Instance default',
+          )
         await expect(
           visitor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }),
         ).not.toBeChecked()
@@ -129,15 +143,16 @@ test('public Stremio and Torznab use the same optional controls without creating
         await expect(
           visitor.getByRole('switch', { name: 'Use saved cache checks only', exact: true }),
         ).toHaveCount(0)
-      for (const label of ['Maximum results', 'Maximum cached results'])
+      for (const label of ['Maximum results', cachedLabel]) {
         await expect(visitor.getByLabel(label, { exact: true })).toHaveValue('')
-      await expect(visitor.getByLabel('Maximum cached results', { exact: true })).toHaveAttribute(
-        'placeholder',
-        path === '/public' ? 'Instance default' : 'No limit',
-      )
+        await expect(visitor.getByLabel(label, { exact: true })).toHaveAttribute(
+          'placeholder',
+          'No limit',
+        )
+      }
       await visitor.getByRole('switch', { name: 'Cached results only', exact: true }).check()
       await expect(visitor.getByLabel('Maximum results', { exact: true })).toBeDisabled()
-      await expect(visitor.getByLabel('Maximum cached results', { exact: true })).toBeEnabled()
+      await expect(visitor.getByLabel(cachedLabel, { exact: true })).toBeEnabled()
       await visitor.locator('summary', { hasText: /^Sorting$/ }).click()
       await visitor.getByLabel('Sort by', { exact: true }).selectOption('size')
       await expect(
@@ -200,7 +215,8 @@ test('reverting Stremio result controls restores the saved state without an unne
   await editor.getByRole('switch', { name: 'Cached results only', exact: true }).uncheck()
   for (const label of [
     'Maximum results',
-    'Maximum cached results',
+    'Cached results target',
+    'Extra checks after the response',
     'Stream response timeout (seconds)',
   ]) {
     await editor.getByLabel(label, { exact: true }).fill('20')

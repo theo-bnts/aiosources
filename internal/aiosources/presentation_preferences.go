@@ -67,7 +67,7 @@ func WithInstallationPreferences(token string, p model.StreamPreferences) (strin
 	if !model.ValidStreamPreferences(p) {
 		return "", model.ErrInvalid
 	}
-	advanced := len(p.Sources) > 0 || len(p.Services) > 0 || len(p.Types) > 0 || p.CachedOnly || p.SkipCacheCheck || p.HideErrors || !p.ResultPreferences.Empty()
+	advanced := len(p.Sources) > 0 || len(p.Services) > 0 || len(p.Types) > 0 || p.CachedOnly || p.SkipCacheCheck || p.HideErrors || p.ExtraChecks != nil || !p.ResultPreferences.Empty()
 	if !advanced {
 		if p.Mode == "" {
 			return token, nil

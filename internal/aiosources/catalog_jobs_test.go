@@ -99,7 +99,7 @@ func TestInactiveServiceRejectsCacheAndPlayback(t *testing.T) {
 		if _, err := s.Debrid.cacheFlightTriggered("torbox", "key", "resource", nil, model.AIOConfig{}, "playback", false); !errors.Is(err, model.ErrConflict) {
 			t.Fatalf("cache admitted on inactive service: %v", err)
 		}
-		s.Debrid.launchAgingRefresh(t.Context(), "torbox", "key", "resource", []string{"hash"}, model.AIOConfig{CacheMinutes: 5}, false, "playback")
+		s.Debrid.launchBackgroundChecks(t.Context(), "torbox", "key", "resource", []string{"hash"}, model.AIOConfig{CacheMinutes: 5}, false, "playback")
 		s.Debrid.enqueueCleanup(t.Context(), "key", "hash")
 		if len(s.Debrid.flights) != 0 || len(s.Debrid.refreshActive) != 0 {
 			t.Fatal("inactive service started a refresh")

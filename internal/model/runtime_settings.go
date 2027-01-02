@@ -2,7 +2,10 @@ package model
 
 import "time"
 
-const MaxDownloadTicketMinutes = 60
+const (
+	MaxDownloadTicketMinutes = 60
+	MaxExtraChecks           = 1000
+)
 
 // Runtime sections have independent revisions: saving network timeouts cannot
 // overwrite a concurrent change to storage or Debrid capacity.
@@ -22,7 +25,7 @@ func RuntimeFields(section string) map[string]RuntimeField {
 	case "connections":
 		return map[string]RuntimeField{"stremio_seconds": {25, 1, 300}, "torznab_seconds": {25, 1, 300}, "catalog_seconds": {25, 1, 300}}
 	case "stremio":
-		return map[string]RuntimeField{"max_cached": {10, 0, 10000}}
+		return map[string]RuntimeField{"max_cached": {10, 0, 10000}, "extra_checks": {50, 0, MaxExtraChecks}}
 	case "history":
 		return map[string]RuntimeField{"days": {7, 1, 3650}, "cleanup_seconds": {30, 5, 3600}, "batch_size": {5000, 100, 20000}, "pass_seconds": {10, 1, 60}}
 	case "identification":

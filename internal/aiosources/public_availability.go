@@ -10,11 +10,11 @@ import (
 )
 
 func (s *debridCache) publicAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, visitor *PublicInstallation) (map[string]map[string]model.AIOAvailability, error) {
-	out, _, err := s.publicAvailabilityWithErrors(ctx, c, resource, hashes, visitor)
+	out, _, err := s.publicAvailabilityWithErrors(ctx, c, resource, hashes, visitor, 0)
 	return out, err
 }
 
-func (s *debridCache) publicAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, visitor *PublicInstallation) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
+func (s *debridCache) publicAvailabilityWithErrors(ctx context.Context, c model.AIOConfig, resource string, hashes []string, visitor *PublicInstallation, extra int) (map[string]map[string]model.AIOAvailability, map[string]string, error) {
 	hashes = append([]string{}, hashes...)
 	sort.Strings(hashes)
 	hashes = uniqueStrings(hashes)
@@ -35,7 +35,7 @@ func (s *debridCache) publicAvailabilityWithErrors(ctx context.Context, c model.
 		}
 		checks++
 		go func(service, key string) {
-			states, probeErr, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key, visitor.origin("playback"))
+			states, probeErr, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key, extra, visitor.origin("playback"))
 			results <- checkResult{service, states, probeErr, err}
 		}(provider.ID, key)
 	}
@@ -61,11 +61,11 @@ func (s *debridCache) publicAvailabilityWithErrors(ctx context.Context, c model.
 }
 
 func (s *debridCache) publicServiceAvailability(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key, trigger string) (map[string]model.AIOAvailability, error) {
-	states, _, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key, trigger)
+	states, _, err := s.publicServiceAvailabilityWithError(ctx, c, resource, hashes, service, key, 0, trigger)
 	return states, err
 }
 
-func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key, trigger string) (map[string]model.AIOAvailability, error, error) {
+func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key string, extra int, trigger string) (map[string]model.AIOAvailability, error, error) {
 	states := map[string]model.AIOAvailability{}
 	items, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
 	if err != nil {
@@ -81,7 +81,7 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 		}
 	}
 	if len(missing) == 0 {
-		s.scheduleServiceAgingRefresh(ctx, service, key, resource, hashes, states, c, true, 0, trigger)
+		s.scheduleBackgroundChecks(ctx, service, key, resource, hashes, states, c, true, 0, 0, trigger)
 		return states, nil, nil
 	}
 	var probeErr error
@@ -125,6 +125,10 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 	for _, a := range items {
 		states[a.Hash] = a
 	}
-	s.scheduleServiceAgingRefresh(ctx, service, key, resource, hashes, states, c, true, 0, trigger)
+	// Running out of time after some answers is not reported as an error.
+	if stremio.ServiceErrorCode(probeErr) != "" {
+		extra = 0
+	}
+	s.scheduleBackgroundChecks(ctx, service, key, resource, hashes, states, c, true, 0, extra, trigger)
 	return states, probeErr, nil
 }

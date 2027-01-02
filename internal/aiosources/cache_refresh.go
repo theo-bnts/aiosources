@@ -73,6 +73,21 @@ func collectAgingHashes(orderedHashes []string, states map[string]model.AIOAvail
 	return aging
 }
 
+// collectUncheckedHashes keeps the order of the results, so the releases listed
+// first are checked first.
+func collectUncheckedHashes(orderedHashes []string, states map[string]model.AIOAvailability, limit int) []string {
+	var unchecked []string
+	for _, hash := range orderedHashes {
+		if len(unchecked) >= limit {
+			break
+		}
+		if _, known := states[hash]; !known {
+			unchecked = append(unchecked, hash)
+		}
+	}
+	return unchecked
+}
+
 func (s *debridCache) scheduleAgingCacheRefresh(ctx context.Context, c model.AIOConfig, resource string, orderedHashes []string, availability map[string]map[string]model.AIOAvailability, visitor *PublicInstallation, maxCached int, trigger string) {
 	if !c.AutoCache || len(orderedHashes) == 0 || len(availability) == 0 || c.CacheMinutes <= 0 {
 		return
@@ -101,23 +116,31 @@ func (s *debridCache) scheduleAgingCacheRefresh(ctx context.Context, c model.AIO
 		if key == "" {
 			continue
 		}
-		s.launchAgingRefresh(ctx, service, key, resource, aging, c, public, trigger)
+		s.launchBackgroundChecks(ctx, service, key, resource, aging, c, public, trigger)
 	}
 }
 
-func (s *debridCache) scheduleServiceAgingRefresh(ctx context.Context, service, key, resource string, orderedHashes []string, states map[string]model.AIOAvailability, c model.AIOConfig, public bool, maxCached int, trigger string) {
-	if !c.AutoCache || key == "" || !canProactivelyRefresh(service, public) || c.CacheMinutes <= 0 {
+// scheduleBackgroundChecks keeps working once the response is ready. It renews
+// the cached results about to expire, then checks up to extra other releases on
+// the services whose observations help every later request.
+func (s *debridCache) scheduleBackgroundChecks(ctx context.Context, service, key, resource string, orderedHashes []string, states map[string]model.AIOAvailability, c model.AIOConfig, public bool, maxCached, extra int, trigger string) {
+	if key == "" || c.CacheMinutes <= 0 {
 		return
 	}
-	ttl := time.Duration(c.CacheMinutes) * time.Minute
-	aging := collectAgingHashes(orderedHashes, states, time.Now(), ttl, maxCached)
-	if len(aging) == 0 {
+	var hashes []string
+	if c.AutoCache && canProactivelyRefresh(service, public) {
+		hashes = collectAgingHashes(orderedHashes, states, time.Now(), time.Duration(c.CacheMinutes)*time.Minute, maxCached)
+	}
+	if model.CatalogCacheService(service) {
+		hashes = append(hashes, collectUncheckedHashes(orderedHashes, states, extra)...)
+	}
+	if len(hashes) == 0 {
 		return
 	}
-	s.launchAgingRefresh(ctx, service, key, resource, aging, c, public, trigger)
+	s.launchBackgroundChecks(ctx, service, key, resource, hashes, c, public, trigger)
 }
 
-func (s *debridCache) launchAgingRefresh(ctx context.Context, service, key, resource string, aging []string, c model.AIOConfig, public bool, trigger string) {
+func (s *debridCache) launchBackgroundChecks(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig, public bool, trigger string) {
 	ttl := time.Duration(c.CacheMinutes) * time.Minute
 	now := time.Now()
 	scope := "shared"
@@ -142,9 +165,9 @@ func (s *debridCache) launchAgingRefresh(ctx context.Context, service, key, reso
 			}
 		}
 	}
-	selected := make([]string, 0, len(aging))
-	refreshKeys := make([]string, 0, len(aging))
-	for _, hash := range aging {
+	selected := make([]string, 0, len(hashes))
+	refreshKeys := make([]string, 0, len(hashes))
+	for _, hash := range hashes {
 		rk := scope + ":" + service + ":" + hash
 		if s.refreshActive[rk] || now.Before(s.refreshCooldown[rk]) {
 			continue
@@ -166,9 +189,9 @@ func (s *debridCache) launchAgingRefresh(ctx context.Context, service, key, reso
 	}
 	// The check outlives its caller but keeps using that person's route.
 	flightCtx, cancel := context.WithCancel(outbound.WithActor(s.ctx, outbound.ActorFrom(ctx)))
-	f := &flight{done: make(chan struct{}), cancel: cancel, warm: true}
+	f := &flight{done: make(chan struct{}), cancel: cancel, warm: true, backgroundSlot: accountCheckSlot}
 	if public {
-		f.publicRefreshService = service
+		f.backgroundSlot = publicCheckSlot(service)
 	}
 	s.flights[identity] = f
 	release := s.detachLocked()
@@ -184,12 +207,13 @@ func (s *debridCache) launchAgingRefresh(ctx context.Context, service, key, reso
 		defer func() { keyCopy = "" }()
 		defer func() {
 			cooldownUntil := time.Now().Add(refreshCooldownDuration(ttl))
-			canceled := flightCtx.Err() != nil
+			// Checks that gave up their slot or never had one can start again.
+			skipped := flightCtx.Err() != nil || errors.Is(f.err, model.ErrBusy)
 			f.finish()
 			s.mu.Lock()
 			for _, rk := range refreshKeys {
 				delete(s.refreshActive, rk)
-				if !canceled && s.refreshCooldown != nil {
+				if !skipped && s.refreshCooldown != nil {
 					s.refreshCooldown[rk] = cooldownUntil
 				}
 			}
@@ -214,7 +238,7 @@ func (s *debridCache) launchAgingRefresh(ctx context.Context, service, key, reso
 }
 
 func (s *debridCache) refreshAccountAvailability(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig, trigger string) (checkResult error) {
-	if err := s.acquireCapacity(ctx, &s.slots, "cache_jobs", true); err != nil {
+	if err := s.acquireCheckSlot(ctx, &s.slots, "cache_jobs", accountCheckSlot, true); err != nil {
 		return err
 	}
 	defer s.slots.release()
@@ -273,7 +297,7 @@ func (s *debridCache) refreshAccountAvailability(ctx context.Context, service, k
 			batch := todo[start:min(len(todo), start+100)]
 			results, e := s.checkProviderAvailability(ctx, service, key, batch, false)
 			saved := 0
-			if len(results) > 0 && (ctx.Err() == nil || errors.Is(ctx.Err(), context.DeadlineExceeded)) {
+			if len(results) > 0 {
 				saveCtx, saveCancel := context.WithCancel(ctx)
 				if ctx.Err() != nil {
 					saveCancel()

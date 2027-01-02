@@ -123,11 +123,15 @@ func (s *debridCache) checkProviderAvailability(ctx context.Context, service, ke
 	return s.Providers.Check(ctx, service, key, hashes)
 }
 
-func (s *debridCache) preemptPublicRefresh(service string) {
+const accountCheckSlot = "account"
+
+func publicCheckSlot(service string) string { return "public:" + service }
+
+func (s *debridCache) preemptBackgroundChecks(slot string) {
 	var cancels []context.CancelFunc
 	s.mu.Lock()
 	for _, f := range s.flights {
-		if f.publicRefreshService == service && f.cancel != nil {
+		if f.backgroundSlot == slot && f.cancel != nil {
 			cancels = append(cancels, f.cancel)
 		}
 	}
@@ -137,21 +141,24 @@ func (s *debridCache) preemptPublicRefresh(service string) {
 	}
 }
 
-func (s *debridCache) acquirePublicProbe(ctx context.Context, service string, gate *capacityGate, background bool) error {
-	if background {
-		return s.acquireCapacity(ctx, gate, "public_checks", false)
-	}
-	err := s.acquireCapacity(ctx, gate, "public_checks", false)
-	if err == nil || !errors.Is(err, model.ErrBusy) {
+// acquireCheckSlot gives a request the slot of background checks when none is
+// free. Those never wait for one: the next request schedules them again.
+func (s *debridCache) acquireCheckSlot(ctx context.Context, gate *capacityGate, key, slot string, background bool) error {
+	err := s.acquireCapacity(ctx, gate, key, false)
+	if background || !errors.Is(err, model.ErrBusy) {
 		return err
 	}
-	s.preemptPublicRefresh(service)
-	return s.acquireCapacity(ctx, gate, "public_checks", true)
+	s.preemptBackgroundChecks(slot)
+	return s.acquireCapacity(ctx, gate, key, true)
 }
 
 func (s *debridCache) checkPublicService(ctx context.Context, service, key, resource string, hashes []string, trigger string) ([]model.AIOAvailability, error) {
+	return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, time.Time{}, false, trigger)
+}
+
+func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time, background bool, trigger string) ([]model.AIOAvailability, error) {
 	if service != "alldebrid" {
-		return s.checkPublicServiceWithOptions(ctx, service, key, resource, hashes, time.Time{}, false, trigger)
+		return s.runPublicCheck(ctx, service, key, resource, hashes, freshAfter, background, trigger)
 	}
 	recent, todo, err := s.visitorMisses(ctx, key, hashes)
 	if err != nil {
@@ -165,7 +172,7 @@ func (s *debridCache) checkPublicService(ctx context.Context, service, key, reso
 	if len(todo) == 0 {
 		return recent, nil
 	}
-	observed, err := s.checkPublicServiceWithOptions(ctx, service, key, resource, todo, time.Time{}, false, trigger)
+	observed, err := s.runPublicCheck(ctx, service, key, resource, todo, freshAfter, background, trigger)
 	for _, item := range observed {
 		if !item.Cached {
 			s.rememberVisitorMiss(key, item)
@@ -174,7 +181,7 @@ func (s *debridCache) checkPublicService(ctx context.Context, service, key, reso
 	return append(recent, observed...), err
 }
 
-func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time, background bool, trigger string) (observed []model.AIOAvailability, checkErr error) {
+func (s *debridCache) runPublicCheck(ctx context.Context, service, key, resource string, hashes []string, freshAfter time.Time, background bool, trigger string) (observed []model.AIOAvailability, checkErr error) {
 	if !model.IsDebridService(service) {
 		return nil, model.ErrInvalid
 	}
@@ -188,7 +195,7 @@ func (s *debridCache) checkPublicServiceWithOptions(ctx context.Context, service
 		s.publicProbes[service] = gate
 	}
 	s.mu.Unlock()
-	if err := s.acquirePublicProbe(ctx, service, gate, background); err != nil {
+	if err := s.acquireCheckSlot(ctx, gate, "public_checks", publicCheckSlot(service), background); err != nil {
 		return nil, err
 	}
 	defer gate.release()

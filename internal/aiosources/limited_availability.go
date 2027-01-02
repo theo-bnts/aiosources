@@ -20,6 +20,8 @@ type availabilityPlan struct {
 	// trigger names who asked, for the operation history.
 	trigger string
 	choices fileChoices
+	// extraChecks is how many more releases each service checks afterwards.
+	extraChecks int
 }
 
 // fileChoices remembers the files chosen for one request, which always asks for
@@ -297,7 +299,11 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 					serviceErrors[service] = code
 				}
 			}
-			s.scheduleServiceAgingRefresh(ctx, service, key, resource, unique, p.states[service], c, p.public, target, p.trigger)
+			extra := p.extraChecks
+			if serviceErrors[service] != "" {
+				extra = 0
+			}
+			s.scheduleBackgroundChecks(ctx, service, key, resource, unique, p.states[service], c, p.public, target, extra, p.trigger)
 		}
 	}
 	return p.states, serviceErrors, nil

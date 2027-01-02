@@ -97,6 +97,23 @@ test('hiding Stremio error messages encodes in versioned URLs while visible erro
   assert.equal(decoded.hide_errors, true)
 })
 
+test('no extra checks is a choice of the link, while an empty field follows the instance', () => {
+  const link = '/stremio/opaque-token/manifest.json'
+  const language = { language: 'en', mode: 'all' } as const
+  assert.equal(
+    preferenceManifest(link, language, { extra_checks: undefined }),
+    '/stremio/opaque-token~en~all/manifest.json',
+  )
+  const stopped = preferenceManifest(link, language, { extra_checks: 0 })
+  const decoded = JSON.parse(
+    Buffer.from(stopped.split('~v1~')[1].split('/')[0], 'base64url').toString(),
+  )
+  assert.equal(decoded.extra_checks, 0)
+  assert.equal(preferenceManifestError(stopped, { extra_checks: 0 }), null)
+  for (const extra_checks of [-1, 1.5, 1001])
+    assert.match(preferenceManifestError(stopped, { extra_checks }) ?? '', /between 0 and 1,000/)
+})
+
 test('language normalization rejects invalid codes and modes before building manifest links', () => {
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,

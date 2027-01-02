@@ -3,6 +3,8 @@ import {
   resolvedLanguage,
   type LanguagePreferences,
 } from './language-preferences.ts'
+import { runtimeFields } from './contracts.generated.ts'
+import { isWholeNumberString, number } from './format.ts'
 import {
   encodeBase64URL,
   resultPreferences,
@@ -17,7 +19,7 @@ export type InstallationOptions = ResultPreferences & {
   cached_only?: boolean
   skip_cache_check?: boolean
   hide_errors?: boolean
-  max_cached?: number
+  extra_checks?: number
 }
 
 // Keep generated links within the same bounded contract as the server.
@@ -29,6 +31,12 @@ export function preferenceManifestError(
   if ((options.sources?.length ?? 0) > 100) return 'Select up to 100 sources, or use All sources.'
   const prefErr = resultPreferencesError(options, 60)
   if (prefErr) return prefErr
+  const maxExtra = runtimeFields.stremio.extra_checks[1]
+  if (
+    options.extra_checks !== undefined &&
+    !isWholeNumberString(String(options.extra_checks), 0, maxExtra)
+  )
+    return `Enter a number of extra checks between 0 and ${number(maxExtra)}.`
   if (
     language &&
     new TextEncoder().encode(
@@ -59,7 +67,7 @@ export function preferenceManifest(
       options.cached_only ||
       options.skip_cache_check ||
       options.hide_errors ||
-      options.max_cached ||
+      options.extra_checks !== undefined ||
       Object.keys(resultPreferences(options)).length)
   ) {
     const preferences = { language, mode, ...options }

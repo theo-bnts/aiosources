@@ -20,6 +20,8 @@ type StreamPreferences struct {
 	CachedOnly     bool     `json:"cached_only,omitempty"`
 	SkipCacheCheck bool     `json:"skip_cache_check,omitempty"`
 	HideErrors     bool     `json:"hide_errors,omitempty"`
+	// ExtraChecks is unset to follow the instance: zero stops at the response.
+	ExtraChecks *int `json:"extra_checks,omitempty"`
 }
 
 var sourceIdentifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -71,6 +73,9 @@ func validPlaybackPreferences(p StreamPreferences, seeders bool) bool {
 		validSort = p.ResultPreferences.ValidForCatalog(true)
 	}
 	if !validSort || p.ResponseSeconds > 60 || len(p.Sources) > 1000 || len(p.Services) > len(DebridServices())+1 || len(p.Types) > 3 {
+		return false
+	}
+	if p.ExtraChecks != nil && (*p.ExtraChecks < 0 || *p.ExtraChecks > MaxExtraChecks) {
 		return false
 	}
 	if p.Language == "" && slices.ContainsFunc(p.Sorting, func(rule ResultSort) bool { return rule.Field == "language" }) {

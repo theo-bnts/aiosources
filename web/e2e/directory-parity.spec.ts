@@ -279,7 +279,7 @@ test('saved connection summaries expose the same applied controls and credential
     [
       '/addon/settings',
       'Configured Stremio',
-      'Up to 80 results · Cache target: 20',
+      'Up to 80 results · Cached results target: 20',
       'Stream response timeout',
     ],
     ['/torznab', 'Configured Torznab', 'Up to 80 results', 'Response timeout'],

@@ -152,12 +152,21 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 	if preferences.ResponseSeconds > 0 {
 		c.ResponseSeconds = preferences.ResponseSeconds
 	}
-	if preferences.MaxCached == 0 {
-		defaultMaxCached, err := s.DB.Runtime.RuntimeValue(ctx, "stremio", "max_cached")
+	// The instance target only ends the checks. Cached results only shows every
+	// known one, unless the connection sets its own limit.
+	target := preferences.MaxCached
+	if target == 0 {
+		target, err = s.DB.Runtime.RuntimeValue(ctx, "stremio", "max_cached")
 		if err != nil {
 			return nil, err
 		}
-		preferences.MaxCached = defaultMaxCached
+	}
+	if preferences.ExtraChecks == nil {
+		instance, err := s.DB.Runtime.RuntimeValue(ctx, "stremio", "extra_checks")
+		if err != nil {
+			return nil, err
+		}
+		preferences.ExtraChecks = &instance
 	}
 	var availability map[string]map[string]model.AIOAvailability
 	// Filter before availability checks, so an unselected service is never
@@ -183,7 +192,7 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 	}
 	var plan *availabilityPlan
 	choices := fileChoices{}
-	if preferences.SkipCacheCheck || preferences.MaxResults > 0 || preferences.MaxCached > 0 || slices.ContainsFunc(preferences.Sorting, func(rule model.ResultSort) bool { return rule.Field == "cached" }) {
+	if preferences.SkipCacheCheck || preferences.MaxResults > 0 || target > 0 || slices.ContainsFunc(preferences.Sorting, func(rule model.ResultSort) bool { return rule.Field == "cached" }) {
 		plan, err = s.cache.planAvailability(ctx, c, hashes, filtered)
 		if err != nil {
 			return nil, err
@@ -221,7 +230,8 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 				serviceErrors[service] = code
 			}
 		}
-	} else if preferences.MaxCached > 0 {
+	} else if target > 0 {
+		plan.extraChecks = *preferences.ExtraChecks
 		allowNoFiles := map[string]bool{}
 		for _, rec := range eligible {
 			tracker, configured := c.Trackers[rec.Provider]
@@ -231,9 +241,9 @@ func (s *playbackService) streams(ctx context.Context, base, token, mediaType, i
 				allowNoFiles[rec.Hash] = true
 			}
 		}
-		availability, serviceErrors, err = s.cache.limitedAvailabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, plan, preferences.MaxCached, r, allowNoFiles)
+		availability, serviceErrors, err = s.cache.limitedAvailabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, plan, target, r, allowNoFiles)
 	} else if filtered != nil {
-		availability, serviceErrors, err = s.cache.publicAvailabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, filtered)
+		availability, serviceErrors, err = s.cache.publicAvailabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, filtered, *preferences.ExtraChecks)
 	} else {
 		availability, serviceErrors, err = s.cache.availabilityWithErrors(ctx, c, stremio.ResourceKey(r, rows), hashes, "playback")
 	}

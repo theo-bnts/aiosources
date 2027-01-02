@@ -83,6 +83,22 @@ func TestHideErrorsPreferenceRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStoppingAtTheResponseSurvivesTheLink(t *testing.T) {
+	none := 0
+	stopped := model.StreamPreferences{Mode: "all", ExtraChecks: &none}
+	encoded, err := WithInstallationPreferences("tok", stopped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, prefs, err := InstallationPreferences(encoded)
+	if err != nil || prefs.ExtraChecks == nil || *prefs.ExtraChecks != 0 {
+		t.Fatalf("a link without extra checks follows the instance: %q %+v %v", encoded, prefs, err)
+	}
+	if stremio.InstallationManifest(model.StreamPreferences{Mode: "all"})["id"] == stremio.InstallationManifest(stopped)["id"] {
+		t.Fatal("expected a distinct manifest id")
+	}
+}
+
 func TestObserveIgnoresPerItemAndCancelledErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -172,8 +172,10 @@ export function connectionSummary(
   } else {
     if (value?.max_results) limits.push(`Up to ${number(value.max_results)} results`)
     if (stremio && !language?.skip_cache_check && value?.max_cached)
-      limits.push(`Cache target: ${number(value.max_cached)}`)
+      limits.push(`Cached results target: ${number(value.max_cached)}`)
   }
+  if (stremio && !language?.skip_cache_check && language?.extra_checks !== undefined)
+    limits.push(`Extra checks: ${number(language.extra_checks)}`)
   return {
     filters: filters.join(' · ') || 'All results',
     sorting: value?.sorting
