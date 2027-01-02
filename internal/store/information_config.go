@@ -209,11 +209,12 @@ const restartMatchingSQL = `UPDATE aiosources.aio_state SET metadata_generation=
  matching_policy=(SELECT values FROM aiosources.runtime_settings WHERE section='matching')`
 
 // ApplyMatchingPolicy queues the automatic identifications made with other
-// thresholds than the saved ones. Manual reviews remain authoritative.
+// thresholds than the saved ones. A batch that still decides with the previous
+// ones is not saved, since its torrents are queued again. Manual reviews remain
+// authoritative.
 func (s *Store) ApplyMatchingPolicy(ctx context.Context) error {
 	err := postgres.Retry(ctx, postgres.DefaultRetryAttempts, func() error {
 		return postgres.WithTx(ctx, s.workerPool(), "apply identification policy", func(tx pgx.Tx) error {
-			// Wait for the running batch: it may still decide with the previous thresholds.
 			if _, err := tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 				return postgres.Wrap("lock identification policy", err)
 			}

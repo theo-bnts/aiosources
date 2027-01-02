@@ -111,7 +111,7 @@ type AIORecord struct {
 	ReviewedEpisode             bool                `json:"reviewed_episode,omitempty"`
 	Normalized                  string              `json:"-"`
 	QueueVersion                int64               `json:"-"`
-	CandidateGeneration         int64               `json:"-"`
+	ReviewRevision              int64               `json:"-"`
 	Provider                    string              `json:"provider"`
 	SourceID                    string              `json:"source_id"`
 	Title                       string              `json:"title"`
@@ -132,7 +132,7 @@ type AIORecord struct {
 
 // Eligibility belongs in candidate discovery, before the bounded safety cap.
 // Otherwise impossible homonyms can hide the one year-compatible work.
-// CandidateSearch looks up candidates in the current publication snapshot.
+// CandidateSearch looks up candidates in the snapshot of the current search.
 // The boolean reports whether more candidates exist than could be returned.
 type CandidateSearch func(AIOCandidateFilter) ([]AIOWork, bool, error)
 

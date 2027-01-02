@@ -78,46 +78,19 @@ func TestMatchingPolicyIsFencedWithPublicationAndBypassesStaleRuntimeSnapshots(t
 		t.Fatal(err)
 	}
 	rows, _ := db.AIOMatchBatch(ctx, 10)
-	entered, release := make(chan struct{}), make(chan struct{})
-	released := false
-	defer func() {
-		if !released {
-			close(release)
+	results, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
+		policy, _ := peer.Runtime.RuntimeSection(ctx, "matching")
+		policy.Values["minimum_similarity"] = 100
+		if err := peer.Runtime.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
+			t.Error(err)
 		}
-	}()
-	finished := make(chan error, 1)
-	go func() {
-		_, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
-			close(entered)
-			<-release
-			return model.AIOMatchResult{Record: r, Status: "unmatched", Reason: "test"}, nil
-		})
-		finished <- err
-	}()
-	select {
-	case <-entered:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	policy, _ := peer.Runtime.RuntimeSection(ctx, "matching")
-	policy.Values["minimum_similarity"] = 100
-	if err := peer.Runtime.UpdateRuntimeSection(ctx, "matching", policy); err != nil {
-		t.Fatal(err)
-	}
-	applied := make(chan error, 1)
-	go func() { applied <- peer.ApplyMatchingPolicy(ctx) }()
-	select {
-	case err := <-applied:
-		t.Fatal("policy bypassed publication fence", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-	close(release)
-	released = true
-	if err := <-finished; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-applied; err != nil {
-		t.Fatal(err)
+		if err := peer.ApplyMatchingPolicy(ctx); err != nil {
+			t.Error(err)
+		}
+		return model.AIOMatchResult{Record: r, Status: "unmatched", Reason: "test"}, nil
+	})
+	if err != nil || len(results) != 0 {
+		t.Fatal("a decision with the previous policy was published", results, err)
 	}
 	rows, _ = db.AIOMatchBatch(ctx, 10)
 	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {

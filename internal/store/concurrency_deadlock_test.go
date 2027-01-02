@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
 func TestTorrentsOccurrenceIDNonUniqueAllowsKeyShare(t *testing.T) {
@@ -498,20 +501,41 @@ func TestSourceRemovalAndIdentificationWaitForEachOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	removal := make(chan error, 1)
-	attempts := 0
-	_, err = db.MatchAIOBatch(ctx, rows[:1], func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
-		if attempts++; attempts == 1 {
-			go func() { removal <- db.DeleteSourceData(ctx, "removed", nil) }()
-			// The batch holds its first locks: publish once the removal waits for one.
-			waitForStorageLock(t, ctx, db, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock')`)
-		}
+	found, generation, err := db.searchAIOMatches(ctx, rows[:1], func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 		return model.AIOMatchResult{Record: r, Status: "unmatched", Reason: "fixture"}, nil
 	})
-	if err != nil || attempts != 1 {
-		t.Errorf("identification stopped or started again: %d attempts, %v", attempts, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err = <-removal; err != nil {
+	// A catalog update makes both wait, one after the other, and then meet.
+	update, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(update)
+	if _, err = update.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	waiting := func(count int) {
+		t.Helper()
+		waitForStorageLock(t, ctx, db, `SELECT count(*)=$1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`, count)
+	}
+	identified, removed := make(chan error, 1), make(chan error, 1)
+	go func() {
+		// Without the attempts of MatchAIOBatch, which would hide a mutual blocking.
+		identified <- postgres.WithTx(ctx, db.pool, "identification", func(tx pgx.Tx) error {
+			_, err := saveAIOMatches(ctx, tx, found, generation)
+			return err
+		})
+	}()
+	waiting(1)
+	go func() { removed <- db.DeleteSourceData(ctx, "removed", nil) }()
+	waiting(2)
+	postgres.Rollback(update)
+	if err = <-identified; err != nil {
+		t.Error("identification failed:", err)
+	}
+	if err = <-removed; err != nil {
 		t.Error("source removal failed:", err)
 	}
 	var sources []string

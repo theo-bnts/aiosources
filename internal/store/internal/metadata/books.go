@@ -376,6 +376,9 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 		if err = queueOpenLibraryAliases(ctx, tx, accepted); err != nil {
 			return delta, 0, 0, err
 		}
+		if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
+			return delta, 0, 0, err
+		}
 	}
 	return delta, nw + ne + na, skipped, nil
 }

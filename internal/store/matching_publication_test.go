@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
-	"errors"
+	"maps"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/theo-bnts/aiosources/internal/books"
+	"github.com/theo-bnts/aiosources/internal/matching"
 	"github.com/theo-bnts/aiosources/internal/model"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
@@ -188,10 +190,10 @@ func TestAIOMatchBatchSeasonRequestsAreAtomicAndRejectStaleWork(t *testing.T) {
 	}
 	stale := findVideoWorks(t, ctx, db, "example series")[0]
 	stale.Revision++
-	if _, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
+	if results, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, _ model.CandidateSearch) (model.AIOMatchResult, error) {
 		return model.AIOMatchResult{Record: r, Status: "matched", Work: &stale}, nil
-	}); !errors.Is(err, model.ErrConflict) {
-		t.Fatal("stale metadata was published", err)
+	}); err != nil || len(results) != 0 {
+		t.Fatal("stale metadata was published", results, err)
 	}
 	if _, err := db.MatchAIOBatch(ctx, rows, decide); err != nil {
 		t.Fatal(err)
@@ -199,6 +201,177 @@ func TestAIOMatchBatchSeasonRequestsAreAtomicAndRejectStaleWork(t *testing.T) {
 	jobs, err := db.Metadata.Videos.AIOMetadataJobs(ctx)
 	if err != nil || len(jobs) != 1 || jobs[0].ID != "202" {
 		t.Fatal("required episode fetch was lost", jobs, err)
+	}
+}
+
+// identifyDuring identifies the queued torrents and makes a change while their
+// search is in progress. It returns the work of each torrent that left the queue.
+func identifyDuring(t *testing.T, ctx context.Context, db *Store, change func()) map[string]string {
+	t.Helper()
+	rows, err := db.AIOMatchBatch(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	searching := false
+	results, err := db.MatchAIOBatch(ctx, rows, func(r model.AIORecord, find model.CandidateSearch) (model.AIOMatchResult, error) {
+		if !searching {
+			searching = true
+			change()
+		}
+		return matching.Decide(r, find)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled := map[string]string{}
+	for _, result := range results {
+		settled[result.Record.SourceID] = ""
+		if result.Work != nil {
+			settled[result.Record.SourceID] = result.Work.TMDB + result.Work.OpenLibrary
+		}
+	}
+	return settled
+}
+
+func saveFilm(t *testing.T, ctx context.Context, db *Store, id string, titles ...string) {
+	t.Helper()
+	normalized := []string{}
+	for _, title := range titles {
+		normalized = append(normalized, model.NormalizeTitle(title))
+	}
+	if err := db.Metadata.Videos.SaveAIOWork(ctx, model.AIOWork{Type: "movie", TMDB: id, Titles: titles, Years: []int{2021}}, normalized); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIdentificationNeverDelaysACatalogNorMissesIt(t *testing.T) {
+	parent, db := sharingDatabase(t)
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	publishSharingRow(t, ctx, db, "source", "orchard", `{"title":"Amber.Orchard.2021.1080p"}`, nil)
+	publishSharingRow(t, ctx, db, "source", "almanac", `{"title":"Azure.Almanac.2021.1080p"}`, nil)
+	for _, pass := range []struct {
+		name, id, title string
+		want            map[string]string
+	}{
+		{"no torrent had a match that the catalog could see", "101", "Amber Orchard", map[string]string{}},
+		{"the catalog queued again the torrent of its film", "102", "Azure Almanac", map[string]string{"orchard": "101"}},
+		{"another film concerns no torrent", "103", "Unrelated Story", map[string]string{"almanac": "102"}},
+	} {
+		if settled := identifyDuring(t, ctx, db, func() { saveFilm(t, ctx, db, pass.id, pass.title) }); !maps.Equal(settled, pass.want) {
+			t.Fatalf("%s: %v left the queue, want %v", pass.name, settled, pass.want)
+		}
+	}
+	if rows, err := db.AIOMatchBatch(ctx, 100); err != nil || len(rows) != 0 {
+		t.Fatal("torrents are still queued", rows, err)
+	}
+}
+
+func TestBookExportIsNotMissedByTorrentsBeingIdentified(t *testing.T) {
+	parent, db := sharingDatabase(t)
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	export := func(snapshot string, records ...books.Record) {
+		t.Helper()
+		if _, err := db.Metadata.Books.BeginOpenLibrary(ctx, snapshot, "fixture"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Metadata.Books.SaveOpenLibraryBatch(ctx, snapshot, 0, 1, records); err != nil {
+			t.Fatal(err)
+		}
+	}
+	export("https://archive.example/first.gz")
+	if err := db.Metadata.Books.BookExportLoaded(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Metadata.Books.FinishOpenLibrary(ctx); err != nil {
+		t.Fatal(err)
+	}
+	publishSharingRow(t, ctx, db, "source", "orchard", `{"title":"Morgan Vale - The Amber Orchard.epub","media_type":"book"}`, nil)
+	settled := identifyDuring(t, ctx, db, func() {
+		export("https://archive.example/second.gz",
+			books.Record{Revision: 1, Author: &books.Author{ID: "OL1A", Name: "Morgan Vale", Aliases: []string{}}},
+			books.Record{Revision: 1, Work: &model.AIOWork{Type: "book", OpenLibrary: "OL1W", DisplayTitle: "The Amber Orchard", Years: []int{2021}, Book: model.BookInformation{AuthorKeys: []string{"OL1A"}}}})
+	})
+	if len(settled) != 0 {
+		t.Fatal("the torrent left the queue without the book saved meanwhile", settled)
+	}
+	if settled = identifyDuring(t, ctx, db, func() {}); settled["orchard"] != "OL1W" {
+		t.Fatal("the saved book was not found", settled)
+	}
+}
+
+func TestChangesMadeDuringIdentificationWin(t *testing.T) {
+	parent, db := sharingDatabase(t)
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	saveFilm(t, ctx, db, "101", "Amber Orchard")
+	saveFilm(t, ctx, db, "102", "Azure Almanac")
+	publishSharingRow(t, ctx, db, "source", "1", `{"title":"Amber.Orchard.2021.1080p"}`, nil)
+	if settled := identifyDuring(t, ctx, db, func() {
+		publishSharingRow(t, ctx, db, "source", "1", `{"title":"Azure.Almanac.2021.1080p"}`, nil)
+	}); len(settled) != 0 {
+		t.Fatal("the match of the former title was saved", settled)
+	}
+	if settled := identifyDuring(t, ctx, db, func() {}); settled["1"] != "102" {
+		t.Fatal("the new title was not identified", settled)
+	}
+	items, err := db.ListAIOMatchDiagnostics(ctx, model.ListOptions{})
+	if err != nil || len(items.Items) != 1 {
+		t.Fatal(items, err)
+	}
+	occurrence := items.Items[0].OccurrenceID
+	detail, err := db.AIOReviewDetail(ctx, occurrence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id) VALUES('source','1')`); err != nil {
+		t.Fatal(err)
+	}
+	if settled := identifyDuring(t, ctx, db, func() {
+		choice := findVideoWorks(t, ctx, db, "amber orchard")[0]
+		if err := db.SaveAIOReview(ctx, occurrence, model.AIOReviewInput{Fingerprint: detail.Record.Fingerprint, WorkID: choice.ID, WorkRevision: choice.Revision}); err != nil {
+			t.Fatal(err)
+		}
+		// The torrent left the queue, and the update of its film queues it again.
+		saveFilm(t, ctx, db, "101", "Amber Orchard", "Second Title")
+	}); len(settled) != 0 {
+		t.Fatal("an automatic match replaced the manual one", settled)
+	}
+	if settled := identifyDuring(t, ctx, db, func() {}); settled["1"] != "101" {
+		t.Fatal("the manual match was lost", settled)
+	}
+}
+
+func TestIdentificationLeavesTheQueueRowOfATorrentInUse(t *testing.T) {
+	ctx, db := sharingDatabase(t)
+	publishSharingRow(t, ctx, db, "source", "1", `{"title":"Example Film"}`, nil)
+	rows, err := db.AIOMatchBatch(ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, generation, err := db.searchAIOMatches(ctx, rows, matching.Decide)
+	if err != nil || len(found) != 1 {
+		t.Fatal(found, err)
+	}
+	review, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(review)
+	if _, err = review.Exec(ctx, `SET LOCAL lock_timeout='1s'; SELECT 1 FROM aiosources.torrents FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer postgres.Rollback(batch)
+	if settled, err := saveAIOMatches(ctx, batch, found, generation); err != nil || len(settled) != 0 {
+		t.Fatal("a torrent in use was identified", settled, err)
+	}
+	if _, err = review.Exec(ctx, `DELETE FROM aiosources.aio_match_queue`); err != nil {
+		t.Fatal("the batch kept the queue row of the torrent that it left", err)
 	}
 }
 

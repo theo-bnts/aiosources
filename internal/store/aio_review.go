@@ -167,8 +167,8 @@ func reviewedWorkArgs(review *model.AIOMatchReview) []any {
 	return []any{review.Type, review.TMDB, review.OpenLibrary, review.IGDB, review.MusicBrainz, review.SoftwareKey}
 }
 
-// Caller owns the metadata generation lock and the torrent row lock. A source
-// edit never silently carries a reviewed decision over to different evidence.
+// A source edit never silently carries a reviewed decision over to different
+// evidence.
 func reviewedAIOResult(ctx context.Context, tx pgx.Tx, record model.AIORecord, review *model.AIOMatchReview) (*model.AIOMatchResult, error) {
 	if review == nil || !review.Active {
 		return nil, nil

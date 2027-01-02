@@ -325,9 +325,6 @@ func (s *Books) ApplyBookChange(ctx context.Context, job BookChangeJob, record b
 	if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET works=works+$1,editions=editions+$2,authors=authors+$3 WHERE singleton`, delta[0], delta[1], delta[2]); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-		return err
-	}
 	if _, err = tx.Exec(ctx, `DELETE FROM aiosources.ol_change_jobs WHERE id=$1 AND version=$2`, job.ID, job.Version); err != nil {
 		return err
 	}
