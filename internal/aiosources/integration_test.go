@@ -82,6 +82,7 @@ func testService(t testing.TB) (context.Context, *Service, *pgx.Conn) {
 	// Existing fixtures exercise the complete catalog; selection scenarios opt
 	// into the production default and supply edition evidence explicitly.
 	c.OpenLibraryRelevantOnly = false
+	c.AutoSeeders = true
 	if err := db.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
 	}

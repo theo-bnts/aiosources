@@ -431,21 +431,6 @@ func TestCatalogSearchAcceptsSeedersSortingAndRejectsNonCatalogSeedersSorting(t 
 			}
 		}
 	}
-	if res := f.request("GET", "/api/catalog/"+workID+"/releases?sorting="+sortQuery, "", true, ""); res.Code != 200 {
-		t.Fatalf("catalog releases rejected seeders sort: %d %s", res.Code, res.Body)
-	}
-	if res := f.request("GET", "/api/catalog/torrents?q=API+Seeder&sorting="+sortQuery, "", true, ""); res.Code != 200 {
-		t.Fatalf("direct torrents rejected seeders sort: %d %s", res.Code, res.Body)
-	}
-	config, err := f.db.AIOConfig(f.ctx)
-	if err != nil || !config.AutoSeeders {
-		t.Fatal("expected automatic seeder checks by default", err)
-	}
-	config.AutoSeeders = false
-	data, _ := json.Marshal(config)
-	if res := f.request("PUT", "/api/aiosources/config", string(data), true, ""); res.Code != 204 {
-		t.Fatal("disable seeder checks", res.Code, res.Body)
-	}
 	for _, path := range []string{"/api/catalog/" + workID + "/releases?", "/api/catalog/torrents?q=API+Seeder&"} {
 		if res := f.request("GET", path+"skip_seeders=false", "", true, ""); res.Code != 200 || strings.Contains(res.Body.String(), `"seeders"`) {
 			t.Fatal("client overrode disabled checks", res.Code, res.Body)
@@ -456,5 +441,20 @@ func TestCatalogSearchAcceptsSeedersSortingAndRejectsNonCatalogSeedersSorting(t 
 		if res := f.request("GET", path+"confirm_seeders=true&sorting="+sortQuery, "", true, ""); res.Code != 200 || !strings.Contains(res.Body.String(), `"seeders"`) {
 			t.Fatal("confirmed sort", res.Code, res.Body)
 		}
+	}
+	config, err := f.db.AIOConfig(f.ctx)
+	if err != nil || config.AutoSeeders {
+		t.Fatal("expected seeder checks to be off by default", err)
+	}
+	config.AutoSeeders = true
+	data, _ := json.Marshal(config)
+	if res := f.request("PUT", "/api/aiosources/config", string(data), true, ""); res.Code != 204 {
+		t.Fatal("enable seeder checks", res.Code, res.Body)
+	}
+	if res := f.request("GET", "/api/catalog/"+workID+"/releases?sorting="+sortQuery, "", true, ""); res.Code != 200 {
+		t.Fatalf("catalog releases rejected seeders sort: %d %s", res.Code, res.Body)
+	}
+	if res := f.request("GET", "/api/catalog/torrents?q=API+Seeder&sorting="+sortQuery, "", true, ""); res.Code != 200 {
+		t.Fatalf("direct torrents rejected seeders sort: %d %s", res.Code, res.Body)
 	}
 }

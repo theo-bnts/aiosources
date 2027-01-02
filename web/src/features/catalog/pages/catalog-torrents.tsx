@@ -2,7 +2,7 @@ import { FiltersDisclosure } from '@/components/filters-disclosure'
 import { catalogQueryKey } from '@/lib/query-keys'
 import { useProviders } from '@/lib/use-shared-queries'
 import { useMemo, useRef } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import {
   CaretDoubleLeftIcon,
@@ -23,6 +23,7 @@ import { useViewSearchParams } from '@/lib/use-view-search-params'
 import { useURLPagination } from '@/lib/pagination'
 import { browserLanguage } from '@/lib/language-preferences'
 import { readResponseSeconds, readResultSorting } from '@/lib/result-preferences'
+import { keepReleasePage } from '@/features/catalog/lib/catalog-availability'
 import { useCatalogAvailabilityStream } from '@/features/catalog/lib/use-catalog-availability'
 import type { CatalogRelease } from '@/features/catalog/lib/catalog-search-types'
 import type { Page } from '@/lib/types'
@@ -90,7 +91,7 @@ export function CatalogTorrentsPage() {
     enabled: q.trim().length >= 2 && !seederSort.blocked,
     queryFn: ({ signal }) =>
       catalogAPI<Page<CatalogRelease>>(`/catalog/torrents?${queryParams}`, visitor, { signal }),
-    placeholderData: seederSort.skipSeeders ? undefined : keepPreviousData,
+    placeholderData: (previous) => keepReleasePage(previous, seederSort.skipSeeders),
   })
   const { items: resolvedItems, serviceErrors } = useCatalogAvailabilityStream({
     workID: 'torrents',

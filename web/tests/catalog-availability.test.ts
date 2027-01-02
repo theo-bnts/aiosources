@@ -7,6 +7,7 @@ import {
   finalizeCheckingSeederOverrides,
   finalizeReleasePageChecking,
   findCheckingAvailabilityItems,
+  keepReleasePage,
   mergeAvailabilityOverrides,
   mergeSeederOverrides,
   patchReleasePageAvailability,
@@ -175,4 +176,15 @@ test('seeder-only checking items set skip_availability and stream/finalize indep
   assert.ok(finalizedPage?.items)
   assert.deepEqual(finalizedPage.items[0].seeders, { state: 'known', seeders: 12 })
   assert.deepEqual(finalizedPage.items[1].seeders, { state: 'unknown' })
+})
+
+test('keepReleasePage drops a page with seeder counts only when checks are off', () => {
+  const plain = { items: sampleReleases, total: sampleReleases.length, limit: 50, offset: 0 }
+  const counted = {
+    ...plain,
+    items: [{ ...sampleReleases[0], seeders: { state: 'known' as const, seeders: 12 } }],
+  }
+  assert.equal(keepReleasePage(plain, true), plain)
+  assert.equal(keepReleasePage(counted, true), undefined)
+  assert.equal(keepReleasePage(counted, false), counted)
 })

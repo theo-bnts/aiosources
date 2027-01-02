@@ -6,6 +6,7 @@ import {
   ReleaseAlertDialog,
   type ReleaseAlertTarget,
 } from '@/features/catalog/components/release-alert-dialog'
+import { keepReleasePage } from '@/features/catalog/lib/catalog-availability'
 import { useCatalogAvailabilityStream } from '@/features/catalog/lib/use-catalog-availability'
 import { useMemo, useState } from 'react'
 import { useCatalogSorting } from '@/features/catalog/components/catalog-sorting'
@@ -138,8 +139,8 @@ export function CatalogTitlePage({ publicID }: { publicID?: string }) {
     // Another page or filter keeps the versions on screen while it loads. Never
     // those of another title or episode: their links would open the wrong file.
     placeholderData: (previous, previousQuery) =>
-      !seederSort.skipSeeders && previousQuery?.queryKey.includes(releasesOf)
-        ? previous
+      previousQuery?.queryKey.includes(releasesOf)
+        ? keepReleasePage(previous, seederSort.skipSeeders)
         : undefined,
   })
   const { items: resolvedItems, serviceErrors } = useCatalogAvailabilityStream({

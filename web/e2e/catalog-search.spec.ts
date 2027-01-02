@@ -1331,6 +1331,7 @@ test('catalog releases and direct torrents show ready downloads immediately whil
     await expect(page.getByText('Checking', { exact: true })).toHaveCount(0)
     await expect.poll(() => availabilityRequests.length).toBe(1)
     expect(availabilityRequests[0].body).toEqual({
+      skip_seeders: true,
       items: [{ occurrence_id: 'occ-checking' }],
     })
     for (const width of [1440, 390, 320]) {
@@ -1419,6 +1420,16 @@ test('catalog search streams live tracker seeders, distinguishes zero from unkno
   server,
 }) => {
   const ids = await seedCatalog(page, server, true)
+  const session = await (await page.request.get('/api/session')).json()
+  const { config } = await (await page.request.get('/api/aiosources/controls')).json()
+  expect(
+    (
+      await page.request.put('/api/aiosources/config', {
+        headers: { 'X-CSRF-Token': session.csrf_token, Origin: server.origin },
+        data: { ...config, auto_seeders: true },
+      })
+    ).status(),
+  ).toBe(204)
   let releaseSeeders!: () => void
   const seederStreamReady = new Promise<void>((resolve) => {
     releaseSeeders = resolve
@@ -1594,7 +1605,7 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
   await expect(checks).toBeVisible()
   await expect(toggle).toBeHidden()
   await openDisclosure(page, 'Availability checks')
-  await expect(toggle).toBeChecked()
+  await expect(toggle).not.toBeChecked()
   const helpName = 'About Automatically check seeders'
   const help = page.getByRole('dialog', { name: helpName })
   await expect(page.getByText('The server checks trackers')).toBeHidden()
@@ -1606,23 +1617,25 @@ test('automatic seeder checks stay off across searches unless sorting is confirm
   )
   await page.keyboard.press('Escape')
   await expect(help).toBeHidden()
-  await expect(toggle).toBeChecked()
-  await toggle.uncheck()
-  await checks.click()
-  await expect(toggle).toBeHidden()
-  await openDisclosure(page, 'Availability checks')
   await expect(toggle).not.toBeChecked()
+  for (const enabled of [true, false]) {
+    await toggle.setChecked(enabled)
+    await checks.click()
+    await expect(toggle).toBeHidden()
+    await openDisclosure(page, 'Availability checks')
+    await expect(toggle).toBeChecked({ checked: enabled })
 
-  await saveSettings(page, '/api/aiosources/config')
-  await expect
-    .poll(
-      async () =>
-        (await (await page.request.get('/api/aiosources/controls')).json()).config.auto_seeders,
-    )
-    .toBe(false)
-  await page.reload()
-  await openDisclosure(page, 'Availability checks')
-  await expect(toggle).not.toBeChecked()
+    await saveSettings(page, '/api/aiosources/config')
+    await expect
+      .poll(
+        async () =>
+          (await (await page.request.get('/api/aiosources/controls')).json()).config.auto_seeders,
+      )
+      .toBe(enabled)
+    await page.reload()
+    await openDisclosure(page, 'Availability checks')
+    await expect(toggle).toBeChecked({ checked: enabled })
+  }
 
   const queries: URLSearchParams[] = []
   const streams: Array<{ skip_seeders?: boolean }> = []
@@ -1713,15 +1726,6 @@ test('a public search follows the instance setting and loses seeder sorting when
   await seedCatalog(page, server, true)
   const session = await (await page.request.get('/api/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token, Origin: server.origin }
-  const { config } = await (await page.request.get('/api/aiosources/controls')).json()
-  expect(
-    (
-      await page.request.put('/api/aiosources/config', {
-        headers,
-        data: { ...config, auto_seeders: false },
-      })
-    ).status(),
-  ).toBe(204)
   async function setPermission(enabled: boolean) {
     const current = await (await page.request.get('/api/public-access')).json()
     expect(

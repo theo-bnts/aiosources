@@ -23,7 +23,7 @@ To open visitor access safely:
 3. Configure **Credentials** independently: visitors default to personal debrid keys and personal announce URLs. Enabling **Use instance debrid accounts** keeps admin keys server-side, while **Use instance announce URLs** permits Torznab to return private announce URLs (including passkeys) to clients. Changing either policy revokes existing public configurations.
 4. Configure **Administration → Security → Limits** and [trusted incoming proxies](NETWORK.md#incoming-proxies) so visitors behind Cloudflare or a reverse proxy are rate-limited individually rather than grouped as one IP.
 
-**Seeder checks:** Under **Permissions**, **Allow seeder checks** defaults to **off** for public visitors (hiding seeder counts and tracker checks) and **on** for trusted accounts. When permitted, **Browse → Search → Settings** controls whether tracker checks run automatically or only after confirmation when sorting by seeders.
+**Seeder checks:** Under **Permissions**, **Allow seeder checks** defaults to **off** for public visitors (hiding seeder counts and tracker checks) and **on** for trusted accounts. When permitted, trackers are checked only after confirmation when sorting by seeders, unless **Automatically check seeders** (off by default) is turned on under **Browse → Search → Settings**.
 
 ## Trusted users
 

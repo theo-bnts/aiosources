@@ -183,6 +183,14 @@ export function patchReleasePageSeeders(
   return changed ? { ...page, items } : page
 }
 
+// Results stay on screen while others load. Seeder counts do not once checks are off.
+export function keepReleasePage(
+  page: Page<CatalogRelease> | undefined,
+  skipSeeders: boolean,
+): Page<CatalogRelease> | undefined {
+  return skipSeeders && page?.items?.some((release) => release.seeders) ? undefined : page
+}
+
 export function finalizeReleasePageChecking(
   page: Page<CatalogRelease> | undefined,
   requested: ReadonlySet<string>,

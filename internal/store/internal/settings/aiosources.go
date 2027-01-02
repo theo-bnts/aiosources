@@ -38,7 +38,7 @@ func DefaultAIOConfig() model.AIOConfig {
 		MusicBrainzLanguages:     []string{},
 		AutoSync:                 true,
 		AutoMatch:                true,
-		AutoSeeders:              true,
+		AutoSeeders:              false,
 		AutoCache:                true,
 		SyncMinutes:              15,
 		MatchSeconds:             30,
