@@ -382,30 +382,22 @@ func saveOpenLibraryRecords(ctx context.Context, tx pgx.Tx, records []books.Reco
 }
 
 func (s *Books) FinishOpenLibrary(ctx context.Context) error {
-	if _, err := s.worker.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
+	if err := s.transact(ctx, "book torrents queue", func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 SELECT t.provider_id,t.source_id FROM aiosources.torrents t LEFT JOIN aiosources.aio_matches m USING(provider_id,source_id) LEFT JOIN aiosources.aio_works w ON w.id=m.work_id
 WHERE w.media_type='book' OR COALESCE(t.fields->>'media_type',t.fields->>'type','') IN ('book','ebook','audiobook') OR COALESCE(t.fields->'categories',t.fields->'category','null')::text ~ '\m(70[0-9]{2}|3030)\M' OR COALESCE(t.fields->>'category_name','') ~* '\m(books?|livres?|ebooks?|comics?|mangas?)\M' OR t.fields ?| ARRAY['isbn','isbn_10','isbn_13','author','authors'] OR t.fields->>'title' ~* '\m(epub|pdf|mobi|azw3?|fb2|djvu|cb[rz7ta]|m4b|aaxc?|audiobook|ebook|livre audio)\M'
 ORDER BY t.provider_id,t.source_id
-ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`); err != nil {
-		return postgres.Wrap("finish book information import", err)
-	}
-	tx, err := s.worker.Begin(ctx)
-	if err != nil {
-		return postgres.Wrap("finish book information import", err)
-	}
-	defer postgres.Rollback(tx)
-	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
-		return postgres.Wrap("finish book information import", err)
-	}
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
-		return postgres.Wrap("finish book information import", err)
+ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`)
+		return postgres.Wrap("queue book torrents for matching", err)
+	}); err != nil {
+		return err
 	}
 	// Keep sync_failures until FinishBookChanges confirms the whole sync
 	// succeeded: an export can finish during a run whose change feed failed.
-	if _, err = tx.Exec(ctx, `UPDATE aiosources.ol_import_state SET complete=TRUE,last_sync=now(),checked_at=now(),retry_at=NULL,error='',selection_rebuild=FALSE WHERE singleton`); err != nil {
+	if _, err := s.worker.Exec(ctx, `UPDATE aiosources.ol_import_state SET complete=TRUE,last_sync=now(),checked_at=now(),retry_at=NULL,error='',selection_rebuild=FALSE WHERE singleton`); err != nil {
 		return postgres.Wrap("finish book information import", err)
 	}
-	return postgres.Wrap("finish book information import", tx.Commit(ctx))
+	return s.queueWaitingTorrents(ctx, "book information not ready")
 }
 
 func (s *Books) FailOpenLibrary(ctx context.Context, message string, retryAt time.Time) error {

@@ -10,6 +10,7 @@ import (
 	"github.com/theo-bnts/aiosources/internal/books"
 	"github.com/theo-bnts/aiosources/internal/matching"
 	"github.com/theo-bnts/aiosources/internal/model"
+	"github.com/theo-bnts/aiosources/internal/music"
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
@@ -227,7 +228,7 @@ func identifyDuring(t *testing.T, ctx context.Context, db *Store, change func())
 	for _, result := range results {
 		settled[result.Record.SourceID] = ""
 		if result.Work != nil {
-			settled[result.Record.SourceID] = result.Work.TMDB + result.Work.OpenLibrary
+			settled[result.Record.SourceID] = result.Work.TMDB + result.Work.OpenLibrary + result.Work.MusicBrainz + result.Work.SoftwareKey
 		}
 	}
 	return settled
@@ -267,37 +268,110 @@ func TestIdentificationNeverDelaysACatalogNorMissesIt(t *testing.T) {
 	}
 }
 
+func exportBooks(t *testing.T, ctx context.Context, db *Store, snapshot string, records ...books.Record) {
+	t.Helper()
+	if _, err := db.Metadata.Books.BeginOpenLibrary(ctx, snapshot, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Metadata.Books.SaveOpenLibraryBatch(ctx, snapshot, 0, 1, records); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// amberOrchard is a book and its author.
+func amberOrchard() []books.Record {
+	return []books.Record{
+		{Revision: 1, Author: &books.Author{ID: "OL1A", Name: "Morgan Vale", Aliases: []string{}}},
+		{Revision: 1, Work: &model.AIOWork{Type: "book", OpenLibrary: "OL1W", DisplayTitle: "The Amber Orchard", Years: []int{2021}, Book: model.BookInformation{AuthorKeys: []string{"OL1A"}}}},
+	}
+}
+
 func TestBookExportIsNotMissedByTorrentsBeingIdentified(t *testing.T) {
 	parent, db := sharingDatabase(t)
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
-	export := func(snapshot string, records ...books.Record) {
-		t.Helper()
-		if _, err := db.Metadata.Books.BeginOpenLibrary(ctx, snapshot, "fixture"); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.Metadata.Books.SaveOpenLibraryBatch(ctx, snapshot, 0, 1, records); err != nil {
-			t.Fatal(err)
-		}
-	}
-	export("https://archive.example/first.gz")
-	if err := db.Metadata.Books.BookExportLoaded(ctx); err != nil {
-		t.Fatal(err)
-	}
+	exportBooks(t, ctx, db, "https://archive.example/first.gz")
 	if err := db.Metadata.Books.FinishOpenLibrary(ctx); err != nil {
 		t.Fatal(err)
 	}
 	publishSharingRow(t, ctx, db, "source", "orchard", `{"title":"Morgan Vale - The Amber Orchard.epub","media_type":"book"}`, nil)
 	settled := identifyDuring(t, ctx, db, func() {
-		export("https://archive.example/second.gz",
-			books.Record{Revision: 1, Author: &books.Author{ID: "OL1A", Name: "Morgan Vale", Aliases: []string{}}},
-			books.Record{Revision: 1, Work: &model.AIOWork{Type: "book", OpenLibrary: "OL1W", DisplayTitle: "The Amber Orchard", Years: []int{2021}, Book: model.BookInformation{AuthorKeys: []string{"OL1A"}}}})
+		exportBooks(t, ctx, db, "https://archive.example/second.gz", amberOrchard()...)
 	})
 	if len(settled) != 0 {
 		t.Fatal("the torrent left the queue without the book saved meanwhile", settled)
 	}
 	if settled = identifyDuring(t, ctx, db, func() {}); settled["orchard"] != "OL1W" {
 		t.Fatal("the saved book was not found", settled)
+	}
+}
+
+func TestEndOfAFirstImportIdentifiesTheTorrentsThatWaitedForIt(t *testing.T) {
+	for _, catalog := range []struct {
+		name, state, usual, unusual, work string
+		// project saves the information, and returns the last step of the import.
+		project func(t *testing.T, ctx context.Context, db *Store) func() error
+	}{
+		{"books", "ol_import_state", `{"title":"Morgan Vale - The Amber Orchard.epub"}`, `{"title":"Morgan Vale - The Amber Orchard","category_name":"Romans"}`, "OL1W",
+			func(t *testing.T, ctx context.Context, db *Store) func() error {
+				exportBooks(t, ctx, db, "https://archive.example/books.gz", amberOrchard()...)
+				return func() error { return db.Metadata.Books.FinishOpenLibrary(ctx) }
+			}},
+		{"music", "mb_state", `{"title":"Synthetic Duo - Neon Horizon [FLAC]"}`, `{"title":"Synthetic Duo - Neon Horizon [WAV]"}`, "11111111-2222-3333-4444-555555555555",
+			func(t *testing.T, ctx context.Context, db *Store) func() error {
+				generation, selection := stageAlbum(t, ctx, db, "Neon Horizon")
+				if _, _, _, err := db.Metadata.Music.ProjectMusicCatalog(ctx, generation, selection, nil); err != nil {
+					t.Fatal(err)
+				}
+				return func() error {
+					return db.Metadata.Music.FinishMusicDump(ctx, generation, music.DumpHeader{}, "20261114-002230", nil, selection)
+				}
+			}},
+		{"software", "sw_sync_state", `{"title":"Example Editor v9.1.2 Win64"}`, `{"title":"Example Editor v9.1.2 x64"}`, "winget:example.app",
+			func(t *testing.T, ctx context.Context, db *Store) func() error {
+				generation, selection := stageSoftware(t, ctx, db, "Example Editor")
+				if err := db.Metadata.Software.ProjectSoftwareCatalog(ctx, generation, nil); err != nil {
+					t.Fatal(err)
+				}
+				return func() error { return db.Metadata.Software.FinishSoftwareSync(ctx, generation, generation, selection) }
+			}},
+	} {
+		t.Run(catalog.name, func(t *testing.T) {
+			parent, db := sharingDatabase(t)
+			ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+			defer cancel()
+			finish := catalog.project(t, ctx, db)
+			publishSharingRow(t, ctx, db, "source", "usual", catalog.usual, nil)
+			publishSharingRow(t, ctx, db, "source", "unusual", catalog.unusual, nil)
+			if settled := identifyDuring(t, ctx, db, func() {}); !maps.Equal(settled, map[string]string{"usual": "", "unusual": ""}) {
+				t.Fatal("torrents did not wait for the import", settled)
+			}
+			// Stop the import once it queued the usual titles, right before its end.
+			end, err := db.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer postgres.Rollback(end)
+			var blocker int32
+			if err = end.QueryRow(ctx, `SELECT pg_backend_pid() FROM aiosources.`+catalog.state+` FOR UPDATE`).Scan(&blocker); err != nil {
+				t.Fatal(err)
+			}
+			finished := make(chan error, 1)
+			go func() { finished <- finish() }()
+			waitForBlockedTransaction(t, ctx, db, blocker)
+			identifyDuring(t, ctx, db, func() {})
+			publishSharingRow(t, ctx, db, "source", "late", catalog.unusual, nil)
+			identifyDuring(t, ctx, db, func() {
+				postgres.Rollback(end)
+				if err := <-finished; err != nil {
+					t.Fatal(err)
+				}
+			})
+			want := map[string]string{"usual": catalog.work, "unusual": catalog.work, "late": catalog.work}
+			if settled := identifyDuring(t, ctx, db, func() {}); !maps.Equal(settled, want) {
+				t.Fatalf("identified after the import: %v, want %v", settled, want)
+			}
+		})
 	}
 }
 

@@ -64,6 +64,23 @@ func queueCatalogAliases(ctx context.Context, tx pgx.Tx, target catalogProjectio
 	return err
 }
 
+// queueWaitingTorrents identifies again the torrents whose catalog was not ready
+// during its first import. Call it once this catalog is complete: until then, the
+// identification gives the same answer.
+func (s *repository) queueWaitingTorrents(ctx context.Context, reason string) error {
+	// A search that began before the end of the import can be saved after it. The
+	// new generation then keeps its torrents queued.
+	if _, err := s.worker.Exec(ctx, `UPDATE aiosources.aio_state SET metadata_generation=metadata_generation+1`); err != nil {
+		return postgres.Wrap("publish catalog completion", err)
+	}
+	return s.transact(ctx, "waiting torrents queue", func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
+ SELECT provider_id,source_id FROM aiosources.aio_matches WHERE reason=$1 ORDER BY provider_id,source_id
+ ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, reason)
+		return postgres.Wrap("queue waiting torrents", err)
+	})
+}
+
 func replaceChangedCatalogTitles(ctx context.Context, tx pgx.Tx, target catalogProjectionTarget, changedIDs []int64, changedKeys, aliases []string, titleRows []catalogTitleRow) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM aiosources.aio_titles WHERE work_id=ANY($1::bigint[])`, changedIDs); err != nil {
 		return err

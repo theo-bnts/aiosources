@@ -740,9 +740,6 @@ func softwareSignature(w model.AIOWork) string {
 	})
 }
 
-// FinishSoftwareSync swaps/prunes stale software works and catalog rows after
-// projection finishes, queues existing software torrents once, and publishes
-// fresh counters without holding aio_state FOR UPDATE across full scans or counts.
 // A package can join another registry entry and change its key. Only the keys
 // used by a manual choice or an alert matter.
 const movedSoftwareKeysSQL = `SELECT DISTINCT ON (c.software_key) c.software_key AS old_key,e.software_key
@@ -753,6 +750,9 @@ const movedSoftwareKeysSQL = `SELECT DISTINCT ON (c.software_key) c.software_key
   UNION SELECT w.software_key FROM aiosources.aio_works w JOIN aiosources.release_alerts a ON a.work_id=w.id WHERE w.media_type='software')
  ORDER BY c.software_key,array_position(ARRAY['winget_id','homebrew_cask','nvd_cpe'],e.kind)`
 
+// FinishSoftwareSync swaps/prunes stale software works and catalog rows after
+// projection finishes, queues existing software torrents once, and publishes
+// fresh counters without holding aio_state FOR UPDATE across full scans or counts.
 func (s *Software) FinishSoftwareSync(ctx context.Context, runGeneration, projectionGeneration int64, sel software.ImportSelection) error {
 	pool := s.worker
 	// The manual choices and the alerts follow a changed key, and removing the old
@@ -780,7 +780,8 @@ func (s *Software) FinishSoftwareSync(ctx context.Context, runGeneration, projec
 	if err := pool.QueryRow(ctx, `SELECT complete FROM aiosources.sw_sync_state WHERE singleton`).Scan(&wasComplete); err != nil {
 		return postgres.Wrap("read software completion state", err)
 	}
-	_, err := pool.Exec(ctx, `WITH backfill AS (
+	if err := s.transact(ctx, "software torrents queue", func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `WITH backfill AS (
  INSERT INTO aiosources.settings(key,value) VALUES('software.matching.v1','1') ON CONFLICT DO NOTHING RETURNING 1
 )
 INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
@@ -796,8 +797,9 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
   )
  ORDER BY t.provider_id,t.source_id
  ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, wasComplete)
-	if err != nil {
 		return postgres.Wrap("queue software torrents for matching", err)
+	}); err != nil {
+		return err
 	}
 
 	tag, err := pool.Exec(ctx, `UPDATE aiosources.sw_sync_state SET
@@ -823,7 +825,7 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
-	return nil
+	return s.queueWaitingTorrents(ctx, "software information not ready")
 }
 
 func (s *Software) FailSoftwareUpdate(ctx context.Context, message string, retryAt time.Time, requested bool) error {

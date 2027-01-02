@@ -217,7 +217,8 @@ func (s *Music) FinishMusicDump(ctx context.Context, generation int64, header mu
 	if err := pool.QueryRow(ctx, `SELECT complete FROM aiosources.mb_state WHERE singleton`).Scan(&wasComplete); err != nil {
 		return postgres.Wrap("read music completion state", err)
 	}
-	_, err := pool.Exec(ctx, `WITH backfill AS (
+	if err := s.transact(ctx, "music torrents queue", func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `WITH backfill AS (
  INSERT INTO aiosources.settings(key,value) VALUES('musicbrainz.matching.v1','1') ON CONFLICT DO NOTHING RETURNING 1
 )
 INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
@@ -229,8 +230,9 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
   OR concat_ws(' ',t.fields->>'category_name',t.fields->>'subcategory_name') ~* '(musi[cq]|flac|lossless|albums?|mp3)'
   OR t.fields->>'title' ~* '\m(FLAC|ALAC|LOSSLESS|MP3|320\s?kbps|24bit|16bit|SACD|DSD|WEB-FLAC)\M'
 	 ) ORDER BY t.provider_id,t.source_id ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, wasComplete)
-	if err != nil {
 		return postgres.Wrap("queue music torrents for matching", err)
+	}); err != nil {
+		return err
 	}
 
 	changesThrough := snapshotAt
@@ -266,5 +268,5 @@ INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
 	if tag.RowsAffected() != 1 {
 		return model.ErrConflict
 	}
-	return nil
+	return s.queueWaitingTorrents(ctx, "music information not ready")
 }
