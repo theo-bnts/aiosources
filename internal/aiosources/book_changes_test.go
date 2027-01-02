@@ -629,6 +629,35 @@ func TestBookMissingDocumentMustBeConfirmedAndCanLaterBeRestored(t *testing.T) {
 	}
 }
 
+func TestBookDocumentsWithoutANameAreSettledAndKeepWhatIsStored(t *testing.T) {
+	ctx, s, conn := testService(t)
+	f := newBookAPIFixture(t, s)
+	if err := s.Books.SyncBooks(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.DB.Metadata.Books.OpenLibraryStatus(ctx)
+	f.mu.Lock()
+	changes := []map[string]any{}
+	for _, id := range []string{"OL100W", "OL200A", "OL300M", "OL701A"} {
+		f.documents[id] = bookAPIRecord(id, 2, nil)
+		changes = append(changes, map[string]any{"key": books.Path(id), "revision": 2})
+	}
+	f.rows = append([]bookAPIEvent{{ID: "101", Timestamp: f.time.Add(time.Hour).Format(time.RFC3339Nano), Changes: changes}}, f.rows...)
+	f.mu.Unlock()
+	bookFeedDue(t, ctx, conn)
+	if err := s.Books.SyncBooks(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.DB.Metadata.Books.OpenLibraryStatus(ctx)
+	if err != nil || after.Pending != 0 || after.ChangesThrough == nil || !after.ChangesThrough.After(*before.ChangesThrough) {
+		t.Fatalf("documents without a name are still waiting: %+v %v", after, err)
+	}
+	var work, author, edition string
+	if err = conn.QueryRow(ctx, `SELECT (SELECT display_title FROM aiosources.aio_works WHERE openlibrary_id='OL100W'),(SELECT name FROM aiosources.ol_authors WHERE id='OL200A'),(SELECT title FROM aiosources.ol_editions WHERE id='OL300M')`).Scan(&work, &author, &edition); err != nil || work != "The Amber Orchard" || author != "Morgan Vale" || edition != "The Amber Orchard" {
+		t.Fatal("documents without a name replaced what was kept", work, author, edition, err)
+	}
+}
+
 func TestBookMergeFetchesItsTargetAndDoesNotTouchVideoInformation(t *testing.T) {
 	ctx, s, conn := testService(t)
 	f := newBookAPIFixture(t, s)

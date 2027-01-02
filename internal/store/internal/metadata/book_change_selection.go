@@ -14,6 +14,9 @@ import (
 // Incremental updates obey the same selection as the initial export. Unknown
 // editions are inspected; unrelated work/author payloads are not retained.
 func (s *Books) BookChangeRelevant(ctx context.Context, record books.Record) (bool, error) {
+	if record.Skipped {
+		return false, nil
+	}
 	c, err := settings.ReadAIOConfig(ctx, s.pool)
 	if err != nil {
 		return false, err
@@ -63,8 +66,16 @@ func (s *Books) BookChangeRelevant(ctx context.Context, record books.Record) (bo
 }
 
 func (s *Books) ExcludeBookChange(ctx context.Context, job BookChangeJob, record books.Record) error {
-	if record.Key() != job.ID || record.Revision < job.Revision {
+	if !record.Skipped && record.Key() != job.ID || record.Revision < job.Revision {
 		return model.ErrInvalid
+	}
+	// Most changes concern documents that were never kept. Only their job is left
+	// to settle, without waiting for the shared metadata lock.
+	tag, err := s.worker.Exec(ctx, `DELETE FROM aiosources.ol_change_jobs WHERE id=$1 AND version=$2
+ AND NOT EXISTS(SELECT 1 FROM aiosources.ol_editions WHERE id=$1)
+ AND NOT EXISTS(SELECT 1 FROM aiosources.aio_works WHERE openlibrary_id<>'' AND openlibrary_id=$1)`, job.ID, job.Version)
+	if err != nil || tag.RowsAffected() > 0 {
+		return postgres.Wrap("settle unrelated book change", err)
 	}
 	tx, err := s.worker.Begin(ctx)
 	if err != nil {

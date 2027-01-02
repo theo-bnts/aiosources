@@ -60,6 +60,12 @@ func openLibraryVersions(ctx context.Context, tx pgx.Tx, keys []string) (map[str
 	return versions, rows.Err()
 }
 
+// Comparing a title by resemblance takes up to a tenth of a second on a large
+// catalog, while every other metadata update waits. Beyond this many titles, such
+// as all the books of a prolific author, only identical ones are looked up until
+// the next export, which queues every book.
+const maxComparedBookTitles = 100
+
 func queueOpenLibraryAliases(ctx context.Context, tx pgx.Tx, records []books.Record) error {
 	keys := []string{}
 	identifiers := []string{}
@@ -76,7 +82,9 @@ func queueOpenLibraryAliases(ctx context.Context, tx pgx.Tx, records []books.Rec
 			}
 		}
 	}
-	if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT unnest(aiosources.ol_aliases(aiosources.ol_resolve(id))) FROM unnest($1::text[]) id)`, keys).Scan(&keys); err != nil {
+	// Merging an author changes only the books credited to the merged entry. Those
+	// of the author it joins, often thousands, stay as they were.
+	if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT unnest(aiosources.ol_aliases(CASE WHEN id LIKE '%A' THEN id ELSE aiosources.ol_resolve(id) END)) FROM unnest($1::text[]) id)`, keys).Scan(&keys); err != nil {
 		return err
 	}
 	for _, key := range keys {
@@ -86,14 +94,19 @@ func queueOpenLibraryAliases(ctx context.Context, tx pgx.Tx, records []books.Rec
 		return err
 	}
 	_, err := tx.Exec(ctx, `WITH aliases AS (
- SELECT book_normalized AS normalized FROM aiosources.aio_works WHERE media_type='book' AND openlibrary_id<>'' AND (openlibrary_id=ANY($1::text[]) OR (book_data->'author_keys') ?| $1::text[])
- UNION SELECT normalized FROM aiosources.ol_editions WHERE id=ANY($1::text[]) OR work_keys && $1::text[] OR author_keys && $1::text[]
+ SELECT normalized FROM (
+  SELECT book_normalized AS normalized FROM aiosources.aio_works WHERE media_type='book' AND openlibrary_id<>'' AND (openlibrary_id=ANY($1::text[]) OR (book_data->'author_keys') ?| $1::text[])
+  UNION SELECT normalized FROM aiosources.ol_editions WHERE id=ANY($1::text[]) OR work_keys && $1::text[] OR author_keys && $1::text[]
+ ) titles WHERE normalized<>''
+ ), affected AS (
+ SELECT m.provider_id,m.source_id FROM aliases a JOIN aiosources.aio_matches m ON m.normalized=a.normalized
+ UNION SELECT m.provider_id,m.source_id FROM aliases a JOIN aiosources.aio_matches m
+ ON m.normalized OPERATOR(public.%) a.normalized AND public.similarity(m.normalized,a.normalized)>=0.5
+ WHERE (SELECT count(*) FROM aliases)<=$2
  ) INSERT INTO aiosources.aio_match_queue(provider_id,source_id)
- SELECT DISTINCT m.provider_id,m.source_id FROM aliases a JOIN aiosources.aio_matches m
- ON m.normalized=a.normalized OR (m.normalized OPERATOR(public.%) a.normalized AND public.similarity(m.normalized,a.normalized)>=0.5)
- WHERE a.normalized<>''
- ORDER BY m.provider_id,m.source_id
- ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, keys)
+ SELECT provider_id,source_id FROM affected
+ ORDER BY provider_id,source_id
+ ON CONFLICT(provider_id,source_id) DO UPDATE SET version=aiosources.aio_match_queue.version+1`, keys, maxComparedBookTitles)
 	if err != nil {
 		return postgres.Wrap("queue changed book titles", err)
 	}
@@ -129,7 +142,6 @@ func (s *Books) queueBookChanges(ctx context.Context, keys []books.ChangeKey, de
 	if _, err = tx.Exec(ctx, `SELECT metadata_generation FROM aiosources.aio_state FOR UPDATE`); err != nil {
 		return err
 	}
-	batch := &pgx.Batch{}
 	ids := []string{}
 	for _, key := range keys {
 		ids = append(ids, key.ID)
@@ -149,6 +161,7 @@ func (s *Books) queueBookChanges(ctx context.Context, keys []books.ChangeKey, de
 			return err
 		}
 	}
+	jobs, revisions, dates := []string{}, []int64{}, []time.Time{}
 	for _, key := range keys {
 		if books.Path(key.ID) == "" || key.Revision < 0 || key.At.IsZero() {
 			return model.ErrInvalid
@@ -161,11 +174,14 @@ func (s *Books) queueBookChanges(ctx context.Context, keys []books.ChangeKey, de
 				continue
 			}
 		}
-		batch.Queue(`INSERT INTO aiosources.ol_change_jobs(id,revision,changed_at) VALUES($1,$2,$3)
- ON CONFLICT(id) DO UPDATE SET revision=GREATEST(aiosources.ol_change_jobs.revision,EXCLUDED.revision),changed_at=GREATEST(aiosources.ol_change_jobs.changed_at,EXCLUDED.changed_at),version=aiosources.ol_change_jobs.version+1,attempts=0,next_attempt=now()
- WHERE EXCLUDED.revision>aiosources.ol_change_jobs.revision`, key.ID, key.Revision, key.At)
+		jobs, revisions, dates = append(jobs, key.ID), append(revisions, key.Revision), append(dates, key.At)
 	}
-	if err = tx.SendBatch(ctx, batch).Close(); err != nil {
+	// Settling a job locks it before the count of waiting jobs. One statement keeps
+	// the same order here: it updates this count after all its jobs.
+	if _, err = tx.Exec(ctx, `INSERT INTO aiosources.ol_change_jobs(id,revision,changed_at)
+ SELECT * FROM unnest($1::text[],$2::bigint[],$3::timestamptz[])
+ ON CONFLICT(id) DO UPDATE SET revision=GREATEST(aiosources.ol_change_jobs.revision,EXCLUDED.revision),changed_at=GREATEST(aiosources.ol_change_jobs.changed_at,EXCLUDED.changed_at),version=aiosources.ol_change_jobs.version+1,attempts=0,next_attempt=now()
+ WHERE EXCLUDED.revision>aiosources.ol_change_jobs.revision`, jobs, revisions, dates); err != nil {
 		return postgres.Wrap("save book change jobs", err)
 	}
 	return postgres.Wrap("commit book change jobs", tx.Commit(ctx))

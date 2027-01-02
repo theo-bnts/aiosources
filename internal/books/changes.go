@@ -132,8 +132,10 @@ func DecodeDocument(id string, expected int64, body []byte) (Record, error) {
 	if json.Unmarshal(body, &envelope) != nil || Path(id) != envelope.Key || envelope.Revision < 1 || envelope.Revision < expected {
 		return Record{}, ErrChanges
 	}
+	// A document without a name or title is a complete answer: it has nothing to
+	// keep, and asking for it again would not change that.
 	record, err := decodeRecord(envelope.Type.Key, envelope.Key, body)
-	if err != nil || record.Skipped || record.Key() != id {
+	if err != nil || !record.Skipped && record.Key() != id {
 		return Record{}, ErrChanges
 	}
 	record.Revision = envelope.Revision
