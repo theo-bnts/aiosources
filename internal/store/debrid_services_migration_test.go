@@ -34,7 +34,7 @@ func TestUnavailableAccountItemInvalidatesOnlyItsOlderEvidence(t *testing.T) {
 		}
 	}
 	for _, account := range []string{"older", "newer", "other"} {
-		items, err := db.Availability.AIOAvailability(ctx, "realdebrid", account, []string{hash}, observed.Add(-time.Hour))
+		items, err := db.Availability.AIOAvailability(ctx, "realdebrid", account, []string{hash}, model.AvailabilityWindow{After: observed.Add(-time.Hour)})
 		if err != nil || (len(items) == 1) != (account != "older") {
 			t.Fatalf("account isolation or observation ordering failed: %s %v", account, err)
 		}

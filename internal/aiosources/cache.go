@@ -170,6 +170,63 @@ func resourceDue(v model.AIOResource, now time.Time, ttl time.Duration, policy m
 	delay := model.RetryBackoff(v.Retry-1, time.Duration(policy["delay_minutes"])*time.Minute, time.Duration(policy["maximum_hours"])*time.Hour)
 	return now.Sub(v.LastAttempt) >= delay
 }
+
+type resourceCheck struct {
+	state  model.AIOResource
+	hashes []string
+	retry  bool
+}
+
+// planResourceCheck keeps the releases to ask for now, those without a usable
+// answer. The retry delay paces automatic checks and the releases that the last
+// check left without an answer. A person never waits for it to renew an answer.
+func (s *debridCache) planResourceCheck(ctx context.Context, c model.AIOConfig, service, account, resource string, hashes []string, trigger string) (resourceCheck, error) {
+	now := time.Now()
+	ttl := time.Duration(c.CacheMinutes) * time.Minute
+	check := resourceCheck{retry: true}
+	usable, err := s.DB.Availability.AIOAvailability(ctx, service, account, hashes, c.AvailabilityWindow(now))
+	if err != nil {
+		return check, err
+	}
+	check.hashes = withoutAnswer(hashes, usable)
+	if len(check.hashes) == 0 {
+		return check, nil
+	}
+	state, found, err := s.DB.Availability.AIOResource(ctx, service, account, resource)
+	if err != nil {
+		return check, err
+	}
+	if !found || !freshResource(state, hashes, now, ttl) {
+		check.state = model.AIOResource{Key: resource, Service: service, Account: account, Hashes: hashes, CheckedAt: now}
+		return check, nil
+	}
+	check.state = state
+	policy, err := s.DB.Runtime.RuntimeValues(ctx, "debrid_retries")
+	if err != nil || resourceDue(state, now, ttl, policy) {
+		return check, err
+	}
+	check.retry = false
+	if trigger == "automatic" {
+		check.hashes = nil
+		return check, nil
+	}
+	answered, err := s.DB.Availability.AIOAvailability(ctx, service, account, check.hashes, model.AvailabilityWindow{After: state.LastAttempt})
+	if err != nil {
+		return check, err
+	}
+	waiting := withoutAnswer(check.hashes, answered)
+	check.hashes = slices.DeleteFunc(check.hashes, func(hash string) bool { return slices.Contains(waiting, hash) })
+	return check, nil
+}
+
+func withoutAnswer(hashes []string, answers []model.AIOAvailability) []string {
+	answered := make(map[string]bool, len(answers))
+	for _, item := range answers {
+		answered[item.Hash] = true
+	}
+	return slices.DeleteFunc(slices.Clone(hashes), func(hash string) bool { return answered[hash] })
+}
+
 func (s *debridCache) checkResourceTriggered(ctx context.Context, service, key, resource string, hashes []string, c model.AIOConfig, trigger string) (checkResult error) {
 	account := fingerprint(key)
 	release, locked, err := s.DB.AIOLock(ctx, "resource:"+service+":"+account+":"+resource)
@@ -184,42 +241,11 @@ func (s *debridCache) checkResourceTriggered(ctx context.Context, service, key, 
 	if err != nil {
 		return err
 	}
-	ttl := time.Duration(c.CacheMinutes) * time.Minute
-	now := time.Now()
-	v, found, err := s.DB.Availability.AIOResource(ctx, service, account, resource)
-	if err != nil {
+	check, err := s.planResourceCheck(ctx, c, service, account, resource, hashes, trigger)
+	if err != nil || len(check.hashes) == 0 {
 		return err
 	}
-	full := !found || !freshResource(v, hashes, now, ttl)
-	policy, err := s.DB.Runtime.RuntimeValues(ctx, "debrid_retries")
-	if err != nil {
-		return err
-	}
-	if !full && !resourceDue(v, now, ttl, policy) {
-		return nil
-	}
-	todo := append([]string{}, hashes...)
-	if !full {
-		previous, err := s.DB.Availability.AIOAvailability(ctx, service, account, hashes, now.Add(-ttl))
-		if err != nil {
-			return err
-		}
-		positive := map[string]bool{}
-		for _, a := range previous {
-			if a.Cached {
-				positive[a.Hash] = true
-			}
-		}
-		todo = todo[:0]
-		for _, h := range hashes {
-			if !positive[h] {
-				todo = append(todo, h)
-			}
-		}
-		if len(todo) == 0 {
-			return nil
-		}
-	}
+	v, todo := check.state, check.hashes
 	history, err := s.beginOperation(ctx, "cache", service, trigger, resource, "resource:"+service+":"+account+":"+resource)
 	if err != nil {
 		return err
@@ -227,12 +253,11 @@ func (s *debridCache) checkResourceTriggered(ctx context.Context, service, key, 
 	defer func() { history.finish(ctx, checkResult) }()
 	ctx = debrid.WithRecorder(ctx, history)
 	history.checkpoint(ctx, "availability")
-	if full {
-		v = model.AIOResource{Key: resource, Service: service, Account: account, Hashes: hashes, CheckedAt: now}
-	}
 	v.Generation = generation
-	v.LastAttempt = now
-	v.Retry++
+	v.LastAttempt = time.Now()
+	if check.retry {
+		v.Retry++
+	}
 	if err := s.DB.Availability.SaveAIOResource(ctx, v); err != nil {
 		return err
 	}
@@ -406,6 +431,7 @@ func (s *debridCache) availabilityWithErrors(ctx context.Context, c model.AIOCon
 	out := map[string]map[string]model.AIOAvailability{}
 	keys := map[string]string{}
 	defer clear(keys)
+	window := c.AvailabilityWindow(time.Now())
 	flights := []*flight{}
 	flightServices := map[string]*flight{}
 	for service, name := range c.DebridSecrets() {
@@ -420,7 +446,7 @@ func (s *debridCache) availabilityWithErrors(ctx context.Context, c model.AIOCon
 		// Decide from the resource that existed before starting this check.
 		// A first check writes its retry state before any observation arrives;
 		// reading after launch could incorrectly treat a cold check as warm.
-		shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+		shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, window)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -428,12 +454,7 @@ func (s *debridCache) availabilityWithErrors(ctx context.Context, c model.AIOCon
 		for _, a := range shared {
 			out[service][a.Hash] = a
 		}
-		missing := []string{}
-		for _, h := range hashes {
-			if _, ok := out[service][h]; !ok {
-				missing = append(missing, h)
-			}
-		}
+		missing := withoutAnswer(hashes, shared)
 		if len(missing) == 0 {
 			continue
 		}
@@ -483,7 +504,9 @@ func (s *debridCache) availabilityWithErrors(ctx context.Context, c model.AIOCon
 				serviceErrors[service] = code
 			}
 		}
-		items, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+		// The response did not wait for a warm resource: its last uncached answers
+		// are shown until the running check replaces them.
+		items, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), hashes, model.AvailabilityWindow{After: window.After})
 		if err != nil {
 			return nil, nil, err
 		}

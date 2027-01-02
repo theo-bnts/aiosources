@@ -122,6 +122,8 @@ func configureDebrid(t *testing.T, ctx context.Context, s *Service, services ...
 		setTestDebridSecret(&c, service, "debrid")
 	}
 	c.ResponseSeconds, c.CacheMinutes = 5, 1440
+	// Most of these checks concern hashes that no source publishes.
+	c.UncachedMode = model.UncachedFixed
 	c.Trackers["source"] = model.AIOTracker{}
 	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)
@@ -286,7 +288,7 @@ func TestAdministratorChecksAreSharedAndSurviveADeparture(t *testing.T) {
 	})
 }
 
-func TestVisitorAllDebridMissesAreBrieflyRememberedForThatAccountOnly(t *testing.T) {
+func TestVisitorAllDebridMissesAreRememberedForThatAccountOnly(t *testing.T) {
 	ctx, s, conn := testService(t)
 	hashes := syntheticHashes(3)
 	c := configureDebrid(t, ctx, s)
@@ -558,7 +560,7 @@ func TestAllDebridRefusalAnswersThatTheTorrentIsNotCached(t *testing.T) {
 	if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic-key", "movie:example", hashes, c, "playback"); err != nil {
 		t.Fatal("a refused torrent failed its check", err)
 	}
-	saved, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic-key"), hashes, time.Now().Add(-time.Hour))
+	saved, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic-key"), hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -679,7 +681,7 @@ func TestDebridLinkChecksLeaveTheAccountAsTheyFoundIt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			shared, err := s.DB.Availability.SharedAvailability(ctx, "debridlink", hashes, time.Now().Add(-time.Minute))
+			shared, err := s.DB.Availability.SharedAvailability(ctx, "debridlink", hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 			if err != nil || len(shared) != 3 {
 				t.Fatal("verified answers were lost", len(shared), err)
 			}

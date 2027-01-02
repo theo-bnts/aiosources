@@ -592,7 +592,7 @@ func TestPerItemAndCleanupErrorsDoNotEmitServiceWideNotices(t *testing.T) {
 		if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "admin-ad-key", "movie:per-item", []string{badHash, goodHash}, c, "playback"); err != nil {
 			t.Fatalf("expected checkResource to succeed when one item failed with invalid response, got %v", err)
 		}
-		items, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("admin-ad-key"), []string{goodHash}, time.Now().Add(-time.Hour))
+		items, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("admin-ad-key"), []string{goodHash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 		if err != nil || len(items) != 1 || !items[0].Cached {
 			t.Fatalf("expected good item saved, got %+v err=%v", items, err)
 		}

@@ -135,7 +135,7 @@ func (s *catalogService) catalogDownload(ctx context.Context, workID int64, inpu
 	}
 	var knownFiles []model.AIOFile
 	if debrid.IsMultiFileResource(title.Type) && input.PreparationID == "" && !input.AllowUncached {
-		observed, e := s.DB.Availability.SharedAvailability(ctx, input.Service, []string{selected.Hash}, time.Now().Add(-time.Duration(config.CacheMinutes)*time.Minute))
+		observed, e := s.DB.Availability.SharedAvailability(ctx, input.Service, []string{selected.Hash}, config.AvailabilityWindow(time.Now()))
 		if e != nil {
 			return result, e
 		}

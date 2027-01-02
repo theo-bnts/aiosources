@@ -95,14 +95,21 @@ func TestAIOCacheResetRejectsPreResetWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err = s.Availability.AcceptRelease(ctx, "torbox", strings.Repeat("a", 40), time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.Availability.ResetAIOCache(ctx); err != nil {
 		t.Fatal(err)
+	}
+	var accepted int
+	if err = s.pool.QueryRow(ctx, `SELECT count(*) FROM aiosources.aio_accepted_releases`).Scan(&accepted); err != nil || accepted != 0 {
+		t.Fatal("the reset kept accepted releases", accepted, err)
 	}
 	v := model.AIOAvailability{Generation: generation, Hash: strings.Repeat("a", 40), Cached: true, CheckedAt: time.Now()}
 	if err = s.Availability.SaveAIOAvailability(ctx, "torbox", "account", v); err != nil {
 		t.Fatal(err)
 	}
-	out, err := s.Availability.AIOAvailability(ctx, "torbox", "account", []string{v.Hash}, time.Now().Add(-time.Minute))
+	out, err := s.Availability.AIOAvailability(ctx, "torbox", "account", []string{v.Hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 	if err != nil || len(out) != 0 {
 		t.Fatal("pre-reset task repopulated the cache")
 	}
@@ -113,7 +120,7 @@ func TestAIOCacheResetRejectsPreResetWrites(t *testing.T) {
 	if err = s.Availability.SaveAIOAvailability(ctx, "torbox", "account", v); err != nil {
 		t.Fatal(err)
 	}
-	out, err = s.Availability.AIOAvailability(ctx, "torbox", "account", []string{v.Hash}, time.Now().Add(-time.Minute))
+	out, err = s.Availability.AIOAvailability(ctx, "torbox", "account", []string{v.Hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 	if err != nil || len(out) != 1 {
 		t.Fatal("new generation did not publish")
 	}

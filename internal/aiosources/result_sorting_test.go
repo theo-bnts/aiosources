@@ -309,6 +309,7 @@ func TestLimitedAllDebridRetainsNegativeRetryClockAndNeverDeletesExistingItems(t
 	c, _ := s.DB.AIOConfig(ctx)
 	c.AllDebridSecret = "ad"
 	c.CacheMinutes = 1440
+	c.UncachedMode = model.UncachedFixed
 	c.ResponseSeconds = 5
 	if err := s.DB.SetAIOConfig(ctx, c); err != nil {
 		t.Fatal(err)

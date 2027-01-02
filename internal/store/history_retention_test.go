@@ -705,6 +705,9 @@ func TestRetentionRemovesOutdatedAvailabilityAndConnectionRequests(t *testing.T)
 		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_resources(service,account,resource,hashes,checked_at,last_attempt) VALUES('torbox',$1,'movie:1','{}',now()-$2::text::interval,now())`, key, age); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_accepted_releases(service,hash,accepted_at) VALUES('torbox',$1,now()-$2::text::interval)`, key, age); err != nil {
+			t.Fatal(err)
+		}
 		service := map[string]string{"old": "torbox", "kept": "alldebrid"}[key]
 		if _, err := db.pool.Exec(ctx, `INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES($1,$2,true,now()-$3::text::interval,'[]')`, service, hash, age); err != nil {
 			t.Fatal(err)
@@ -715,6 +718,7 @@ func TestRetentionRemovesOutdatedAvailabilityAndConnectionRequests(t *testing.T)
 		`SELECT string_agg(id,',' ORDER BY id) FROM aiosources.share_requests`:   "active,recent",
 		`SELECT string_agg(account,',') FROM aiosources.aio_availability`:        "kept",
 		`SELECT string_agg(account,',') FROM aiosources.aio_resources`:           "kept",
+		`SELECT string_agg(hash,',') FROM aiosources.aio_accepted_releases`:      "kept",
 		`SELECT string_agg(service,',') FROM aiosources.aio_shared_availability`: "alldebrid",
 	} {
 		var got string

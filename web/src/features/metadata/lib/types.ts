@@ -50,6 +50,9 @@ export type Config = {
   match_seconds: number
   tmdb_requests_per_second: number
   cache_minutes: number
+  uncached_mode: 'release_age' | 'fixed'
+  uncached_percent: number
+  uncached_minutes: number
   response_seconds: number
   trackers: Record<string, Tracker>
 }

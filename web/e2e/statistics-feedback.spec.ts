@@ -58,10 +58,14 @@ test('Identification is a separate sidebar page and shared cache statistics matc
   const db = new pg.Client({ connectionString: server.databaseURL })
   await db.connect()
   try {
-    await db.query(`INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES
+    // An uncached result of a release ten days old lasts 2 hours and 24 minutes.
+    await db.query(`INSERT INTO aiosources.torrents(provider_id,source_id,fields,first_seen_at)
+      SELECT 'example',hash,jsonb_build_object('title','Release '||hash,'info_hash',repeat(hash,40)),now()-interval '10 days'
+      FROM unnest(ARRAY['a','b','c','d']) hash;
+    INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files) VALUES
      ('torbox',repeat('a',40),true,now()-interval '1 minute','[]'),
      ('torbox',repeat('b',40),false,now()-interval '2 minutes','[]'),
-     ('torbox',repeat('c',40),false,now()-interval '16 minutes','[]'),
+     ('torbox',repeat('c',40),false,now()-interval '3 hours','[]'),
      ('torbox',repeat('d',40),true,now()+interval '1 hour','[]');`)
   } finally {
     await db.end()

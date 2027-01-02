@@ -31,7 +31,7 @@ func TestSharedAvailabilityRetainsOnlyAccountIndependentDataAndFreshEvidence(t *
 	}
 	read := func(service string) []model.AIOAvailability {
 		t.Helper()
-		items, err := db.Availability.SharedAvailability(ctx, service, []string{hash}, time.Now().Add(-time.Hour))
+		items, err := db.Availability.SharedAvailability(ctx, service, []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour), At: time.Now(), UncachedMinutes: 15})
 		if err != nil {
 			t.Fatal(err)
 		}

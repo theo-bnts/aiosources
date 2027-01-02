@@ -109,17 +109,9 @@ func (s *catalogService) savedCatalogAvailability(
 	out := map[string]map[string]model.AIOAvailability{}
 	checking := map[string]map[string]bool{}
 	now := time.Now()
-	ttl := time.Duration(c.CacheMinutes) * time.Minute
-	after := now.Add(-ttl)
+	window := c.AvailabilityWindow(now)
 
 	if visitor == nil {
-		policy, err := s.DB.Runtime.RuntimeValues(ctx, "debrid_retries")
-		if err != nil {
-			return nil, nil, err
-		}
-		delay := time.Duration(policy["delay_minutes"]) * time.Minute
-		maxDelay := time.Duration(policy["maximum_hours"]) * time.Hour
-		negativeRetryBefore := now.Add(-delay)
 		secrets := c.DebridSecrets()
 		for _, service := range model.DebridServices() {
 			name := secrets[service]
@@ -137,16 +129,14 @@ func (s *catalogService) savedCatalogAvailability(
 			if len(hashes) == 0 {
 				continue
 			}
-			shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, after)
+			shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, window)
 			if err != nil {
 				return nil, nil, err
 			}
-			sharedSet := make(map[string]bool, len(shared))
 			for _, item := range shared {
 				states[item.Hash] = item
-				sharedSet[item.Hash] = true
 			}
-			accountItems, err := s.DB.Availability.AIOAvailability(ctx, service, account, hashes, after)
+			accountItems, err := s.DB.Availability.AIOAvailability(ctx, service, account, hashes, window)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -154,14 +144,9 @@ func (s *catalogService) savedCatalogAvailability(
 
 			missing := make([]string, 0, len(hashes))
 			for _, hash := range hashes {
-				if sharedSet[hash] {
-					continue
+				if _, ok := states[hash]; !ok {
+					missing = append(missing, hash)
 				}
-				observed, ok := states[hash]
-				if ok && (observed.Cached || observed.CheckedAt.After(negativeRetryBefore)) {
-					continue
-				}
-				missing = append(missing, hash)
 			}
 			if len(missing) == 0 {
 				continue
@@ -184,15 +169,11 @@ func (s *catalogService) savedCatalogAvailability(
 			}
 			resource := catalogAvailabilityResource(r, records, missing)
 			if !s.cache.hasActiveFlight(service, account, resource, missing) {
-				v, found, err := s.DB.Availability.AIOResource(ctx, service, account, resource)
+				check, err := s.cache.planResourceCheck(ctx, c, service, account, resource, missing, "manual")
 				if err != nil {
 					return nil, nil, err
 				}
-				full := !found || !freshResource(v, missing, now, ttl)
-				finalAt := v.CheckedAt.Add(ttl - 2*time.Minute)
-				finalDue := !now.Before(finalAt) && v.LastAttempt.Before(finalAt)
-				retryDelay := model.RetryBackoff(v.Retry-1, delay, maxDelay)
-				if !full && now.Sub(v.LastAttempt) < retryDelay && !finalDue {
+				if len(check.hashes) == 0 {
 					continue
 				}
 			}
@@ -217,7 +198,7 @@ func (s *catalogService) savedCatalogAvailability(
 		if len(hashes) == 0 {
 			continue
 		}
-		shared, err := s.DB.Availability.SharedAvailability(ctx, provider.ID, hashes, after)
+		shared, err := s.DB.Availability.SharedAvailability(ctx, provider.ID, hashes, window)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -567,9 +548,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 		sendMu.Unlock()
 	}
 
-	now := time.Now()
-	ttl := time.Duration(c.CacheMinutes) * time.Minute
-	after := now.Add(-ttl)
+	window := c.AvailabilityWindow(time.Now())
 
 	var wg sync.WaitGroup
 	defer func() {
@@ -585,12 +564,6 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 	}
 
 	if len(hashes) > 0 && st.visitor == nil {
-		policy, err := s.DB.Runtime.RuntimeValues(ctx, "debrid_retries")
-		if err != nil {
-			return err
-		}
-		delay := time.Duration(policy["delay_minutes"]) * time.Minute
-		negativeRetryBefore := now.Add(-delay)
 		secrets := c.DebridSecrets()
 		for _, service := range model.DebridServices() {
 			name := secrets[service]
@@ -608,16 +581,14 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				account := fingerprint(key)
 				resolved := make(map[string]bool, len(hashes))
 				states := map[string]model.AIOAvailability{}
-				shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, after)
+				shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, window)
 				if err != nil {
 					return
 				}
-				sharedSet := make(map[string]bool, len(shared))
 				for _, item := range shared {
 					states[item.Hash] = item
-					sharedSet[item.Hash] = true
 				}
-				accountItems, err := s.DB.Availability.AIOAvailability(ctx, service, account, hashes, after)
+				accountItems, err := s.DB.Availability.AIOAvailability(ctx, service, account, hashes, window)
 				if err != nil {
 					return
 				}
@@ -626,13 +597,12 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				initial := make([]model.CatalogReleaseAvailability, 0)
 				missing := make([]string, 0, len(hashes))
 				for _, hash := range hashes {
-					observed, ok := states[hash]
-					if sharedSet[hash] || (ok && (observed.Cached || observed.CheckedAt.After(negativeRetryBefore))) {
+					if observed, ok := states[hash]; ok {
 						resolved[hash] = true
 						initial = append(initial, buildUpdates(service, hash, observed, true)...)
-						continue
+					} else {
+						missing = append(missing, hash)
 					}
-					missing = append(missing, hash)
 				}
 				emit(initial)
 				s.cache.scheduleBackgroundChecks(ctx, service, key, catalogAvailabilityResource(r, records, hashes), hashes, states, c, false, 0, 0, "manual")
@@ -668,7 +638,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				var checkErr error
 				resourceState, found, err := s.DB.Availability.AIOResource(ctx, service, account, resource)
 				if err == nil {
-					warm := found && freshResource(resourceState, missing, time.Now(), ttl)
+					warm := found && freshResource(resourceState, missing, time.Now(), time.Duration(c.CacheMinutes)*time.Minute)
 					f, flightErr := s.cache.cacheFlightTriggered(service, key, resource, missing, c, "manual", warm)
 					if flightErr == nil {
 						ch, unsubscribe := f.subscribe()
@@ -705,13 +675,12 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				}
 				explain(service, key, checkErr, len(remaining) < len(missing))
 				finalStates := map[string]model.AIOAvailability{}
-				finalAfter := time.Now().Add(-ttl)
-				if shared, err := s.DB.Availability.SharedAvailability(ctx, service, remaining, finalAfter); err == nil {
+				if shared, err := s.DB.Availability.SharedAvailability(ctx, service, remaining, window); err == nil {
 					for _, item := range shared {
 						finalStates[item.Hash] = item
 					}
 				}
-				if accountItems, err := s.DB.Availability.AIOAvailability(ctx, service, account, remaining, finalAfter); err == nil {
+				if accountItems, err := s.DB.Availability.AIOAvailability(ctx, service, account, remaining, window); err == nil {
 					mergeAccountAvailability(finalStates, service, accountItems)
 				}
 				finalUpdates := make([]model.CatalogReleaseAvailability, 0, len(remaining))
@@ -733,7 +702,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 				defer wg.Done()
 				resolved := make(map[string]bool, len(hashes))
 				states := map[string]model.AIOAvailability{}
-				shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, after)
+				shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, window)
 				if err != nil {
 					return
 				}
@@ -804,8 +773,7 @@ func (st *CatalogAvailabilityStream) Run(ctx context.Context, send func(model.Ca
 					return
 				}
 				explain(service, key, checkErr, len(remaining) < len(missing))
-				finalAfter := time.Now().Add(-ttl)
-				if shared, err := s.DB.Availability.SharedAvailability(ctx, service, remaining, finalAfter); err == nil {
+				if shared, err := s.DB.Availability.SharedAvailability(ctx, service, remaining, window); err == nil {
 					for _, item := range shared {
 						if _, ok := observedMap[item.Hash]; !ok {
 							observedMap[item.Hash] = item

@@ -54,6 +54,8 @@ INSERT INTO aiosources.aio_availability(service,account,hash,cached,checked_at)
  SELECT 'torbox',account,repeat(hash,40),TRUE,now() FROM unnest(ARRAY['one','two']) account CROSS JOIN unnest(ARRAY['a','b','c','d','e','f','6','7','8']) hash;
 INSERT INTO aiosources.aio_shared_availability(service,hash,cached,checked_at,files)
  SELECT 'torbox',repeat(hash,40),TRUE,now(),'[]' FROM unnest(ARRAY['a','b','c','d','e','f','6','7','8']) hash;
+INSERT INTO aiosources.aio_accepted_releases(service,hash,accepted_at)
+ SELECT service,hash,now() FROM aiosources.aio_shared_availability;
 INSERT INTO aiosources.aio_resources(service,account,resource,hashes,checked_at,last_attempt) VALUES
  ('torbox','one','book:openlibrary:OL100W',ARRAY[repeat('a',40),repeat('7',40)],now(),now()),
  ('torbox','one','movie:tmdb:101',ARRAY[repeat('b',40),repeat('8',40)],now(),now()),
@@ -116,21 +118,21 @@ func TestInformationResetRemovesOnlyItsDependentData(t *testing.T) {
 			if err := db.resetInformation(ctx, scope); err != nil {
 				t.Fatal(err)
 			}
-			var works, reviews, queue, accounts, shared, operations, events, continuations, logs, requests, torrents, ownership, preparations int
+			var works, reviews, queue, accounts, shared, accepted, operations, events, continuations, logs, requests, torrents, ownership, preparations int
 			err := db.pool.QueryRow(ctx, `SELECT
  (SELECT count(*) FROM aiosources.aio_works),(SELECT count(*) FROM aiosources.aio_match_reviews),(SELECT count(*) FROM aiosources.aio_match_queue),
- (SELECT count(*) FROM aiosources.aio_availability),(SELECT count(*) FROM aiosources.aio_shared_availability),
+ (SELECT count(*) FROM aiosources.aio_availability),(SELECT count(*) FROM aiosources.aio_shared_availability),(SELECT count(*) FROM aiosources.aio_accepted_releases),
  (SELECT count(*) FROM aiosources.operation_runs),(SELECT count(*) FROM aiosources.operation_events),(SELECT count(*) FROM aiosources.operation_downloads),
  (SELECT count(*) FROM aiosources.activity_logs),(SELECT count(*) FROM aiosources.stremio_requests),(SELECT count(*) FROM aiosources.torrents),
  (SELECT count(*) FROM aiosources.aio_cleanup),(SELECT count(*) FROM aiosources.aio_preparations)`).Scan(
-				&works, &reviews, &queue, &accounts, &shared, &operations, &events, &continuations, &logs, &requests, &torrents, &ownership, &preparations)
+				&works, &reviews, &queue, &accounts, &shared, &accepted, &operations, &events, &continuations, &logs, &requests, &torrents, &ownership, &preparations)
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := []int{works, reviews, queue, accounts, shared, operations, events, continuations, logs, requests, torrents, ownership, preparations}
+			got := []int{works, reviews, queue, accounts, shared, accepted, operations, events, continuations, logs, requests, torrents, ownership, preparations}
 			want := map[string][]int{
-				"books":  {2, 3, 5, 10, 5, 4, 4, 1, 6, 2, 10, 1, 1},
-				"videos": {1, 3, 4, 10, 5, 5, 5, 1, 7, 1, 10, 1, 1},
+				"books":  {2, 3, 5, 10, 5, 5, 4, 4, 1, 6, 2, 10, 1, 1},
+				"videos": {1, 3, 4, 10, 5, 5, 5, 5, 1, 7, 1, 10, 1, 1},
 			}[scope]
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("reset %s did not preserve independent data: got %v, want %v", scope, got, want)

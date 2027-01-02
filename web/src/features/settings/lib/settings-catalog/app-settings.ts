@@ -297,6 +297,11 @@ export function buildAppSettings(): Setting[] {
     ),
     ['debrid.cache', 'Cache validity (minutes)', 'availability expiration cache'],
     [
+      'debrid.uncached',
+      'Recheck uncached results',
+      'not cached release age share percent minutes expiration pas en cache',
+    ],
+    [
       'debrid.rechecks',
       'Automatically recheck availability',
       'automatic retry background cache reverification',

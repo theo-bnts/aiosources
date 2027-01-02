@@ -112,7 +112,7 @@ func seedMovie(t *testing.T, ctx context.Context, s *Service, conn *pgx.Conn, pr
 	}
 	fields := map[string]any{"title": "Example.Movie.2021.FRENCH.1080p.WEB-DL", "info_hash": hash, "size": int64(5000000000), "imdb_id": "1234567", "tmdb_id": "101"}
 	b, _ := json.Marshal(fields)
-	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES($1,$2,$3)`, provider, id, b); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields,first_seen_at) VALUES($1,$2,$3,now()-interval '1 year')`, provider, id, b); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Identification.Match(ctx); err != nil {
@@ -636,7 +636,7 @@ func TestCacheSingleFlightSurvivesRequestTimeout(t *testing.T) {
 	if checks != 1 {
 		t.Fatal("duplicate probe")
 	}
-	results, err := s.DB.Availability.AIOAvailability(ctx, "torbox", fingerprint("key"), hashes, time.Now().Add(-time.Minute))
+	results, err := s.DB.Availability.AIOAvailability(ctx, "torbox", fingerprint("key"), hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 	if err != nil || len(results) != 1 || results[0].Cached {
 		t.Fatalf("persisted result %+v %v", results, err)
 	}

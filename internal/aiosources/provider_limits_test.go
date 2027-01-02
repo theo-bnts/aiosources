@@ -42,7 +42,7 @@ func TestAccountLimitStopsAllDebridBatchWithoutNegativeCacheOrUserDeletion(t *te
 	if requests.Load() > 12 {
 		t.Fatalf("continued probing a full account: %d calls", requests.Load())
 	}
-	availability, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic-key"), hashes, time.Now().Add(-time.Hour))
+	availability, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic-key"), hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 	if err != nil || len(availability) != 0 {
 		t.Fatal("quota failure became uncached availability", err)
 	}
@@ -115,7 +115,7 @@ func TestProviderLimitPreservesCachedResultsAndRecoversAfterSavedRetryDelay(t *t
 			if err := s.Debrid.checkResourceTriggered(ctx, service, key, resource.Key, resource.Hashes, c, "playback"); !debrid.StopChecks(err) {
 				t.Fatal("provider limit did not stop verification", err)
 			}
-			values, err := s.DB.Availability.AIOAvailability(ctx, service, resource.Account, resource.Hashes, time.Now().Add(-time.Hour))
+			values, err := s.DB.Availability.AIOAvailability(ctx, service, resource.Account, resource.Hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 			if err != nil || len(values) != 1 || !values[0].Cached || values[0].Hash != known {
 				t.Fatal("quota failure changed saved availability", values, err)
 			}
@@ -141,7 +141,7 @@ func TestProviderLimitPreservesCachedResultsAndRecoversAfterSavedRetryDelay(t *t
 			if err := s.Debrid.checkResourceTriggered(ctx, service, key, resource.Key, resource.Hashes, c, "playback"); err != nil || requests.Load() <= before {
 				t.Fatal("next due check did not recover", err)
 			}
-			values, err = s.DB.Availability.AIOAvailability(ctx, service, resource.Account, resource.Hashes, time.Now().Add(-time.Hour))
+			values, err = s.DB.Availability.AIOAvailability(ctx, service, resource.Account, resource.Hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 			if err != nil || len(values) != 2 || !values[0].Cached || !values[1].Cached {
 				t.Fatal("recovered check lost availability", values, err)
 			}

@@ -29,7 +29,7 @@ func seedTestBook(t *testing.T, ctx context.Context, s *Service, conn *pgx.Conn,
 		t.Fatal(err)
 	}
 	f, _ := json.Marshal(map[string]any{"title": "Morgan Vale - The Amber Orchard EPUB", "info_hash": strings.Repeat("b", 40), "size": 500, "categories": []int{7020}})
-	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES($1,'book',$2)`, provider, f); err != nil {
+	if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields,first_seen_at) VALUES($1,'book',$2,now()-interval '1 year')`, provider, f); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB.Metadata.Books.FinishOpenLibrary(ctx); err != nil {

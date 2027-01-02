@@ -88,7 +88,7 @@ func TestPublicADOwnershipFailuresAndCancellationNeverBorrowAdministratorKey(t *
 			if err := conn.QueryRow(ctx, `SELECT (SELECT count(*) FROM aiosources.aio_resources)+(SELECT count(*) FROM aiosources.aio_cleanup)+(SELECT count(*) FROM aiosources.aio_availability)`).Scan(&accountRows); err != nil || accountRows != 0 {
 				t.Fatal("visitor state was persisted for background work", accountRows, err)
 			}
-			shared, err := s.DB.Availability.SharedAvailability(ctx, "alldebrid", []string{hash}, time.Now().Add(-time.Minute))
+			shared, err := s.DB.Availability.SharedAvailability(ctx, "alldebrid", []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 			wantShared := scenario == "cached" || scenario == "cleanup failure"
 			if err != nil || (len(shared) == 1) != wantShared {
 				t.Fatal("account-specific or incomplete evidence was shared", len(shared), err)

@@ -44,6 +44,9 @@ func DefaultAIOConfig() model.AIOConfig {
 		MatchSeconds:             30,
 		TMDBRequestsPerSecond:    35,
 		CacheMinutes:             4320,
+		UncachedMode:             model.UncachedReleaseAge,
+		UncachedPercent:          1,
+		UncachedMinutes:          15,
 		ResponseSeconds:          20,
 		Trackers:                 map[string]model.AIOTracker{},
 	}

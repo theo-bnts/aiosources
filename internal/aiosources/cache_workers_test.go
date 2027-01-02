@@ -55,7 +55,7 @@ func TestAllDebridChecksOverlapAndNeverDeleteExistingMagnets(t *testing.T) {
 	if err := s.Debrid.checkResourceTriggered(ctx, "alldebrid", "synthetic", "movie:synthetic", hashes, c, "playback"); err != nil {
 		t.Fatal(err)
 	}
-	items, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic"), hashes, time.Now().Add(-time.Hour))
+	items, err := s.DB.Availability.AIOAvailability(ctx, "alldebrid", fingerprint("synthetic"), hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 	if err != nil || len(items) != 4 || peak.Load() < 2 || peak.Load() > 4 {
 		t.Fatal("cache checks were serial or lost results", items, peak.Load(), err)
 	}

@@ -326,7 +326,7 @@ func TestVisitorUncachedPlaybackUsesOnlyOwnAnnounce(t *testing.T) {
 			if link, err := play(); err != nil || link != "https://video.example/visitor-download" {
 				t.Fatal("visitor download did not become playable", err)
 			}
-			cache, err := s.DB.Availability.SharedAvailability(ctx, service, []string{hash}, time.Now().Add(-time.Hour))
+			cache, err := s.DB.Availability.SharedAvailability(ctx, service, []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 			if err != nil || len(cache) != 1 || !cache[0].Cached || len(cache[0].Files) != 1 || cache[0].Files[0].ID != 0 || cache[0].Files[0].Link != "" {
 				t.Fatal("verified playback failed to populate the safe shared cache", cache, err)
 			}

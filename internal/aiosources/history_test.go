@@ -35,6 +35,7 @@ func TestOperationHistoryMatchingResultsAndDebridRetry(t *testing.T) {
 	defer server.Close()
 	s.Providers.TBBase = server.URL
 	c, _ := s.DB.AIOConfig(ctx)
+	c.UncachedMode = model.UncachedFixed
 	hashes := []string{strings.Repeat("a", 40), strings.Repeat("b", 40)}
 	if err = s.Debrid.checkResourceTriggered(ctx, "torbox", "synthetic-key-must-not-be-recorded", "movie:tt1234567", hashes, c, "playback"); !errors.Is(err, outbound.ErrAuth) {
 		t.Fatalf("expected provider failure %v", err)

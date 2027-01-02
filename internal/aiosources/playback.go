@@ -150,7 +150,7 @@ func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provi
 		defer clear(announces)
 		announce := ""
 		if private {
-			items, e := s.DB.Availability.SharedAvailability(life, service, []string{rec.Hash}, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+			items, e := s.DB.Availability.SharedAvailability(life, service, []string{rec.Hash}, c.AvailabilityWindow(time.Now()))
 			if e == nil && len(items) == 0 && (service == "realdebrid" || service == "deepbrid") {
 				states, checkErr := s.cache.publicServiceAvailability(life, c, "playback:"+rec.Hash, []string{rec.Hash}, service, key, visitor.origin("playback"))
 				e = checkErr
@@ -333,7 +333,7 @@ func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provi
 	}
 	if visitor != nil && service == "torbox" && err == nil {
 		// Recent evidence is renewed in the background, without delaying playback.
-		saved, e := s.DB.Availability.SharedAvailability(life, service, []string{rec.Hash}, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+		saved, e := s.DB.Availability.SharedAvailability(life, service, []string{rec.Hash}, c.AvailabilityWindow(time.Now()))
 		if e == nil && (len(saved) == 0 || !saved[0].Cached) {
 			if items, e := s.Providers.TBCheck(life, key, []string{rec.Hash}); e == nil {
 				for _, a := range items {
@@ -342,6 +342,9 @@ func (s *playbackService) playbackWithPolicy(ctx context.Context, service, provi
 				}
 			}
 		}
+	}
+	if err == nil || errors.Is(err, debrid.ErrPending) {
+		_ = s.DB.Availability.AcceptRelease(life, service, rec.Hash, time.Now())
 	}
 	s.recordPlaybackFailure(service, err)
 	s.cache.updateServiceNotice(service, key, err)

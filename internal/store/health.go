@@ -37,7 +37,7 @@ func (s *Store) MeasureHealth(ctx context.Context, disk model.HealthDisk) (*mode
 	rows, err := tx.Query(ctx, `SELECT CASE
 WHEN `+statistics.SourceStorageRelations+` OR c.relname='run_catalog_entities' THEN 'sources'
 WHEN c.relname IN (`+statistics.CatalogInformationRelations+`,`+statistics.CatalogQueueRelations+`,`+statistics.IdentificationRelations+`,'aio_state') THEN 'metadata'
-WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources','aio_preparations','aio_cleanup','aio_incidents') THEN 'debrid'
+WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources','aio_accepted_releases','aio_preparations','aio_cleanup','aio_incidents') THEN 'debrid'
 WHEN c.relname='stremio_requests' THEN 'stremio'
 WHEN c.relname IN ('catalog_journal','catalog_baselines','catalog_identity','catalog_retention','catalog_tracking','catalog_entity_changes','remote_checkpoints','shares','public_catalog_policy','trusted_catalog_policy') OR c.relname LIKE 'share_%' THEN 'sharing'
 WHEN c.relname IN ('activity_logs','operation_runs','operation_events','operation_downloads') THEN 'logs'
@@ -50,7 +50,7 @@ CASE
  WHEN c.relname IN (`+statistics.CatalogInformationRelations+`) THEN 'information'
  WHEN c.relname IN (`+statistics.IdentificationRelations+`) THEN 'identification'
  WHEN c.relname IN (`+statistics.CatalogQueueRelations+`) THEN 'information-queue'
- WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources') THEN 'availability'
+ WHEN c.relname IN ('aio_availability','aio_shared_availability','aio_tracker_seeders','aio_resources','aio_accepted_releases') THEN 'availability'
  WHEN c.relname IN ('aio_cleanup','aio_incidents','aio_preparations') THEN 'debrid-operations'
  WHEN c.relname IN ('catalog_journal','catalog_baselines','catalog_entity_changes') THEN 'shared-snapshots'
  WHEN c.relname='stremio_requests' THEN 'stream-history'

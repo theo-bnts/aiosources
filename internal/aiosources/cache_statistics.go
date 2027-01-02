@@ -12,8 +12,8 @@ func (s *debridCache) CacheStatistics(ctx context.Context) ([]model.SharedCacheS
 	if err != nil {
 		return nil, err
 	}
-	after := time.Now().Add(-time.Duration(config.CacheMinutes) * time.Minute)
-	items, err := s.DB.Availability.SharedAvailabilityStats(ctx, after)
+	window := config.AvailabilityWindow(time.Now())
+	items, err := s.DB.Availability.SharedAvailabilityStats(ctx, window)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +26,7 @@ func (s *debridCache) CacheStatistics(ctx context.Context) ([]model.SharedCacheS
 		if err != nil {
 			return nil, err
 		}
-		checks, err := s.DB.Availability.AvailabilityCheckStats(ctx, provider.ID, fingerprint(key), after)
+		checks, err := s.DB.Availability.AvailabilityCheckStats(ctx, provider.ID, fingerprint(key), window.After)
 		if err != nil {
 			return nil, err
 		}

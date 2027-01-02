@@ -252,6 +252,10 @@ func (s *Cleanup) PruneHistory(ctx context.Context) (int64, error) {
 				return err
 			}
 		}
+		if err = exec(`DELETE FROM aiosources.aio_accepted_releases WHERE (service,hash) IN (
+ SELECT service,hash FROM aiosources.aio_accepted_releases WHERE accepted_at<now()-interval '31 days' LIMIT $1)`, batchSize); err != nil {
+			return err
+		}
 		// Quotas look back one minute. Connections without a quota never clean up.
 		if err = exec(`DELETE FROM aiosources.share_requests WHERE id IN (
  SELECT id FROM aiosources.share_requests WHERE requested_at<now()-interval '1 hour' AND (lease_until IS NULL OR lease_until<now()) LIMIT $1)`, batchSize); err != nil {

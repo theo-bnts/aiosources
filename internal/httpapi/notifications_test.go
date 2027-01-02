@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/theo-bnts/aiosources/internal/model"
@@ -463,6 +464,7 @@ func TestTrustedUserAlertPermissionsChannelIsolationAndCleanup(t *testing.T) {
 func TestCachedOnlyAlertsNeedInstanceDebridAndTheEpisodeFile(t *testing.T) {
 	f, addon, conn := addonAPI(t)
 	var deliveries, checks atomic.Int32
+	var uncached atomic.Bool
 	var files atomic.Value
 	files.Store(`[]`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -473,6 +475,10 @@ func TestCachedOnlyAlertsNeedInstanceDebridAndTheEpisodeFile(t *testing.T) {
 			return
 		}
 		checks.Add(1)
+		if uncached.Load() {
+			fmt.Fprint(w, `{"success":true,"data":{}}`)
+			return
+		}
 		fmt.Fprintf(w, `{"success":true,"data":{%q:{"hash":%q,"name":"Example","size":100,"files":%s}}}`, hash, hash, files.Load())
 	}))
 	defer srv.Close()
@@ -585,5 +591,35 @@ func TestCachedOnlyAlertsNeedInstanceDebridAndTheEpisodeFile(t *testing.T) {
 	process()
 	if deliveries.Load() != 2 {
 		t.Fatal("alert missed a confirmed episode")
+	}
+
+	// Elsewhere an uncached result of an old release is kept for days. An alert
+	// waits for it to be cached, so it asks again after the retry delay.
+	uncached.Store(true)
+	classic := insertTestWork(t, f, conn, "movie", "92003", "Example Classic", 2001)
+	if got := f.request("POST", "/api/alerts", alert(classic, "", true, 0), true, ""); got.Code != 201 {
+		t.Fatalf("create alert for an old release: %d %s", got.Code, got.Body.String())
+	}
+	insertMatchedTorrent(t, f, conn, "src-a", "4003", "Example.Classic.2001.1080p", 2<<30, classic, nil)
+	if _, err := conn.Exec(f.ctx, `UPDATE aiosources.torrents SET first_seen_at=now()-interval '10 years' WHERE source_id='4003'`); err != nil {
+		t.Fatal(err)
+	}
+	before := checks.Load()
+	process()
+	process()
+	if checks.Load() != before+1 || deliveries.Load() != 2 {
+		t.Fatalf("alert for an uncached release: checks=%d deliveries=%d", checks.Load()-before, deliveries.Load())
+	}
+	uncached.Store(false)
+	if _, err := conn.Exec(f.ctx, `UPDATE aiosources.aio_availability SET checked_at=checked_at-interval '16 minutes';
+UPDATE aiosources.aio_shared_availability SET checked_at=checked_at-interval '16 minutes';
+UPDATE aiosources.aio_resources SET checked_at=checked_at-interval '16 minutes',last_attempt=last_attempt-interval '16 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); deliveries.Load() != 3; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("alert kept the uncached result of an old release")
+		}
+		process()
 	}
 }

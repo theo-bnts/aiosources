@@ -16,7 +16,7 @@ import { InfoTip } from '@/components/ui/info-tip'
 import { Switch } from '@/components/ui/switch'
 import { SecretPicker } from '@/features/administration/components/secret-picker'
 import { CredentialPageLink } from '@/features/connections/components/credential-page-link'
-import type { Tracker } from '@/features/metadata/lib/types'
+import type { Config, Tracker } from '@/features/metadata/lib/types'
 import { isWholeNumberString } from '@/lib/format'
 import { SharingPage } from '@/app/navigation/route-prefetch'
 import {
@@ -38,6 +38,8 @@ const numberFields = {
   match_seconds: [5, 86400, 30],
   tmdb_requests_per_second: [1, 40, 35],
   cache_minutes: [5, 43200, 4320],
+  uncached_percent: [1, 100, 1],
+  uncached_minutes: [1, 43200, 15],
   igdb_minutes: [5, 1440, 15],
   igdb_requests_per_second: [1, 4, 3],
   igdb_reconcile_days: [1, 30, 7],
@@ -691,7 +693,49 @@ export default function AIOSourcesPage({ section }: { section: MainScope | 'stre
                   submit('cache-availability')
                 }}
               >
-                {number('Cache validity (minutes)', 'cache_minutes', 'cache-availability')}
+                {number(
+                  'Cache validity (minutes)',
+                  'cache_minutes',
+                  'cache-availability',
+                  'How long a debrid service’s answer is reused before it is asked again. Results that are not cached can expire sooner, never later.',
+                )}
+                <div className="field">
+                  <Label
+                    htmlFor="uncached_mode"
+                    help="When a result that is not cached is checked again. An old release rarely becomes cached, so a share of its age checks it less often: at 1%, a release published 10 days ago is checked again after about 2 hours and 24 minutes. Once a service accepts a download from AIOSources, the release counts as new."
+                  >
+                    Recheck uncached results
+                  </Label>
+                  <select
+                    id="uncached_mode"
+                    className="native-select w-full"
+                    value={formConfig('cache-availability')?.uncached_mode}
+                    disabled={save.isPending}
+                    onChange={(event) =>
+                      // The hidden number returns to its saved value, so that an
+                      // invalid one cannot block the form.
+                      update('cache-availability', {
+                        uncached_mode: event.target.value as Config['uncached_mode'],
+                        uncached_percent: status.config.uncached_percent,
+                        uncached_minutes: status.config.uncached_minutes,
+                      })
+                    }
+                  >
+                    <option value="release_age">After a share of the release age</option>
+                    <option value="fixed">After a fixed time</option>
+                  </select>
+                </div>
+                {formConfig('cache-availability')?.uncached_mode === 'fixed'
+                  ? number(
+                      'Uncached result validity (minutes)',
+                      'uncached_minutes',
+                      'cache-availability',
+                    )
+                  : number(
+                      'Share of the release age (%)',
+                      'uncached_percent',
+                      'cache-availability',
+                    )}
                 {toggle(
                   'Automatically recheck availability',
                   'auto_cache',

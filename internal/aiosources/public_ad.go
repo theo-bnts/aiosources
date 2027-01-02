@@ -81,8 +81,8 @@ func (s *debridCache) publicADObservation(ctx context.Context, key, hash string)
 }
 
 // An AllDebrid "not cached" answer only describes one account, so it is never
-// shared nor saved. Remembering it briefly spares the visitor's account a
-// temporary magnet for every display of the same releases.
+// shared nor saved. Remembering it spares the visitor's account a temporary
+// magnet for every display of the same releases.
 func (s *debridCache) rememberVisitorMiss(key string, item model.AIOAvailability) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -103,7 +103,7 @@ func (s *debridCache) rememberVisitorMiss(key string, item model.AIOAvailability
 }
 
 func (s *debridCache) visitorMisses(ctx context.Context, key string, hashes []string) (recent []model.AIOAvailability, todo []string, err error) {
-	delay, err := s.DB.Runtime.RuntimeValue(ctx, "debrid_retries", "delay_minutes")
+	c, err := s.DB.AIOConfig(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -111,19 +111,28 @@ func (s *debridCache) visitorMisses(ctx context.Context, key string, hashes []st
 	if err != nil {
 		return nil, nil, err
 	}
-	after := time.Now().Add(-time.Duration(delay) * time.Minute)
 	account := fingerprint(key)
+	remembered := []model.AIOAvailability{}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, hash := range hashes {
-		identity := account + ":" + hash
-		item, known := s.recentVisitorMisses[identity]
-		if known && item.Generation == generation && item.CheckedAt.After(after) {
-			recent = append(recent, item)
-			continue
+		if item, known := s.recentVisitorMisses[account+":"+hash]; known && item.Generation == generation {
+			remembered = append(remembered, item)
 		}
-		delete(s.recentVisitorMisses, identity)
-		todo = append(todo, hash)
+	}
+	s.mu.Unlock()
+	usable, err := s.DB.Availability.UsableMisses(ctx, "alldebrid", remembered, c.AvailabilityWindow(time.Now()))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, item := range remembered {
+		if usable[item.Hash] {
+			recent = append(recent, item)
+		}
+	}
+	for _, hash := range hashes {
+		if !usable[hash] {
+			todo = append(todo, hash)
+		}
 	}
 	return recent, todo, nil
 }

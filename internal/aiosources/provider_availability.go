@@ -212,11 +212,11 @@ func (s *debridCache) runPublicCheck(ctx context.Context, service, key, resource
 	if err != nil {
 		return nil, err
 	}
-	after := freshAfter
-	if after.IsZero() {
-		after = time.Now().Add(-time.Duration(c.CacheMinutes) * time.Minute)
+	window := c.AvailabilityWindow(time.Now())
+	if !freshAfter.IsZero() {
+		window.After = freshAfter
 	}
-	previous, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, after)
+	previous, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, window)
 	if err != nil {
 		return nil, err
 	}

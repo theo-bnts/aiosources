@@ -187,7 +187,7 @@ func TestProactiveHalfTTLRefreshServesImmediatelyAndUpdatesInBackground(t *testi
 			if got := calls.Load(); got != 1 {
 				t.Fatalf("expected 1 deduplicated refresh call, got %d", got)
 			}
-			refreshed, err := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, time.Now().Add(-5*time.Minute))
+			refreshed, err := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-5 * time.Minute)})
 			if err != nil || len(refreshed) != 1 || !refreshed[0].Cached || !refreshed[0].CheckedAt.After(agingAt) {
 				t.Fatalf("expected refreshed shared cache entry, got %+v err=%v", refreshed, err)
 			}
@@ -331,7 +331,7 @@ func TestProactiveHalfTTLRefreshPreservesCacheOnErrorAndAppliesCooldown(t *testi
 	}
 
 	// Existing positive entry must survive the transient 503.
-	still, err := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, time.Now().Add(-60*time.Minute))
+	still, err := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-60 * time.Minute)})
 	if err != nil || len(still) != 1 || !still[0].Cached || !still[0].CheckedAt.Equal(agingAt) {
 		t.Fatalf("expected aging positive entry preserved after error, got %+v err=%v", still, err)
 	}
@@ -410,7 +410,7 @@ func TestProactiveHalfTTLRefreshLimitedAvailabilityRespectsTarget(t *testing.T) 
 	if len(got) != 2 || got[0] != hashes[0] || got[1] != hashes[1] {
 		t.Fatalf("expected only top 2 aging hashes refreshed, got %v", got)
 	}
-	rows, err := s.DB.Availability.SharedAvailability(context.Background(), "torbox", hashes, time.Now().Add(-5*time.Minute))
+	rows, err := s.DB.Availability.SharedAvailability(context.Background(), "torbox", hashes, model.AvailabilityWindow{After: time.Now().Add(-5 * time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +485,7 @@ func TestExtraChecksGiveTheirSlotToARequest(t *testing.T) {
 		t.Fatal("a request waited for background checks", err)
 	}
 	canStartAgain()
-	saved, err := s.DB.Availability.AIOAvailability(ctx, "debridlink", fingerprint("synthetic-key"), hashes, time.Now().Add(-time.Minute))
+	saved, err := s.DB.Availability.AIOAvailability(ctx, "debridlink", fingerprint("synthetic-key"), hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 	if err != nil || len(saved) != 1 || saved[0].Hash != hashes[0] {
 		t.Fatal("the answers received before the interruption were lost", saved, err)
 	}
@@ -594,7 +594,7 @@ func TestVisitorExtraChecksContinueAfterTheTimeAllowed(t *testing.T) {
 		t.Fatal("the response did not keep its only answer", states, serviceErrors, err)
 	}
 	waitForAllFlights(t, s)
-	known, err := s.DB.Availability.SharedAvailability(ctx, "alldebrid", hashes, time.Now().Add(-time.Minute))
+	known, err := s.DB.Availability.SharedAvailability(ctx, "alldebrid", hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 	if err != nil || len(known) != 3 {
 		t.Fatal("the extra checks did not continue where the response stopped", len(known), err)
 	}

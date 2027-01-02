@@ -128,7 +128,7 @@ func TestCacheFailuresAndInterruptedCheckKeepPositiveObservationsAcrossRestart(t
 			if err := s.DB.Availability.SaveAIOAvailability(ctx, service, fingerprint(key), positive); err != nil {
 				t.Fatal(err)
 			}
-			before, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), []string{known, pending}, time.Now().Add(-time.Hour))
+			before, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), []string{known, pending}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 			if err != nil || len(before) != 1 {
 				t.Fatal("positive fixture missing", err)
 			}
@@ -182,7 +182,7 @@ func TestCacheFailuresAndInterruptedCheckKeepPositiveObservationsAcrossRestart(t
 			}
 			unchanged := func() {
 				t.Helper()
-				got, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), []string{known, pending}, time.Now().Add(-time.Hour))
+				got, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), []string{known, pending}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 				if err != nil || !reflect.DeepEqual(got, before) {
 					t.Fatalf("outage erased a positive or manufactured a negative: %+v %v", got, err)
 				}
@@ -223,7 +223,7 @@ func TestCacheFailuresAndInterruptedCheckKeepPositiveObservationsAcrossRestart(t
 			if err := s.Debrid.checkResourceTriggered(ctx, service, key, "movie:example", []string{known, pending}, c, "playback"); err != nil {
 				t.Fatal("healthy provider failed to resume the resource", err)
 			}
-			recovered, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), []string{known, pending}, time.Now().Add(-time.Hour))
+			recovered, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(key), []string{known, pending}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 			if err != nil || len(recovered) != 2 {
 				t.Fatalf("restart permanently lost uncompleted cache work: %+v %v", recovered, err)
 			}

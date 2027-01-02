@@ -76,6 +76,7 @@ WHERE w.media_type=ANY($1::text[]) OR (r.active AND r.media_type=ANY($1::text[])
 SELECT t.provider_id,t.source_id FROM (
  SELECT hash FROM aiosources.aio_availability UNION SELECT hash FROM aiosources.aio_shared_availability
  UNION SELECT hash FROM aiosources.aio_tracker_seeders UNION SELECT hash FROM aiosources.aio_preparations
+ UNION SELECT hash FROM aiosources.aio_accepted_releases
 ) cached JOIN aiosources.torrents t ON t.search_info_hash=cached.hash
 UNION SELECT provider_id,source_id FROM aiosources.aio_match_reviews WHERE media_type=''
 UNION SELECT provider_id,source_id FROM aiosources.aio_matches WHERE work_id IS NULL
@@ -149,6 +150,7 @@ WHERE r.kind IN ('cache','download') ORDER BY r.lock_key`)
 		{`DELETE FROM aiosources.aio_availability WHERE hash IN(SELECT hash FROM reset_information_hashes)`, nil},
 		{`DELETE FROM aiosources.aio_shared_availability WHERE hash IN(SELECT hash FROM reset_information_hashes)`, nil},
 		{`DELETE FROM aiosources.aio_tracker_seeders WHERE hash IN(SELECT hash FROM reset_information_hashes)`, nil},
+		{`DELETE FROM aiosources.aio_accepted_releases WHERE hash IN(SELECT hash FROM reset_information_hashes)`, nil},
 		{`DELETE FROM aiosources.aio_resources r WHERE split_part(resource,':',1)=ANY($1::text[]) OR EXISTS(SELECT 1 FROM reset_information_hashes h WHERE h.hash=ANY(r.hashes))`, []any{resources}},
 		{`DELETE FROM aiosources.stremio_requests WHERE $1 AND kind<>'manifest' AND media_type IN ('movie','series','anime')`, []any{scope == "videos"}},
 		{`DELETE FROM aiosources.aio_match_reviews r WHERE r.media_type=ANY($1::text[]) OR (r.media_type='' AND (r.provider_id,r.source_id) IN(SELECT provider_id,source_id FROM reset_information_records))`, []any{types}},

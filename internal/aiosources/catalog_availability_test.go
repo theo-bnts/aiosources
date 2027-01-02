@@ -33,7 +33,7 @@ func TestCatalogReleasesDeferCacheAndStreamProgressively(t *testing.T) {
 		{"one", "Example.Movie.2026.1080p", hashOne, 200},
 		{"two", "Example.Movie.2026.720p", hashTwo, 100},
 	} {
-		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields) VALUES('source',$1,jsonb_build_object('title',$2::text,'info_hash',$3::text,'size',$4::bigint,'imdb_id','tt1234567'))`, row.id, row.title, row.hash, row.size); err != nil {
+		if _, err := conn.Exec(ctx, `INSERT INTO aiosources.torrents(provider_id,source_id,fields,first_seen_at) VALUES('source',$1,jsonb_build_object('title',$2::text,'info_hash',$3::text,'size',$4::bigint,'imdb_id','tt1234567'),now()-interval '1 year')`, row.id, row.title, row.hash, row.size); err != nil {
 			t.Fatal(err)
 		}
 	}

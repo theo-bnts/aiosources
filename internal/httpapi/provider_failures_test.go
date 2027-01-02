@@ -131,7 +131,7 @@ func TestProviderFailuresReachPlaybackResponsesLogsAndHistoryWithoutSecrets(t *t
 						t.Fatal("a failure about one release blamed the whole service")
 					}
 				}
-				cached, e := f.db.Availability.SharedAvailability(f.ctx, tc.service, []string{hash}, time.Now().Add(-time.Minute))
+				cached, e := f.db.Availability.SharedAvailability(f.ctx, tc.service, []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 				if e != nil || len(cached) != 1 || cached[0].Cached != (tc.category != "not_cached") {
 					t.Fatal("account error invalidated shared cache, or cache miss retained stale positive evidence", cached, e)
 				}

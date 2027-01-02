@@ -67,7 +67,8 @@ func (s *debridCache) publicServiceAvailability(ctx context.Context, c model.AIO
 
 func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c model.AIOConfig, resource string, hashes []string, service, key string, extra int, trigger string) (map[string]model.AIOAvailability, error, error) {
 	states := map[string]model.AIOAvailability{}
-	items, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+	window := c.AvailabilityWindow(time.Now())
+	items, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, window)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -118,7 +119,7 @@ func (s *debridCache) publicServiceAvailabilityWithError(ctx context.Context, c 
 			states[item.Hash] = item
 		}
 	}
-	items, err = s.DB.Availability.SharedAvailability(ctx, service, hashes, time.Now().Add(-time.Duration(c.CacheMinutes)*time.Minute))
+	items, err = s.DB.Availability.SharedAvailability(ctx, service, hashes, window)
 	if err != nil {
 		return nil, nil, err
 	}

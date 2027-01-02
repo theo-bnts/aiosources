@@ -56,7 +56,7 @@ func (s *debridCache) preparedFiles(ctx context.Context, key, hash string, publi
 	if public {
 		return s.visitorPreparation("deepbrid", key, hash).Files, nil
 	}
-	saved, err := s.DB.Availability.AIOAvailability(ctx, "deepbrid", fingerprint(key), []string{hash}, time.Time{})
+	saved, err := s.DB.Availability.AIOAvailability(ctx, "deepbrid", fingerprint(key), []string{hash}, model.AvailabilityWindow{})
 	if err != nil || len(saved) == 0 {
 		return nil, err
 	}

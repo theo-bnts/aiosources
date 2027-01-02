@@ -279,7 +279,7 @@ test('debrid drafts require review before adopting another writer after a separa
   const privateSource = playback.getByRole('switch', { name: 'Private source' })
   await expect(privateSource).toHaveCount(1)
   await openDisclosure(page, 'Cache availability')
-  await page.getByLabel('Cache validity (minutes)').fill('1500')
+  await page.getByLabel('Cache validity (minutes)', { exact: true }).fill('1500')
   await privateSource.uncheck()
   let changed = false
   await page.route('**/api/aiosources/controls', async (route) => {
@@ -305,12 +305,12 @@ test('debrid drafts require review before adopting another writer after a separa
     configuration.getByRole('button', { name: 'Reload and keep my changes', exact: true }),
   ).toBeVisible()
   expect(changed).toBe(true)
-  await expect(page.getByLabel('Cache validity (minutes)')).toHaveValue('1500')
+  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('1500')
   await expect(configuration.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await configuration
     .getByRole('button', { name: 'Reload and keep my changes', exact: true })
     .click()
-  await expect(page.getByLabel('Cache validity (minutes)')).toHaveValue('1500')
+  await expect(page.getByLabel('Cache validity (minutes)', { exact: true })).toHaveValue('1500')
   await expect(page.getByLabel('Stream response timeout (seconds)')).toHaveCount(0)
   await saveSettings(configuration, '/api/aiosources/config')
   const saved = await (await page.request.get('/api/aiosources')).json()

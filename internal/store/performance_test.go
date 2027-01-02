@@ -113,7 +113,7 @@ func BenchmarkCatalogReadPaths(b *testing.B) {
 				case "stremio":
 					_, err = db.Catalog.AIOStreams(ctx, "imdb", "tt10000001", "movie")
 				case "shared-cache":
-					_, err = db.Availability.SharedAvailability(ctx, "torbox", []string{"c4ca4238a0b923820dcc509a6f75849b12345678"}, time.Now().Add(-time.Hour))
+					_, err = db.Availability.SharedAvailability(ctx, "torbox", []string{"c4ca4238a0b923820dcc509a6f75849b12345678"}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 				case "storage":
 					_, err = db.MeasureHealth(ctx, model.HealthDisk{})
 				}

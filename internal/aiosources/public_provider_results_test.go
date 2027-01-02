@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/theo-bnts/aiosources/internal/model"
 )
 
 func TestPublicProviderDeadlineRetainsOnlyAlreadyVerifiedEvidence(t *testing.T) {
@@ -35,7 +37,7 @@ func TestPublicProviderDeadlineRetainsOnlyAlreadyVerifiedEvidence(t *testing.T) 
 	if err == nil || len(items) != 1 || items[0].Hash != hashes[0] || !items[0].Cached || len(items[0].Files) != 1 {
 		t.Fatalf("verified partial result lost or failed request presented as evidence: %+v %v", items, err)
 	}
-	saved, err := service.DB.Availability.SharedAvailability(ctx, "premiumize", hashes, time.Now().Add(-time.Minute))
+	saved, err := service.DB.Availability.SharedAvailability(ctx, "premiumize", hashes, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 	if err != nil || len(saved) != 1 || saved[0].Hash != hashes[0] || saved[0].Files[0].Link != "" {
 		t.Fatal("safe shared evidence was not retained", err)
 	}
@@ -63,7 +65,7 @@ func TestPublicProviderResetFencesOutInFlightRequestResults(t *testing.T) {
 	if err != nil || len(items) != 0 {
 		t.Fatalf("an observation from before the reset was returned: %+v %v", items, err)
 	}
-	saved, err := service.DB.Availability.SharedAvailability(ctx, "premiumize", []string{hash}, time.Now().Add(-time.Minute))
+	saved, err := service.DB.Availability.SharedAvailability(ctx, "premiumize", []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Minute)})
 	if err != nil || len(saved) != 0 {
 		t.Fatal("an observation from before the reset was persisted", err)
 	}

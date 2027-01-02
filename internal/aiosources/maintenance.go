@@ -142,7 +142,7 @@ func (s *Service) maintainDebrid(ctx context.Context, c model.AIOConfig) {
 		if e != nil {
 			continue
 		}
-		resources, e := s.DB.AIOResources(ctx, service, fingerprint(key), time.Now().Add(-ttl), free, due)
+		resources, e := s.DB.Availability.AIOResources(ctx, service, fingerprint(key), c.AvailabilityWindow(time.Now()), free, due)
 		if e != nil {
 			continue
 		}

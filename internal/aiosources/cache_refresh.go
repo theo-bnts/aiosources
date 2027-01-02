@@ -255,16 +255,17 @@ func (s *debridCache) refreshAccountAvailability(ctx context.Context, service, k
 	}
 	ttl := time.Duration(c.CacheMinutes) * time.Minute
 	now := time.Now()
-	freshAfter := now.Add(-ttl / 2)
+	fresh := c.AvailabilityWindow(now)
+	fresh.After = now.Add(-ttl / 2)
 	alreadyFresh := map[string]bool{}
-	if shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, freshAfter); err != nil {
+	if shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, fresh); err != nil {
 		return err
 	} else {
 		for _, item := range shared {
 			alreadyFresh[item.Hash] = true
 		}
 	}
-	if local, err := s.DB.Availability.AIOAvailability(ctx, service, account, hashes, freshAfter); err != nil {
+	if local, err := s.DB.Availability.AIOAvailability(ctx, service, account, hashes, fresh); err != nil {
 		return err
 	} else {
 		for _, item := range local {

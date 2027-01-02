@@ -50,9 +50,40 @@ type AIOConfig struct {
 	MatchSeconds             int                   `json:"match_seconds"`
 	TMDBRequestsPerSecond    int                   `json:"tmdb_requests_per_second"`
 	CacheMinutes             int                   `json:"cache_minutes"`
+	UncachedMode             string                `json:"uncached_mode"`
+	UncachedPercent          int                   `json:"uncached_percent"`
+	UncachedMinutes          int                   `json:"uncached_minutes"`
 	ResponseSeconds          int                   `json:"response_seconds"`
 	Trackers                 map[string]AIOTracker `json:"trackers"`
 }
+
+// An uncached answer lasts for a share of the release age, or a fixed time.
+const (
+	UncachedReleaseAge = "release_age"
+	UncachedFixed      = "fixed"
+)
+
+// AvailabilityWindow tells which saved debrid answers can still be used at one
+// moment. A request keeps its window, so the answers it receives stay usable
+// until it ends. Without a limit of their own, uncached answers last as long as
+// cached ones.
+type AvailabilityWindow struct {
+	After           time.Time
+	At              time.Time
+	UncachedPercent int
+	UncachedMinutes int
+}
+
+func (c AIOConfig) AvailabilityWindow(now time.Time) AvailabilityWindow {
+	window := AvailabilityWindow{After: now.Add(-time.Duration(c.CacheMinutes) * time.Minute), At: now}
+	if c.UncachedMode == UncachedFixed {
+		window.UncachedMinutes = c.UncachedMinutes
+	} else {
+		window.UncachedPercent = c.UncachedPercent
+	}
+	return window
+}
+
 type AIOTracker struct {
 	Private        bool   `json:"private"`
 	AnnounceSecret string `json:"announce_secret"`

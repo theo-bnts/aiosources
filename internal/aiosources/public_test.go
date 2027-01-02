@@ -119,7 +119,7 @@ func TestPublicAllDebridPlaybackUsesGuestAccountAndHandlesCacheRace(t *testing.T
 	if _, err = s.Player.TracePlayback(ctx, "public", "alldebrid", "movie", "tt1234567", resolve); debrid.FailureCode(err) != "not_cached" || deletes.Load() != 2 {
 		t.Fatal("expired cache did not clean its newly created entry", err)
 	}
-	states, _ := s.DB.Availability.SharedAvailability(ctx, "alldebrid", []string{hash}, time.Now().Add(-time.Hour))
+	states, _ := s.DB.Availability.SharedAvailability(ctx, "alldebrid", []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 	if len(states) != 0 {
 		t.Fatal("disappeared cache remained positive")
 	}
@@ -441,7 +441,7 @@ func TestPublicSharedCachePrivatePlaybackAndIndependentProviders(t *testing.T) {
 	if checks.Load() != 1 {
 		t.Fatal("playback waited for a check that recent evidence already answers", checks.Load())
 	}
-	shared, err := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, time.Now().Add(-time.Hour))
+	shared, err := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 	if err != nil || len(shared) != 1 || len(shared[0].Files) != 1 || shared[0].Files[0].ID != 0 || shared[0].Files[0].Link != "" {
 		t.Fatal("account-bound files leaked into shared cache", err)
 	}
@@ -485,7 +485,7 @@ func TestPublicSharedCachePrivatePlaybackAndIndependentProviders(t *testing.T) {
 	if err = s.DB.Availability.SaveSharedAvailability(ctx, "torbox", model.AIOAvailability{Hash: hash, Cached: true, CheckedAt: time.Now(), Generation: generation}); err != nil {
 		t.Fatal(err)
 	}
-	shared, _ = s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, time.Now().Add(-time.Hour))
+	shared, _ = s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 	if len(shared) != 0 {
 		t.Fatal("late writer bypassed cache reset")
 	}
@@ -509,7 +509,7 @@ func TestPublicCacheFailureStaysUnknownAndDoesNotSaveCredentials(t *testing.T) {
 	if strings.Contains(string(encoded), "visitor-key-in-error") || strings.Contains(string(encoded), "sealed-private-configuration") {
 		t.Fatal("private data leaked into stream card")
 	}
-	shared, _ := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, time.Now().Add(-time.Hour))
+	shared, _ := s.DB.Availability.SharedAvailability(ctx, "torbox", []string{hash}, model.AvailabilityWindow{After: time.Now().Add(-time.Hour)})
 	if len(shared) != 0 {
 		t.Fatal("authentication failure became global negative")
 	}

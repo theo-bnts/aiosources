@@ -8,12 +8,11 @@ import (
 	"github.com/theo-bnts/aiosources/internal/store/internal/postgres"
 )
 
-// Use the same freshness rules as SharedAvailability. Account-specific rows
-// are not mixed with shareable observations or counted once per credential.
-func (s *Cache) SharedAvailabilityStats(ctx context.Context, after time.Time) ([]model.SharedCacheStats, error) {
-	rows, err := s.pool.Query(ctx, `SELECT service,count(*) FILTER(WHERE cached),count(*) FILTER(WHERE NOT cached),max(checked_at)
- FROM aiosources.aio_shared_availability WHERE checked_at>$1 AND checked_at<=now()
- AND (cached OR checked_at>now()-interval '15 minutes') GROUP BY service ORDER BY service`, after)
+// Account-specific rows are not mixed with shareable observations or counted
+// once per credential.
+func (s *Cache) SharedAvailabilityStats(ctx context.Context, window model.AvailabilityWindow) ([]model.SharedCacheStats, error) {
+	rows, err := s.pool.Query(ctx, `SELECT a.service,count(*) FILTER(WHERE a.cached),count(*) FILTER(WHERE NOT a.cached),max(a.checked_at)
+ FROM aiosources.aio_shared_availability a WHERE `+usableSQL+` GROUP BY a.service ORDER BY a.service`, windowArgs(window)...)
 	if err != nil {
 		return nil, postgres.Wrap("count shared availability", err)
 	}

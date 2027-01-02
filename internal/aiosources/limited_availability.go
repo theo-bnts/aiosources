@@ -3,6 +3,7 @@ package aiosources
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 )
 
 type availabilityPlan struct {
+	window model.AvailabilityWindow
 	states map[string]map[string]model.AIOAvailability
 	keys   map[string]string
 	public bool
@@ -54,7 +56,7 @@ func (c fileChoices) selectFile(files []model.AIOFile, r release.Resource) (mode
 // Loading known observations never starts provider work. All selected hashes
 // participate, so a result limit can prioritize already-known cache hits.
 func (s *debridCache) planAvailability(ctx context.Context, c model.AIOConfig, hashes []string, visitor *PublicInstallation) (*availabilityPlan, error) {
-	p := &availabilityPlan{states: map[string]map[string]model.AIOAvailability{}, keys: map[string]string{}, choices: fileChoices{}, public: visitor != nil, trigger: visitor.origin("playback")}
+	p := &availabilityPlan{window: c.AvailabilityWindow(time.Now()), states: map[string]map[string]model.AIOAvailability{}, keys: map[string]string{}, choices: fileChoices{}, public: visitor != nil, trigger: visitor.origin("playback")}
 	for _, service := range model.DebridServices() {
 		key := ""
 		if visitor != nil {
@@ -71,7 +73,7 @@ func (s *debridCache) planAvailability(ctx context.Context, c model.AIOConfig, h
 		}
 		p.keys[service] = key
 		p.states[service] = map[string]model.AIOAvailability{}
-		if err := s.readPlannedAvailability(ctx, c, p, service, hashes); err != nil {
+		if err := s.readPlannedAvailability(ctx, p, service, hashes); err != nil {
 			return nil, err
 		}
 	}
@@ -84,16 +86,15 @@ type plannedServiceData struct {
 	deepbridObs []model.AIOAvailability
 }
 
-func (s *debridCache) readServicePlannedAvailability(ctx context.Context, c model.AIOConfig, p *availabilityPlan, service string, hashes []string) (plannedServiceData, error) {
+func (s *debridCache) readServicePlannedAvailability(ctx context.Context, p *availabilityPlan, service string, hashes []string) (plannedServiceData, error) {
 	var data plannedServiceData
-	after := time.Now().Add(-time.Duration(c.CacheMinutes) * time.Minute)
-	shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, after)
+	shared, err := s.DB.Availability.SharedAvailability(ctx, service, hashes, p.window)
 	if err != nil {
 		return data, err
 	}
 	data.shared = shared
 	if !p.public {
-		account, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(p.keys[service]), hashes, after)
+		account, err := s.DB.Availability.AIOAvailability(ctx, service, fingerprint(p.keys[service]), hashes, p.window)
 		if err != nil {
 			return data, err
 		}
@@ -124,8 +125,8 @@ func mergePlannedServiceData(target map[string]model.AIOAvailability, service st
 	}
 }
 
-func (s *debridCache) readPlannedAvailability(ctx context.Context, c model.AIOConfig, p *availabilityPlan, service string, hashes []string) error {
-	data, err := s.readServicePlannedAvailability(ctx, c, p, service, hashes)
+func (s *debridCache) readPlannedAvailability(ctx context.Context, p *availabilityPlan, service string, hashes []string) error {
+	data, err := s.readServicePlannedAvailability(ctx, p, service, hashes)
 	if err != nil {
 		return err
 	}
@@ -161,14 +162,6 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 	}
 	check, cancel := responseWorkContext(ctx, time.Duration(c.ResponseSeconds)*time.Second)
 	defer cancel()
-	var negativeRetryBefore time.Time
-	if !p.public {
-		delay, err := s.DB.Runtime.RuntimeValue(ctx, "debrid_retries", "delay_minutes")
-		if err != nil {
-			return nil, nil, err
-		}
-		negativeRetryBefore = time.Now().Add(-time.Duration(delay) * time.Minute)
-	}
 	stopped := map[string]bool{}
 	progressed := map[string]bool{}
 	serviceErrors := map[string]string{}
@@ -176,7 +169,6 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 		service string
 		key     string
 		todo    []string
-		prior   map[string]time.Time
 	}
 	for start := 0; start < len(unique) && count() < target && check.Err() == nil; {
 		remainingTarget := target - count()
@@ -188,12 +180,7 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 			}
 			todo := []string{}
 			for _, hash := range unique[start:end] {
-				observed, known := p.states[service][hash]
-				// Account misses use the retry clock, rather than staying
-				// negative for the entire positive-cache lifetime.
-				// checkResourceTriggered still enforces its saved backoff.
-				retry := !p.public && !observed.Cached && !observed.CheckedAt.After(negativeRetryBefore)
-				if !known || retry {
+				if _, known := p.states[service][hash]; !known {
 					todo = append(todo, hash)
 				}
 			}
@@ -201,17 +188,10 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 				continue
 			}
 			todo = todo[:min(len(todo), remainingTarget)]
-			prior := make(map[string]time.Time, len(todo))
-			for _, hash := range todo {
-				if observed, ok := p.states[service][hash]; ok {
-					prior[hash] = observed.CheckedAt
-				}
-			}
 			jobs = append(jobs, batchJob{
 				service: service,
 				key:     p.keys[service],
 				todo:    todo,
-				prior:   prior,
 			})
 		}
 		if len(jobs) > 0 {
@@ -229,7 +209,7 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 				}
 				// A provider timeout must not turn successful local results into
 				// an HTTP error. Read them with the caller's remaining delivery time.
-				data, readErr := s.readServicePlannedAvailability(ctx, c, p, job.service, job.todo)
+				data, readErr := s.readServicePlannedAvailability(ctx, p, job.service, job.todo)
 				mu.Lock()
 				defer mu.Unlock()
 				if readErr != nil {
@@ -243,19 +223,10 @@ func (s *debridCache) limitedAvailabilityWithErrors(ctx context.Context, c model
 					p.states[job.service][item.Hash] = item
 				}
 				mergePlannedServiceData(p.states[job.service], job.service, data)
-				madeProgress := err == nil || len(items) > 0
-				if !madeProgress {
-					for _, hash := range job.todo {
-						if obs, ok := p.states[job.service][hash]; ok {
-							prev := job.prior[hash]
-							if prev.IsZero() || obs.CheckedAt.After(prev) {
-								madeProgress = true
-								break
-							}
-						}
-					}
-				}
-				if madeProgress {
+				if err == nil || slices.ContainsFunc(job.todo, func(hash string) bool {
+					_, known := p.states[job.service][hash]
+					return known
+				}) {
 					progressed[job.service] = true
 				}
 				if err != nil {
